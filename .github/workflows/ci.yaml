@@ -366,7 +366,7 @@ jobs:
           gh release delete latest --yes --cleanup-tag || true
           git push origin :refs/tags/latest || true
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3.0.5
+        uses: softprops/action-gh-release@v3.0.6
         with:
           tag_name: latest
           name: OpenSwissManager (latest)

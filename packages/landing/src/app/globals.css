@@ -3,13 +3,13 @@
 
 @plugin 'daisyui' {
   themes:
-    chess-dark --default,
-    chess-light;
+    chess-light --default,
+    chess-dark;
 }
 
 @plugin 'daisyui/theme' {
   name: 'chess-light';
-  default: false;
+  default: true;
   prefersdark: false;
   color-scheme: 'light';
   --color-base-100: oklch(1 0 0);
@@ -65,7 +65,7 @@
 
 @plugin 'daisyui/theme' {
   name: 'chess-dark';
-  default: true;
+  default: false;
   prefersdark: true;
   color-scheme: 'dark';
   --color-base-100: oklch(0.14 0 0);

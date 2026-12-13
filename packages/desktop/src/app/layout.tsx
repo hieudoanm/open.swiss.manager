@@ -51,7 +51,7 @@ const inter = Inter({ subsets: ['latin'] });
 const RootLayout: FC<{ children: React.ReactNode }> = ({ children }) => (
   <html
     lang="en"
-    data-theme="chess-dark"
+    data-theme="chess-light"
     className={inter.className}
     suppressHydrationWarning>
     <body className="bg-base-100 text-base-content h-screen overflow-y-auto">

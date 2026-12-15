@@ -13,6 +13,8 @@ const Probe: FC = () => {
         {t('common.deleteNamed', { name: 'Cup' })}
       </span>
       <button onClick={() => setLang('de')}>de</button>
+      <button onClick={() => setLang('es')}>es</button>
+      <button onClick={() => setLang('fr')}>fr</button>
       <button onClick={() => setLang('en')}>en</button>
     </div>
   );
@@ -47,6 +49,16 @@ describe('i18n', () => {
     expect(screen.getByTestId('save')).toHaveTextContent('Save');
   });
 
+  it('switches to Spanish and French', () => {
+    renderProbe();
+    fireEvent.click(screen.getByText('es'));
+    expect(screen.getByTestId('save')).toHaveTextContent('Guardar');
+    expect(screen.getByTestId('round')).toHaveTextContent('Ronda 3');
+    fireEvent.click(screen.getByText('fr'));
+    expect(screen.getByTestId('save')).toHaveTextContent('Enregistrer');
+    expect(screen.getByTestId('round')).toHaveTextContent('Ronde 3');
+  });
+
   it('restores a saved language on mount', () => {
     localStorage.setItem('swiss-manager.lang', 'de');
     renderProbe();
@@ -54,7 +66,7 @@ describe('i18n', () => {
   });
 
   it('ignores invalid stored languages', () => {
-    localStorage.setItem('swiss-manager.lang', 'fr');
+    localStorage.setItem('swiss-manager.lang', 'xx');
     renderProbe();
     expect(screen.getByTestId('lang')).toHaveTextContent('en');
   });

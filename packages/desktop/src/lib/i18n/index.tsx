@@ -12,10 +12,22 @@ import {
 import { en, type I18nKey } from './en';
 export type { I18nKey } from './en';
 import { de } from './de';
+import { es } from './es';
+import { fr } from './fr';
 
-export type Lang = 'en' | 'de';
+export type Lang = 'en' | 'de' | 'es' | 'fr';
 
-const DICTS: Record<Lang, Record<I18nKey, string>> = { en, de };
+const DICTS: Record<Lang, Record<I18nKey, string>> = { en, de, es, fr };
+
+export const LANGUAGE_NAMES: Record<Lang, string> = {
+  en: 'English',
+  de: 'Deutsch',
+  es: 'Español',
+  fr: 'Français',
+};
+
+export const isLang = (value: string): value is Lang =>
+  Object.prototype.hasOwnProperty.call(LANGUAGE_NAMES, value);
 const STORAGE_KEY = 'swiss-manager.lang';
 
 interface I18nValue {
@@ -47,7 +59,7 @@ export const I18nProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === 'en' || saved === 'de') setLangState(saved);
+    if (saved && isLang(saved)) setLangState(saved);
   }, []);
 
   const setLang = useCallback((l: Lang) => {

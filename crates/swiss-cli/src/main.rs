@@ -3,7 +3,7 @@ use clap::{Parser, Subcommand};
 use swiss_core::db::Store;
 use swiss_core::import::parse_players;
 use swiss_core::report::{self, TournamentMeta};
-use swiss_core::types::{Acceleration, Format};
+use swiss_core::types::{Acceleration, Format, GameResultKind};
 
 #[derive(Parser)]
 #[command(
@@ -148,14 +148,14 @@ enum Commands {
     Pair { tournament: i64 },
     /// Show pairings of a round
     Games { tournament: i64, round: u32 },
-    /// Record a result: swiss-manager result T R "White Name" "Black Name" 1|0.5|0
+    /// Record a result: swiss-manager result T R "White Name" "Black Name" 1|0.5|0|+|-|D
     Result {
         tournament: i64,
         round: u32,
         white: String,
         black: String,
-        /// Score from White's perspective: 1, 0.5, or 0
-        score: f64,
+        /// Score from White's perspective: 1, 0.5, 0, + (black forfeits), - (white forfeits), or D (double forfeit)
+        score: String,
     },
     /// Standings with Buchholz / SB / average tiebreaks
     Standings { tournament: i64 },
@@ -171,6 +171,18 @@ fn parse_format(s: &str) -> Result<Format> {
             "unknown format '{}' (use swiss, team-swiss, round-robin, team-round-robin, single-elimination, double-elimination, group-stage, double-round-robin)",
             s
         )
+    })
+}
+
+fn parse_result_score(input: &str) -> Result<(f64, GameResultKind)> {
+    Ok(match input.to_ascii_lowercase().as_str() {
+        "1" | "1-0" => (1.0, GameResultKind::Played),
+        "0.5" | "1/2-1/2" | "draw" => (0.5, GameResultKind::Played),
+        "0" | "0-1" => (0.0, GameResultKind::Played),
+        "+" | "+:-" | "white-forfeit" => (1.0, GameResultKind::WhiteForfeitWin),
+        "-" | "-:+" | "black-forfeit" => (0.0, GameResultKind::BlackForfeitWin),
+        "d" | "-:-" | "double-forfeit" => (0.0, GameResultKind::DoubleForfeit),
+        _ => anyhow::bail!("unknown result '{}' (use 1, 0.5, 0, +, -, or D)", input),
     })
 }
 
@@ -401,7 +413,8 @@ fn main() -> Result<()> {
             black,
             score,
         } => {
-            store.record_result(tournament, round, &white, &black, score)?;
+            let (points, kind) = parse_result_score(&score)?;
+            store.record_result_with_kind(tournament, round, &white, &black, points, kind)?;
             println!(
                 "recorded {} - {} = {} in round {}",
                 white, black, score, round

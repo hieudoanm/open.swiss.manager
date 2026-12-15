@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { SettingRow } from './SettingRow';
 import { SettingSection } from './SettingSection';
 import type { TournamentFormat } from '@/types';
-import { useI18n } from '@/lib/i18n';
+import { LANGUAGE_NAMES, useI18n, type Lang } from '@/lib/i18n';
 
 export const SettingsPage: FC = () => {
   const { lang, setLang, t } = useI18n();
@@ -37,9 +37,12 @@ export const SettingsPage: FC = () => {
             <select
               className="select select-bordered select-sm w-40"
               value={lang}
-              onChange={(e) => setLang(e.target.value as 'en' | 'de')}>
-              <option value="en">English</option>
-              <option value="de">Deutsch</option>
+              onChange={(e) => setLang(e.target.value as Lang)}>
+              {Object.entries(LANGUAGE_NAMES).map(([code, name]) => (
+                <option key={code} value={code}>
+                  {name}
+                </option>
+              ))}
             </select>
           </SettingRow>
         </SettingSection>

@@ -25,12 +25,16 @@ export interface SwissPlayer {
   chess_results_uid?: number | null;
 }
 
+export type SwissGameResultKind =
+  'played' | 'white_forfeit_win' | 'black_forfeit_win' | 'double_forfeit';
+
 export interface SwissGame {
   round: number;
   opponent_id: number;
   opponent_name: string;
   color: 'White' | 'Black';
   points: number;
+  kind?: SwissGameResultKind;
 }
 
 export interface SwissTournamentPlayer {

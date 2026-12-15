@@ -164,6 +164,7 @@ export const en = {
 
   'status.walkover': 'Walkover',
 
+  'match.doubleForfeit': 'Double forfeit',
   'match.walkoverForfeit': 'Walkover / Forfeit',
   'match.walkoverHint': 'The opponent advances with no score.',
   'match.setWinner': 'Winner',

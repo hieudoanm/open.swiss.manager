@@ -1,5 +1,5 @@
 use crate::pairing::baku_group_a_size;
-use crate::types::{Acceleration, Color, Format, Standing, TournamentPlayer};
+use crate::types::{Acceleration, Color, Format, GameResultKind, Standing, TournamentPlayer};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -98,13 +98,27 @@ fn start_numbers(players: &[TournamentPlayer]) -> HashMap<i64, usize> {
         .collect()
 }
 
-fn result_code(points: f64) -> char {
-    if points == 1.0 {
-        '1'
-    } else if points == 0.5 {
-        '='
-    } else {
-        '0'
+fn result_code(points: f64, kind: GameResultKind) -> char {
+    match kind {
+        GameResultKind::WhiteForfeitWin | GameResultKind::BlackForfeitWin => {
+            if points == 1.0 {
+                '+'
+            } else {
+                '-'
+            }
+        }
+        // TRF16 has no distinct double-forfeit character; both sides receive
+        // a forfeit loss marker rather than a played zero.
+        GameResultKind::DoubleForfeit => '-',
+        GameResultKind::Played => {
+            if points == 1.0 {
+                '1'
+            } else if points == 0.5 {
+                '='
+            } else {
+                '0'
+            }
+        }
     }
 }
 
@@ -130,7 +144,12 @@ fn round_block(game: Option<&crate::types::GameRecord>, starts: &HashMap<i64, us
         Color::White => 'w',
         Color::Black => 'b',
     };
-    format!("  {:04} {} {}", opponent, color, result_code(g.points))
+    format!(
+        "  {:04} {} {}",
+        opponent,
+        color,
+        result_code(g.points, g.kind)
+    )
 }
 
 fn push_header(lines: &mut Vec<String>, code: &str, value: Option<&str>) {
@@ -387,14 +406,8 @@ fn xml_attr_escape(input: &str) -> String {
         .replace('>', "&gt;")
 }
 
-fn chess_results_result_code(points: f64) -> &'static str {
-    if points == 1.0 {
-        "1"
-    } else if points == 0.5 {
-        "x"
-    } else {
-        "0"
-    }
+fn chess_results_result_code(points: f64, kind: GameResultKind) -> &'static str {
+    kind.chess_results_code(points)
 }
 
 /// Build the public chess-results.com result-upload XML document for one round.
@@ -427,7 +440,7 @@ pub fn chess_results_xml(
                 xml_attr_escape(tournament_number),
                 round,
                 uid,
-                chess_results_result_code(game.points)
+                chess_results_result_code(game.points, game.kind)
             ));
         }
     }
@@ -591,6 +604,7 @@ mod tests {
             opponent_name: black.player.name.clone(),
             color: Color::White,
             points: 1.0,
+            kind: GameResultKind::Played,
         });
         let pgn = pgn_export(
             &TournamentMeta {
@@ -616,6 +630,7 @@ mod tests {
             opponent_name: black.player.name.clone(),
             color: Color::White,
             points: 0.5,
+            kind: GameResultKind::Played,
         });
         let xml = chess_results_xml(&[white, black], "27289", "SEC&ID", 3);
         assert!(xml.contains(r#"Tournament="27289""#));
@@ -623,5 +638,21 @@ mod tests {
         assert!(xml.contains(r#"Uid="101""#));
         assert!(xml.contains(r#"Result="x""#));
         assert!(xml.contains("SEC&amp;ID"));
+    }
+
+    #[test]
+    fn chess_results_xml_preserves_forfeit_result_codes() {
+        let mut white = tp(1);
+        let black = tp(2);
+        white.games.push(crate::types::GameRecord {
+            round: 3,
+            opponent_id: 2,
+            opponent_name: black.player.name.clone(),
+            color: Color::White,
+            points: 1.0,
+            kind: GameResultKind::WhiteForfeitWin,
+        });
+        let xml = chess_results_xml(&[white, black], "27289", "SEC", 3);
+        assert!(xml.contains(r#"Result="+""#));
     }
 }

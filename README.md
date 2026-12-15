@@ -25,7 +25,7 @@ OpenSwissManager is an open-source alternative to [swiss-manager.at](https://swi
 ## Features
 
 - **Tournament formats** — individual and team Swiss, individual and team round-robin, single/double elimination, group-stage + knockout, and multi-leg round-robin scheduling.
-- **Swiss pairing workflow** — deterministic Dutch-style Swiss pairings with top-half/bottom-half first round, score-group transpositions, downfloat handling, color-preference allocation, repeat-pairing avoidance, configurable round counts up to 23, optional FIDE Baku acceleration, manual pairing overrides, manual byes, withdrawals, and re-entry.
+- **Swiss pairing workflow** — deterministic Dutch-style Swiss pairings with top-half/bottom-half first round, score-group transpositions, downfloat handling, color-preference allocation, repeat-pairing avoidance, forfeit-aware pairing history, configurable round counts up to 23, optional FIDE Baku acceleration, manual pairing overrides, manual byes, withdrawals, and re-entry.
 - **Player/rating-list import** — header-based CSV, FIDE-style XML, fixed-width TRF16 player records, and chess-results.com alphabetic XML (including the server `Uid` required for result upload), with title, rating, federation, sex, birth date, FIDE ID, and club metadata.
 - **Team events** — team Swiss and team round-robin formats with configurable board counts, team rosters, board-level match sheets, half-point board results, board-score aggregation, and match-point standings.
 - **Tournament splitting** — split a seeded participant list into contiguous strength-band or snake-balanced draft section tournaments before play begins.
@@ -34,7 +34,7 @@ OpenSwissManager is an open-source alternative to [swiss-manager.at](https://swi
 - **Tiebreaks** — Buchholz, Sonneborn-Berger (SB), average Buchholz, progress, and configurable desktop tiebreak priority including head-to-head.
 - **SQLite storage** — All tournaments, players, rounds, and games are persisted in a single SQLite database (`swiss-manager.db` by default, configurable via `--db`).
 - **CLI (`swiss-manager`)** — Fast static Rust binary for creating tournaments, importing/registering players, generating pairings, recording results, viewing standings, and exporting JSON/TRF/reports/PGN.
-- **Desktop app** — Cross-platform Tauri 2 + Next.js 16 application backed by SQLite via `tauri-plugin-sql`, with manual pairing/bye controls, withdrawal/re-entry, rating-list import, and report downloads/printing.
+- **Desktop app** — Cross-platform Tauri 2 + Next.js 16 application backed by SQLite via `tauri-plugin-sql`, with manual pairing/bye controls, walkovers/double forfeits, withdrawal/re-entry, rating-list import, report downloads/printing, and English/German/Spanish/French UI localization.
 - **Seed data & landing site** — CSV seed data with a Python (`uv`) SQLite port, plus a Next.js static-export landing page deployed to GitHub Pages.
 
 ## Repository layout
@@ -123,7 +123,7 @@ Options:
 | `assign-bye`               | Manually assign a 1, 0.5, or 0 point bye                                                              |
 | `pair`                     | Generate pairings for the next round and print them                                                   |
 | `games`                    | Show pairings of a round                                                                              |
-| `result`                   | Record a result: `swiss-manager result T R "White Name" "Black Name" 1\|0.5\|0`                       |
+| `result`                   | Record a played/forfeit result: `1`, `0.5`, `0`, `+`, `-`, or `D`                                     |
 | `standings`                | Standings with Buchholz / Sonneborn-Berger / average tiebreaks                                        |
 | `schedule`                 | Show the planned schedule (slots may be unresolved)                                                   |
 | `export-trf`               | Export tournament as FIDE TRF16 fixed-width text                                                      |
@@ -154,8 +154,8 @@ OpenSwissManager now covers the main tournament-management workflows, but it is 
 
 - Swiss pairing is substantially closer to the FIDE Dutch system but remains a deterministic approximation, not the certified JaVaFo/FIDE Dutch engine.
 - PGN export contains results and metadata but no moves.
-- chess-results.com integration is an export workflow, not a one-click authenticated upload: import the server's alphabetic XML so player `Uid`s are stored, export either valid round XML or the encoded POST body, and post it to the documented endpoint. Forfeit-specific upload result codes (`+`, `-`, `D`) are not yet distinguished from ordinary wins/losses in stored results.
-- Desktop localization currently covers English and German rather than swiss-manager.at's full language catalogue.
+- chess-results.com integration is an export workflow, not a one-click authenticated upload: import the server's alphabetic XML so player `Uid`s are stored, export either valid round XML or the encoded POST body, and post it to the documented endpoint. Played and forfeit result codes (`1`/`x`/`0` and `+`/`-`/`D`) are preserved.
+- Desktop localization currently covers English, German, Spanish, and French rather than swiss-manager.at's full language catalogue.
 - Some national rating-report variants, deep tournament-template customization, and the full professional print-layout repertoire remain future work.
 
 ## Packages

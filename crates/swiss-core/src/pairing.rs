@@ -1,4 +1,4 @@
-use crate::types::{Acceleration, Color, Pairing, TournamentPlayer};
+use crate::types::{Acceleration, Color, GameResultKind, Pairing, TournamentPlayer};
 use std::collections::HashMap;
 
 /// Options affecting Swiss pairing. The defaults reproduce the standard,
@@ -73,7 +73,9 @@ fn sort_initial_order(players: &mut [TournamentPlayer]) {
 fn real_games(p: &TournamentPlayer) -> impl Iterator<Item = &crate::types::GameRecord> {
     // Byes have no colour in FIDE terms even though old records encode them
     // with White for convenience. Ignore them throughout colour allocation.
-    p.games.iter().filter(|g| g.opponent_id != -1)
+    p.games
+        .iter()
+        .filter(|g| g.opponent_id != -1 && g.kind == GameResultKind::Played)
 }
 
 fn color_difference(p: &TournamentPlayer) -> i64 {
@@ -235,7 +237,11 @@ fn color_orientation(
 }
 
 fn have_met(a: &TournamentPlayer, b_id: i64) -> bool {
-    a.games.iter().any(|g| g.opponent_id == b_id)
+    // A forfeit is not a played game for the absolute no-rematch criterion;
+    // the same players may be paired again later.
+    a.games
+        .iter()
+        .any(|g| g.opponent_id == b_id && g.kind == GameResultKind::Played)
 }
 
 fn incompatible_absolute_colors(a: &TournamentPlayer, b: &TournamentPlayer) -> bool {
@@ -707,7 +713,7 @@ pub fn round_robin(players: &[TournamentPlayer], rounds: u32) -> Vec<Pairing> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{GameRecord, Player};
+    use crate::types::{GameRecord, GameResultKind, Player};
     use std::collections::HashSet;
 
     fn player(id: i64, rating: i64) -> TournamentPlayer {
@@ -811,11 +817,37 @@ mod tests {
             opponent_name: "BYE".into(),
             color: Color::White,
             points: 1.0,
+            kind: GameResultKind::Played,
         });
         let pairs = pair_round(&players, 2);
         let bye = pairs.iter().find(|p| p.bye).expect("one bye");
         assert_ne!(bye.white_id, Some(5));
         assert_eq!(bye.white_id, Some(4));
+    }
+
+    #[test]
+    fn forfeits_do_not_count_as_played_rematches() {
+        let mut players: Vec<_> = (1..=2).map(|i| player(i, 2400 - i * 10)).collect();
+        players[0].points = 1.0;
+        players[0].games.push(GameRecord {
+            round: 1,
+            opponent_id: 2,
+            opponent_name: "P2".into(),
+            color: Color::White,
+            points: 1.0,
+            kind: GameResultKind::WhiteForfeitWin,
+        });
+        players[1].games.push(GameRecord {
+            round: 1,
+            opponent_id: 1,
+            opponent_name: "P1".into(),
+            color: Color::Black,
+            points: 0.0,
+            kind: GameResultKind::WhiteForfeitWin,
+        });
+        let pairs = pair_round(&players, 2);
+        assert_eq!(pairs.len(), 1);
+        assert!(!pairs[0].bye);
     }
 
     #[test]
@@ -850,6 +882,7 @@ mod tests {
             opponent_name: "P3".into(),
             color: Color::White,
             points: 1.0,
+            kind: GameResultKind::Played,
         });
         players[2].games.push(GameRecord {
             round: 1,
@@ -857,6 +890,7 @@ mod tests {
             opponent_name: "P1".into(),
             color: Color::Black,
             points: 0.0,
+            kind: GameResultKind::Played,
         });
         let pairs = pair_round(&players, 2);
         let ids = unordered(&pairs);

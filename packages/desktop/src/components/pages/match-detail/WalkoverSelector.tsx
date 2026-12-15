@@ -7,6 +7,7 @@ interface WalkoverSelectorProps {
   participant1Name: string;
   participant2Name: string;
   onWalkover: (winnerId: string) => void;
+  onDoubleForfeit: () => void;
 }
 
 export const WalkoverSelector: FC<WalkoverSelectorProps> = ({
@@ -15,6 +16,7 @@ export const WalkoverSelector: FC<WalkoverSelectorProps> = ({
   participant1Name,
   participant2Name,
   onWalkover,
+  onDoubleForfeit,
 }) => {
   const { t } = useI18n();
   return (
@@ -33,6 +35,11 @@ export const WalkoverSelector: FC<WalkoverSelectorProps> = ({
           onClick={() => onWalkover(participant2Id)}
           className="btn btn-sm flex-1">
           {t('common.walkover')}: {participant2Name}
+        </button>
+        <button
+          onClick={onDoubleForfeit}
+          className="btn btn-warning btn-sm flex-1">
+          {t('match.doubleForfeit')}
         </button>
       </div>
     </div>

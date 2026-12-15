@@ -218,6 +218,19 @@ const MatchDetailPageContent: FC = () => {
     setSaving(false);
   };
 
+  const handleDoubleForfeit = async (): Promise<void> => {
+    if (!match) return;
+    setSaving(true);
+    await advanceAndPersist({
+      winnerId: null,
+      status: 'walkover',
+      participant1Score: 0,
+      participant2Score: 0,
+      sets: undefined,
+    });
+    setSaving(false);
+  };
+
   const handleReset = async (): Promise<void> => {
     if (!match) return;
     setSaving(true);
@@ -294,6 +307,7 @@ const MatchDetailPageContent: FC = () => {
               participant1Name={participant1?.name ?? t('common.player1')}
               participant2Name={participant2?.name ?? t('common.player2')}
               onWalkover={handleWalkover}
+              onDoubleForfeit={handleDoubleForfeit}
             />
           </>
         )}

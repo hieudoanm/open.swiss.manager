@@ -1,4 +1,5 @@
 import {
+  swissChessResultsXml,
   swissImportPlayers,
   swissPgn,
   swissReport,
@@ -41,6 +42,7 @@ const participants: Participant[] = [
     sex: 'f',
     birthDate: '1990/01/01',
     club: 'Wien',
+    chessResultsUid: 101,
   },
   {
     id: 'p2',
@@ -116,6 +118,22 @@ describe('swiss import/report wrappers', () => {
     const players = toWasmPlayers(participants.slice(0, 2), [walkover]);
     expect(players[0].games[0].points).toBe(0);
     expect(players[1].games[0].points).toBe(1);
+    expect(players[0].games[0].kind).toBe('black_forfeit_win');
+    expect(players[1].games[0].kind).toBe('black_forfeit_win');
+  });
+
+  it('maps double forfeits to zero points and a double-forfeit kind', () => {
+    const doubleForfeit: Match = {
+      ...matches[0],
+      participant1Score: 0,
+      participant2Score: 0,
+      winnerId: null,
+      status: 'walkover',
+    };
+    const players = toWasmPlayers(participants.slice(0, 2), [doubleForfeit]);
+    expect(players[0].games[0].points).toBe(0);
+    expect(players[1].games[0].points).toBe(0);
+    expect(players[0].games[0].kind).toBe('double_forfeit');
   });
 
   it('uses 2/1/0 match points for team competitions', () => {
@@ -164,6 +182,63 @@ describe('swiss import/report wrappers', () => {
     expect(pgn).toContain('[Black "Bob"]');
     expect(pgn).toContain('[Result "1-0"]');
     expect(pgn).not.toContain('[Black "BYE"]');
+  });
+
+  it('exports chess-results XML with forfeit-aware result codes', async () => {
+    const xml = await swissChessResultsXml(
+      tournament(),
+      'swiss',
+      participants,
+      matches,
+      '27289',
+      'security-id',
+      1
+    );
+    expect(xml).toContain('Tournament="27289"');
+    expect(xml).toContain('Uid="101"');
+    expect(xml).toContain('Result="1"');
+  });
+
+  it('exports chess-results forfeit result codes', async () => {
+    const walkover: Match = {
+      ...matches[0],
+      participant1Score: null,
+      participant2Score: null,
+      status: 'walkover',
+      winnerId: 'p1',
+    };
+    const xml = await swissChessResultsXml(
+      tournament(),
+      'swiss',
+      participants,
+      [walkover],
+      '27289',
+      'security-id',
+      1
+    );
+    expect(xml).toContain('Uid="101"');
+    expect(xml).toContain('Result="+"');
+  });
+
+  it('exports chess-results double-forfeit result codes', async () => {
+    const doubleForfeit: Match = {
+      ...matches[0],
+      participant1Score: 0,
+      participant2Score: 0,
+      winnerId: null,
+      status: 'walkover',
+    };
+    const xml = await swissChessResultsXml(
+      tournament(),
+      'swiss',
+      participants,
+      [doubleForfeit],
+      '27289',
+      'security-id',
+      1
+    );
+    expect(xml).toContain('Uid="101"');
+    expect(xml).toContain('Result="D"');
   });
 
   it('generates text and HTML/Excel reports', async () => {

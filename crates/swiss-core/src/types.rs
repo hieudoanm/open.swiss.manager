@@ -158,6 +158,66 @@ pub struct Player {
     pub chess_results_uid: Option<i64>,
 }
 
+/// How a game result was reached. Forfeits affect external result-upload
+/// codes even though their tournament points are the same as ordinary results.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum GameResultKind {
+    #[default]
+    Played,
+    /// White wins by forfeit/no-show (`+:-` internally, `+` for chess-results).
+    WhiteForfeitWin,
+    /// Black wins by forfeit/no-show (`-:+` internally, `-` for chess-results).
+    BlackForfeitWin,
+    /// Both players forfeit (`-:-` internally, `D` for chess-results).
+    DoubleForfeit,
+}
+
+impl GameResultKind {
+    pub fn stored_result(self, score: f64) -> &'static str {
+        match self {
+            Self::Played => {
+                if score == 1.0 {
+                    "1-0"
+                } else if score == 0.0 {
+                    "0-1"
+                } else {
+                    "1/2-1/2"
+                }
+            }
+            Self::WhiteForfeitWin => "+:-",
+            Self::BlackForfeitWin => "-:+",
+            Self::DoubleForfeit => "-:-",
+        }
+    }
+
+    pub fn from_stored_result(result: &str) -> Self {
+        match result {
+            "+:-" => Self::WhiteForfeitWin,
+            "-:+" => Self::BlackForfeitWin,
+            "-:-" => Self::DoubleForfeit,
+            _ => Self::Played,
+        }
+    }
+
+    pub fn chess_results_code(self, points: f64) -> &'static str {
+        match self {
+            Self::WhiteForfeitWin => "+",
+            Self::BlackForfeitWin => "-",
+            Self::DoubleForfeit => "D",
+            Self::Played => {
+                if points == 1.0 {
+                    "1"
+                } else if points == 0.5 {
+                    "x"
+                } else {
+                    "0"
+                }
+            }
+        }
+    }
+}
+
 /// One completed (or pending) game for a player.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameRecord {
@@ -167,6 +227,9 @@ pub struct GameRecord {
     pub color: Color,
     /// Points scored by this player: 1.0 win, 0.5 draw, 0.0 loss.
     pub points: f64,
+    /// Whether the score was played or produced by a forfeit.
+    #[serde(default)]
+    pub kind: GameResultKind,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

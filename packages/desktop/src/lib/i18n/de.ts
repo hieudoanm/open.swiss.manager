@@ -166,6 +166,7 @@ export const de: Record<I18nKey, string> = {
 
   'status.walkover': 'Walkover',
 
+  'match.doubleForfeit': 'Doppelforfeit',
   'match.walkoverForfeit': 'Walkover / Aufgabe',
   'match.walkoverHint': 'Der Gegner kommt ohne Ergebnis weiter.',
   'match.setWinner': 'Sieger',

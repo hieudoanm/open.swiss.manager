@@ -3,7 +3,8 @@ use crate::report::TournamentMeta;
 use crate::schedule::{self, Ctx, ScheduleOpts};
 use crate::tiebreak;
 use crate::types::{
-    Acceleration, Color, Format, GameRecord, Pairing, Player, Standing, TournamentPlayer,
+    Acceleration, Color, Format, GameRecord, GameResultKind, Pairing, Player, Standing,
+    TournamentPlayer,
 };
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
@@ -42,9 +43,10 @@ fn ensure_column(conn: &Connection, table: &str, col: &str, ddl: &str) -> Result
 /// '1-0' white wins, '0-1' black wins, '1/2-1/2' draw; NULL = pending.
 fn points_for(result: &Option<String>, white_side: bool) -> Option<f64> {
     match result.as_deref() {
-        Some("1-0") => Some(if white_side { 1.0 } else { 0.0 }),
-        Some("0-1") => Some(if white_side { 0.0 } else { 1.0 }),
+        Some("1-0") | Some("+:-") => Some(if white_side { 1.0 } else { 0.0 }),
+        Some("0-1") | Some("-:+") => Some(if white_side { 0.0 } else { 1.0 }),
         Some("1/2-1/2") => Some(0.5),
+        Some("-:-") => Some(0.0),
         _ => None,
     }
 }
@@ -425,6 +427,10 @@ impl Store {
                             opponent_name: "BYE".into(),
                             color: Color::White,
                             points: pts,
+                            kind: result
+                                .as_deref()
+                                .map(GameResultKind::from_stored_result)
+                                .unwrap_or_default(),
                         });
                     }
                     Some(bid) => {
@@ -436,6 +442,10 @@ impl Store {
                                 opponent_name: names.get(&bid).cloned().unwrap_or_default(),
                                 color: Color::White,
                                 points: res,
+                                kind: result
+                                    .as_deref()
+                                    .map(GameResultKind::from_stored_result)
+                                    .unwrap_or_default(),
                             });
                         }
                     }
@@ -452,6 +462,10 @@ impl Store {
                             opponent_name: names.get(&w).cloned().unwrap_or_default(),
                             color: Color::Black,
                             points: res,
+                            kind: result
+                                .as_deref()
+                                .map(GameResultKind::from_stored_result)
+                                .unwrap_or_default(),
                         });
                     }
                 }
@@ -732,7 +746,8 @@ impl Store {
         Ok(())
     }
 
-    /// Record a result for a pairing in `round`. score: 1 | 0.5 | 0 from White's perspective.
+    /// Record a played result for a pairing in `round`.
+    /// score: 1 | 0.5 | 0 from White's perspective.
     pub fn record_result(
         &self,
         tid: i64,
@@ -741,18 +756,37 @@ impl Store {
         black: &str,
         score: f64,
     ) -> Result<()> {
+        self.record_result_with_kind(tid, round, white, black, score, GameResultKind::Played)
+    }
+
+    /// Record a played or forfeit result. For forfeit kinds the score must be
+    /// the corresponding score from White's perspective (1, 0, or 0 for a
+    /// double forfeit).
+    pub fn record_result_with_kind(
+        &self,
+        tid: i64,
+        round: u32,
+        white: &str,
+        black: &str,
+        score: f64,
+        kind: GameResultKind,
+    ) -> Result<()> {
         let (_, format, _, _) = self.tournament(tid)?;
-        if decisive_only(format) && score == 0.5 {
+        if decisive_only(format) && (score == 0.5 || kind == GameResultKind::DoubleForfeit) {
             bail!(
-                "{} requires a winner — draws are not allowed",
+                "{} requires a winner — draws and double forfeits are not allowed",
                 format.as_str()
             );
         }
-        let result = match score {
-            1.0 => "1-0",
-            0.0 => "0-1",
-            _ => "1/2-1/2",
+        let expected = match kind {
+            GameResultKind::WhiteForfeitWin => 1.0,
+            GameResultKind::BlackForfeitWin | GameResultKind::DoubleForfeit => 0.0,
+            GameResultKind::Played => score,
         };
+        if (score - expected).abs() > f64::EPSILON {
+            bail!("score does not match forfeit result kind");
+        }
+        let result = kind.stored_result(score);
         let names: Vec<(i64, String)> = self
             .players(tid)?
             .into_iter()

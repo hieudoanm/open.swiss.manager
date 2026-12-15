@@ -44,6 +44,8 @@ interface WasmGame {
   opponent_name: string;
   color: 'White' | 'Black';
   points: number;
+  kind?:
+    'played' | 'white_forfeit_win' | 'black_forfeit_win' | 'double_forfeit';
 }
 
 interface WasmPlayer {
@@ -107,13 +109,28 @@ export const toWasmPlayers = (
     const draw =
       m.status === 'completed' &&
       (m.winnerId === null || m.participant1Score === m.participant2Score);
-    const p1Points = draw
-      ? drawPoints
-      : m.winnerId === m.participant1Id
-        ? winPoints
-        : 0;
+    const doubleForfeit = m.status === 'walkover' && m.winnerId === null;
+    const kind: NonNullable<WasmGame['kind']> =
+      m.status === 'walkover'
+        ? doubleForfeit
+          ? 'double_forfeit'
+          : m.winnerId === m.participant1Id
+            ? 'white_forfeit_win'
+            : 'black_forfeit_win'
+        : 'played';
+    const p1Points = doubleForfeit
+      ? 0
+      : draw
+        ? drawPoints
+        : m.winnerId === m.participant1Id
+          ? winPoints
+          : 0;
     if (b === undefined) continue;
-    const p2Points = draw ? drawPoints : winPoints - p1Points;
+    const p2Points = doubleForfeit
+      ? 0
+      : draw
+        ? drawPoints
+        : winPoints - p1Points;
     games.set(w, [
       ...(games.get(w) ?? []),
       {
@@ -122,6 +139,7 @@ export const toWasmPlayers = (
         opponent_name: name.get(b) ?? '',
         color: 'White',
         points: p1Points,
+        kind,
       },
     ]);
     games.set(b, [
@@ -132,6 +150,7 @@ export const toWasmPlayers = (
         opponent_name: name.get(w) ?? '',
         color: 'Black',
         points: p2Points,
+        kind,
       },
     ]);
   }

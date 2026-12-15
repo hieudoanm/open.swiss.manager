@@ -7,7 +7,7 @@ SQLite store. No binary of its own.
 
 - `src/types.rs` — `Format`, `Acceleration`, `Player` (chess metadata and
   chess-results UID), `TournamentPlayer` (player + points + `GameRecord`s),
-  `Standing`, `Pairing`, `Bracket`
+  `Standing`, `Pairing`, `Bracket`, `GameResultKind`
 - `src/schedule.rs` — `schedule(format, players, opts) -> Schedule`:
   `PlannedRound`s of `PlannedPair`s whose `Slot`s (`player` / `winner` /
   `loser` / `group_top`) resolve via `Ctx::resolve` against recorded games.

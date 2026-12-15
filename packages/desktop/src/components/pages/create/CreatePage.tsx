@@ -17,7 +17,7 @@ import type {
   TournamentTemplate,
 } from '@/types';
 
-const maxParticipantOptions = [4, 8, 16, 32, 64];
+const maxParticipantOptions = [4, 8, 16, 32, 64, 128, 256, 500, 1000, 2000];
 const bestOfOptions: BestOf[] = [1, 3, 5];
 const scoringRuleKeys: Record<MatchScoringRule, I18nKey> = {
   standard: 'score.standard',
@@ -32,9 +32,18 @@ export const CreatePage: FC = () => {
   const { createTournament } = useData();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [format, setFormat] = useState<TournamentFormat>('single-elimination');
+  const [format, setFormat] = useState<TournamentFormat>('swiss');
   const [maxParticipants, setMaxParticipants] = useState(16);
   const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [rounds, setRounds] = useState(7);
+  const [groups, setGroups] = useState(4);
+  const [legs, setLegs] = useState(1);
+  const [city, setCity] = useState('');
+  const [federation, setFederation] = useState('');
+  const [chiefArbiter, setChiefArbiter] = useState('');
+  const [deputyArbiter, setDeputyArbiter] = useState('');
+  const [timeControl, setTimeControl] = useState('');
   const [bestOf, setBestOf] = useState<BestOf>(1);
   const [scoringRule, setScoringRule] = useState<MatchScoringRule>('standard');
   const [thirdPlacePlayoff, setThirdPlacePlayoff] = useState(false);
@@ -62,12 +71,33 @@ export const CreatePage: FC = () => {
       status: 'draft',
       maxParticipants,
       startDate: startDate ? new Date(startDate).getTime() : undefined,
+      endDate: endDate ? new Date(endDate).getTime() : undefined,
+      city: city.trim() || undefined,
+      federation: federation.trim().toUpperCase() || undefined,
+      chiefArbiter: chiefArbiter.trim() || undefined,
+      deputyArbiter: deputyArbiter.trim() || undefined,
+      timeControl: timeControl.trim() || undefined,
+      rounds,
+      groups,
+      legs,
       bestOf,
       scoringRule,
       thirdPlacePlayoff,
       tiebreakers,
     });
     router.push('/');
+  };
+
+  const handleFormatChange = (nextFormat: TournamentFormat): void => {
+    setFormat(nextFormat);
+    if (nextFormat === 'double-round-robin') {
+      setLegs((current) => Math.max(2, current));
+    } else if (
+      nextFormat === 'round-robin' ||
+      nextFormat === 'team-round-robin'
+    ) {
+      setLegs(1);
+    }
   };
 
   const handleSaveTemplate = () => {
@@ -81,6 +111,9 @@ export const CreatePage: FC = () => {
       scoringRule,
       thirdPlacePlayoff,
       tiebreakers,
+      rounds,
+      groups,
+      legs,
     });
     reloadTemplates();
   };
@@ -94,6 +127,9 @@ export const CreatePage: FC = () => {
     setScoringRule(template.scoringRule ?? 'standard');
     setThirdPlacePlayoff(template.thirdPlacePlayoff ?? false);
     setTiebreakers(template.tiebreakers ?? DEFAULT_TIEBREAKERS);
+    setRounds(template.rounds ?? 7);
+    setGroups(template.groups ?? 4);
+    setLegs(template.legs ?? 1);
   };
 
   const handleDeleteTemplate = (id: string) => {
@@ -142,7 +178,7 @@ export const CreatePage: FC = () => {
             <legend className="px-2 text-sm font-medium">
               {t('create.format')}
             </legend>
-            <FormatSelector value={format} onChange={setFormat} />
+            <FormatSelector value={format} onChange={handleFormatChange} />
           </fieldset>
 
           <fieldset className="border-base-content/20 rounded-xl border p-4">
@@ -154,7 +190,7 @@ export const CreatePage: FC = () => {
                 <label className="text-sm font-medium">
                   {t('create.maxParticipants')}
                 </label>
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   {maxParticipantOptions.map((n) => (
                     <button
                       key={n}
@@ -168,14 +204,153 @@ export const CreatePage: FC = () => {
                   ))}
                 </div>
               </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label className="text-sm font-medium">
+                    {t('create.startDate')}
+                  </label>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="input input-bordered w-full"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium">
+                    {t('create.endDate')}
+                  </label>
+                  <input
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className="input input-bordered w-full"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                {(format === 'swiss' || format === 'team-swiss') && (
+                  <div>
+                    <label className="text-sm font-medium">
+                      {t('create.rounds')}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={23}
+                      value={rounds}
+                      onChange={(e) =>
+                        setRounds(
+                          Math.min(23, Math.max(1, Number(e.target.value) || 1))
+                        )
+                      }
+                      className="input input-bordered w-full"
+                    />
+                  </div>
+                )}
+                {format === 'group-stage' && (
+                  <div>
+                    <label className="text-sm font-medium">
+                      {t('create.groups')}
+                    </label>
+                    <input
+                      type="number"
+                      min={2}
+                      max={16}
+                      value={groups}
+                      onChange={(e) =>
+                        setGroups(
+                          Math.min(16, Math.max(2, Number(e.target.value) || 2))
+                        )
+                      }
+                      className="input input-bordered w-full"
+                    />
+                  </div>
+                )}
+                {(format === 'round-robin' ||
+                  format === 'team-round-robin' ||
+                  format === 'double-round-robin') && (
+                  <div>
+                    <label className="text-sm font-medium">
+                      {t('create.legs')}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={4}
+                      value={legs}
+                      onChange={(e) =>
+                        setLegs(
+                          Math.min(4, Math.max(1, Number(e.target.value) || 1))
+                        )
+                      }
+                      className="input input-bordered w-full"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset className="border-base-content/20 rounded-xl border p-4">
+            <legend className="px-2 text-sm font-medium">
+              {t('create.chessDetails')}
+            </legend>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div>
                 <label className="text-sm font-medium">
-                  {t('create.startDate')}
+                  {t('create.city')}
                 </label>
                 <input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
+                  type="text"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  className="input input-bordered w-full"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.federation')}
+                </label>
+                <input
+                  type="text"
+                  value={federation}
+                  onChange={(e) => setFederation(e.target.value)}
+                  maxLength={3}
+                  className="input input-bordered w-full uppercase"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.chiefArbiter')}
+                </label>
+                <input
+                  type="text"
+                  value={chiefArbiter}
+                  onChange={(e) => setChiefArbiter(e.target.value)}
+                  className="input input-bordered w-full"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.deputyArbiter')}
+                </label>
+                <input
+                  type="text"
+                  value={deputyArbiter}
+                  onChange={(e) => setDeputyArbiter(e.target.value)}
+                  className="input input-bordered w-full"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="text-sm font-medium">
+                  {t('create.timeControl')}
+                </label>
+                <input
+                  type="text"
+                  value={timeControl}
+                  onChange={(e) => setTimeControl(e.target.value)}
+                  placeholder="90/40+30+30"
                   className="input input-bordered w-full"
                 />
               </div>
@@ -191,7 +366,7 @@ export const CreatePage: FC = () => {
                 <label className="text-sm font-medium">
                   {t('create.bestOf')}
                 </label>
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   {bestOfOptions.map((n) => (
                     <button
                       key={n}

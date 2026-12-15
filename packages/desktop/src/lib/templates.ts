@@ -17,6 +17,9 @@ export interface TemplateDraft {
   scoringRule?: MatchScoringRule;
   thirdPlacePlayoff?: boolean;
   tiebreakers?: Tiebreaker[];
+  rounds?: number;
+  groups?: number;
+  legs?: number;
 }
 
 export const generateId = (): string =>

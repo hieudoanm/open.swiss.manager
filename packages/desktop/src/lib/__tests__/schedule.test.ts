@@ -39,7 +39,9 @@ describe('toSwissFormat', () => {
     ['single-elimination', 'single_elimination'],
     ['double-elimination', 'double_elimination'],
     ['round-robin', 'round_robin'],
+    ['team-round-robin', 'team_round_robin'],
     ['swiss', 'swiss'],
+    ['team-swiss', 'team_swiss'],
     ['group-stage', 'group_stage'],
     ['double-round-robin', 'double_round_robin'],
   ] as const)('maps %s', (app, core) => {
@@ -60,6 +62,7 @@ describe('syncSchedule', () => {
     expect(res.created).toBeGreaterThan(0);
     const matches = await db.getMatches('t1');
     expect(matches.length).toBe(res.created);
+    expect(new Set(matches.map((m) => m.round)).size).toBe(3);
     expect(matches.every((m) => m.slotIndex !== undefined)).toBe(true);
     expect(
       new Set(matches.flatMap((m) => [m.participant1Id, m.participant2Id])).size
@@ -90,6 +93,19 @@ describe('syncSchedule', () => {
     const final = matches.find((m) => m.round === 2);
     expect(final?.participant1Id).not.toBeNull();
     expect(final?.participant2Id).not.toBeNull();
+  });
+
+  it('does not pair withdrawn participants in Swiss events', async () => {
+    const t = tournament('swiss');
+    const ps = players(4).map((p, i) =>
+      i === 3 ? { ...p, active: false, withdrawnRound: 1 } : p
+    );
+    const groups: Group[] = [];
+    await syncSchedule(t, ps, [], groups);
+    const matches = await db.getMatches('t1');
+    expect(
+      matches.flatMap((m) => [m.participant1Id, m.participant2Id])
+    ).not.toContain('p4');
   });
 
   it('emits the next swiss round only after the current one completes', async () => {

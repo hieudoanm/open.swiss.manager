@@ -1,4 +1,6 @@
+use swiss_core::import;
 use swiss_core::pairing;
+use swiss_core::report::{self, TournamentMeta};
 use swiss_core::schedule::{self, Ctx};
 use swiss_core::tiebreak;
 use swiss_core::types::{Format, Standing, TournamentPlayer};
@@ -140,5 +142,45 @@ pub fn resolve_slot_json(
     match ctx.resolve(&slot) {
         Some(i) => Ok(i.to_string()),
         None => Ok("null".to_string()),
+    }
+}
+
+/// Parse a rating-list/player import (auto-detects FIDE-style XML, TRF16, or CSV)
+/// and serialize the normalized player records as JSON.
+#[wasm_bindgen]
+pub fn import_players_json(input: &str) -> Result<String, JsValue> {
+    serde_json::to_string(&import::parse_players(input))
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Serialize players and tournament metadata as FIDE TRF16 fixed-width text.
+#[wasm_bindgen]
+pub fn trf16_json(meta_json: &str, players_json: &str) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let meta: TournamentMeta =
+        serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    Ok(report::trf16(&meta, &players, &standings_of(&players)))
+}
+
+/// Serialize completed games as result-only PGN.
+#[wasm_bindgen]
+pub fn pgn_json(meta_json: &str, players_json: &str) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let meta: TournamentMeta =
+        serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    Ok(report::pgn_export(&meta, &players))
+}
+
+/// Generate a print-friendly report. `kind`: text | html | excel.
+#[wasm_bindgen]
+pub fn report_json(meta_json: &str, players_json: &str, kind: &str) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let meta: TournamentMeta =
+        serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let standings = standings_of(&players);
+    match kind {
+        "text" | "txt" => Ok(report::text_report(&meta, &standings)),
+        "html" | "excel" | "xls" => Ok(report::html_report(&meta, &standings)),
+        _ => Err(JsValue::from_str("unknown report kind")),
     }
 }

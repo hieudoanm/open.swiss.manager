@@ -2,11 +2,31 @@
 /* eslint-disable */
 
 /**
+ * Parse a rating-list/player import (auto-detects FIDE-style XML, TRF16, or CSV)
+ * and serialize the normalized player records as JSON.
+ */
+export function import_players_json(input: string): string;
+
+/**
  * Pair the next Swiss round.
  * Input: JSON array of TournamentPlayer { player, points, games }.
  * Output: JSON array of Pairing { round, white_id, black_id, bye }.
  */
 export function pair_round_json(players_json: string, round: number): string;
+
+/**
+ * Serialize completed games as result-only PGN.
+ */
+export function pgn_json(meta_json: string, players_json: string): string;
+
+/**
+ * Generate a print-friendly report. `kind`: text | html | excel.
+ */
+export function report_json(
+  meta_json: string,
+  players_json: string,
+  kind: string
+): string;
 
 /**
  * Resolve one slot to a player index (into the `players` array) or null
@@ -49,15 +69,38 @@ export function schedule_json(
  */
 export function standings_json(players_json: string): string;
 
+/**
+ * Serialize players and tournament metadata as FIDE TRF16 fixed-width text.
+ */
+export function trf16_json(meta_json: string, players_json: string): string;
+
 export type InitInput =
   RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
+  readonly import_players_json: (
+    a: number,
+    b: number
+  ) => [number, number, number, number];
   readonly pair_round_json: (
     a: number,
     b: number,
     c: number
+  ) => [number, number, number, number];
+  readonly pgn_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number
+  ) => [number, number, number, number];
+  readonly report_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number
   ) => [number, number, number, number];
   readonly resolve_slot_json: (
     a: number,
@@ -85,6 +128,12 @@ export interface InitOutput {
   readonly standings_json: (
     a: number,
     b: number
+  ) => [number, number, number, number];
+  readonly trf16_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number
   ) => [number, number, number, number];
   readonly __wbindgen_externrefs: WebAssembly.Table;
   readonly __wbindgen_malloc: (a: number, b: number) => number;

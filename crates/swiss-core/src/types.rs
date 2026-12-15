@@ -1,13 +1,41 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+fn default_active() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Format {
     Swiss,
     RoundRobin,
+    TeamSwiss,
+    TeamRoundRobin,
     SingleElimination,
     DoubleElimination,
     GroupStage,
     DoubleRoundRobin,
+}
+
+impl<'de> Deserialize<'de> for Format {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        Format::parse(&value)
+            .or(match value.as_str() {
+                "Swiss" => Some(Self::Swiss),
+                "RoundRobin" => Some(Self::RoundRobin),
+                "TeamSwiss" => Some(Self::TeamSwiss),
+                "TeamRoundRobin" => Some(Self::TeamRoundRobin),
+                "SingleElimination" => Some(Self::SingleElimination),
+                "DoubleElimination" => Some(Self::DoubleElimination),
+                "GroupStage" => Some(Self::GroupStage),
+                "DoubleRoundRobin" => Some(Self::DoubleRoundRobin),
+                _ => None,
+            })
+            .ok_or_else(|| serde::de::Error::custom(format!("unknown format: {value}")))
+    }
 }
 
 impl Format {
@@ -15,6 +43,8 @@ impl Format {
         Some(match s {
             "swiss" => Self::Swiss,
             "round_robin" | "round-robin" => Self::RoundRobin,
+            "team_swiss" | "team-swiss" => Self::TeamSwiss,
+            "team_round_robin" | "team-round-robin" => Self::TeamRoundRobin,
             "single_elimination" | "single-elimination" => Self::SingleElimination,
             "double_elimination" | "double-elimination" => Self::DoubleElimination,
             "group_stage" | "group-stage" => Self::GroupStage,
@@ -27,11 +57,25 @@ impl Format {
         match self {
             Self::Swiss => "swiss",
             Self::RoundRobin => "round_robin",
+            Self::TeamSwiss => "team_swiss",
+            Self::TeamRoundRobin => "team_round_robin",
             Self::SingleElimination => "single_elimination",
             Self::DoubleElimination => "double_elimination",
             Self::GroupStage => "group_stage",
             Self::DoubleRoundRobin => "double_round_robin",
         }
+    }
+
+    pub fn is_swiss(self) -> bool {
+        matches!(self, Self::Swiss | Self::TeamSwiss)
+    }
+
+    pub fn is_round_robin(self) -> bool {
+        matches!(self, Self::RoundRobin | Self::TeamRoundRobin)
+    }
+
+    pub fn is_team(self) -> bool {
+        matches!(self, Self::TeamSwiss | Self::TeamRoundRobin)
     }
 }
 
@@ -69,6 +113,20 @@ pub struct Player {
     pub seed: Option<i64>,
     #[serde(default)]
     pub group: Option<String>,
+    /// false after exclusion/withdrawal; history is retained for tiebreaks
+    /// and rating reports, but the player is omitted from future pairings.
+    #[serde(default = "default_active")]
+    pub active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdrawn_round: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub federation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sex: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub birth_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub club: Option<String>,
 }
 
 /// One completed (or pending) game for a player.

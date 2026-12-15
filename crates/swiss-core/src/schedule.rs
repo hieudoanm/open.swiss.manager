@@ -713,8 +713,8 @@ pub fn schedule(format: Format, players: &[TournamentPlayer], opts: &ScheduleOpt
     let order = rank_order(players);
     let mut groups = Vec::new();
     let rounds = match format {
-        Format::Swiss => swiss_schedule(players, opts),
-        Format::RoundRobin => round_robin_rounds(&order, 1, 1, None),
+        Format::Swiss | Format::TeamSwiss => swiss_schedule(players, opts),
+        Format::RoundRobin | Format::TeamRoundRobin => round_robin_rounds(&order, 1, 1, None),
         Format::DoubleRoundRobin => round_robin_rounds(&order, opts.legs.max(1), 1, None),
         Format::SingleElimination => single_elimination(&order, 1, opts.third_place),
         Format::DoubleElimination => double_elimination(&order, 1),
@@ -853,6 +853,12 @@ mod tests {
                     fide_id: None,
                     seed: Some(i as i64 + 1),
                     group: None,
+                    active: true,
+                    withdrawn_round: None,
+                    federation: None,
+                    sex: None,
+                    birth_date: None,
+                    club: None,
                 },
                 points: 0.0,
                 games: vec![],

@@ -88,8 +88,41 @@ export const OverviewView: FC<OverviewViewProps> = ({
           />
           {tournament.startDate && (
             <InfoRow
-              label="Start Date"
+              label={t('create.startDate')}
               value={formatDate(tournament.startDate)}
+            />
+          )}
+          {tournament.endDate && (
+            <InfoRow
+              label={t('create.endDate')}
+              value={formatDate(tournament.endDate)}
+            />
+          )}
+          {tournament.city && (
+            <InfoRow label={t('create.city')} value={tournament.city} />
+          )}
+          {tournament.federation && (
+            <InfoRow
+              label={t('create.federation')}
+              value={tournament.federation}
+            />
+          )}
+          {tournament.chiefArbiter && (
+            <InfoRow
+              label={t('create.chiefArbiter')}
+              value={tournament.chiefArbiter}
+            />
+          )}
+          {tournament.deputyArbiter && (
+            <InfoRow
+              label={t('create.deputyArbiter')}
+              value={tournament.deputyArbiter}
+            />
+          )}
+          {tournament.timeControl && (
+            <InfoRow
+              label={t('create.timeControl')}
+              value={tournament.timeControl}
             />
           )}
           {tournament.year !== undefined && (

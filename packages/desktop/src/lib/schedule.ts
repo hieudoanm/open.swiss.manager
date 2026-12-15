@@ -14,7 +14,9 @@ export const toSwissFormat = (f: Tournament['format']): SwissFormat =>
     'single-elimination': 'single_elimination',
     'double-elimination': 'double_elimination',
     'round-robin': 'round_robin',
+    'team-round-robin': 'team_round_robin',
     swiss: 'swiss',
+    'team-swiss': 'team_swiss',
     'group-stage': 'group_stage',
     'double-round-robin': 'double_round_robin',
   })[f] as SwissFormat;
@@ -58,12 +60,14 @@ export const syncSchedule = async (
   groups: Group[]
 ): Promise<SyncResult> => {
   const format = toSwissFormat(tournament.format);
-  const isSwiss = format === 'swiss';
+  const isSwiss = format === 'swiss' || format === 'team_swiss';
   const opts: SwissScheduleOpts = {
-    rounds: isSwiss ? defaultSwissRounds(participants.length) : 0,
-    groups: 4,
+    rounds: isSwiss
+      ? (tournament.rounds ?? defaultSwissRounds(participants.length))
+      : 0,
+    groups: tournament.groups ?? 4,
     third_place: tournament.thirdPlacePlayoff ?? false,
-    legs: 2,
+    legs: tournament.legs ?? (format === 'double_round_robin' ? 2 : 1),
     current_round: isSwiss ? completedRounds(matches) : 0,
   };
   const groupName = (gid: string) => groups.find((g) => g.id === gid)?.name;
@@ -149,7 +153,7 @@ export const syncSchedule = async (
           existing.participant2Id !== (isByeWin ? null : p2) ||
           existing.slotW !== slotW ||
           existing.slotB !== slotB;
-        if (changed && existing.status === 'scheduled') {
+        if (changed && existing.status === 'scheduled' && !existing.manual) {
           await db.updateMatch({
             ...existing,
             participant1Id: p1,
@@ -230,6 +234,56 @@ export const resyncAfterResult = async (
   await syncSchedule(tournament, participants, matches, groups);
 };
 
+const directResult = (
+  aId: string | undefined,
+  bId: string | undefined,
+  matches: Match[]
+): number => {
+  if (!aId || !bId) return 0;
+  for (const m of matches) {
+    if (m.status !== 'completed' && m.status !== 'walkover') continue;
+    const ab = m.participant1Id === aId && m.participant2Id === bId;
+    const ba = m.participant1Id === bId && m.participant2Id === aId;
+    if (!ab && !ba) continue;
+    if (m.winnerId === aId) return 1;
+    if (m.winnerId === bId) return -1;
+    const aScore = ab ? m.participant1Score : m.participant2Score;
+    const bScore = ab ? m.participant2Score : m.participant1Score;
+    if (aScore != null && bScore != null && aScore !== bScore) {
+      return aScore > bScore ? 1 : -1;
+    }
+    return 0;
+  }
+  return 0;
+};
+
+const compareStandings = (
+  a: import('./swiss-types').SwissStanding,
+  b: import('./swiss-types').SwissStanding,
+  tiebreakers: NonNullable<Tournament['tiebreakers']>,
+  participants: Participant[],
+  matches: Match[]
+): number => {
+  if (a.points !== b.points) return b.points - a.points;
+  for (const tb of tiebreakers) {
+    let diff = 0;
+    if (tb === 'buchholz') diff = b.buchholz - a.buchholz;
+    if (tb === 'sonneborn-berger')
+      diff = b.sonneborn_berger - a.sonneborn_berger;
+    if (tb === 'average') diff = b.average - a.average;
+    if (tb === 'progress') diff = b.progress - a.progress;
+    if (tb === 'head-to-head') {
+      diff = directResult(
+        participants[a.player.id - 1]?.id,
+        participants[b.player.id - 1]?.id,
+        matches
+      );
+    }
+    if (diff !== 0) return diff;
+  }
+  return (b.player.rating ?? 0) - (a.player.rating ?? 0);
+};
+
 /// swiss-core standings (points + Buchholz/S-B/avg tiebreaks) mapped onto
 /// the app's Standing shape. position = swiss-core rank.
 export const tournamentStandings = async (
@@ -243,8 +297,21 @@ export const tournamentStandings = async (
     matches,
     (gid) => groups.find((g) => g.id === gid)?.name
   );
-  // wasm player.id is the 1-based index into `participants`
-  return table.map((s) => ({
+  // wasm player.id is the 1-based index into `participants`. Re-apply the
+  // arbiter-selected tiebreak priority here; the engine itself uses the FIDE
+  // conventional Buchholz → Sonneborn-Berger → average → progress ordering.
+  const ordered = [...table].sort((a, b) =>
+    compareStandings(
+      a,
+      b,
+      tournament.tiebreakers?.length
+        ? tournament.tiebreakers
+        : ['buchholz', 'sonneborn-berger', 'average', 'progress'],
+      participants,
+      matches
+    )
+  );
+  return ordered.map((s, index) => ({
     participantId: participants[s.player.id - 1]?.id ?? '',
     tournamentId: tournament.id,
     played: s.played,
@@ -252,7 +319,7 @@ export const tournamentStandings = async (
     drawn: s.drawn,
     lost: s.lost,
     points: s.points,
-    position: s.rank,
+    position: index + 1,
     buchholz: s.buchholz,
     sonnebornBerger: s.sonneborn_berger,
     averageScore: s.average,
@@ -271,12 +338,12 @@ export const resolvePendingMatches = async (
   const format = toSwissFormat(tournament.format);
   const opts: SwissScheduleOpts = {
     rounds:
-      tournament.format === 'swiss'
-        ? defaultSwissRounds(participants.length)
+      tournament.format === 'swiss' || tournament.format === 'team-swiss'
+        ? (tournament.rounds ?? defaultSwissRounds(participants.length))
         : 0,
-    groups: 4,
+    groups: tournament.groups ?? 4,
     third_place: tournament.thirdPlacePlayoff ?? false,
-    legs: 2,
+    legs: tournament.legs ?? (format === 'double_round_robin' ? 2 : 1),
     current_round: 0,
   };
   const groupName = (gid: string) => groups.find((g) => g.id === gid)?.name;

@@ -1,6 +1,8 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use swiss_core::db::Store;
+use swiss_core::import::parse_players;
+use swiss_core::report::{self, TournamentMeta};
 use swiss_core::types::Format;
 
 #[derive(Parser)]
@@ -23,7 +25,7 @@ enum Commands {
     /// Create a tournament
     New {
         name: String,
-        /// swiss | round-robin | single-elimination | double-elimination | group-stage | double-round-robin
+        /// swiss | team-swiss | round-robin | team-round-robin | single-elimination | double-elimination | group-stage | double-round-robin
         #[arg(long, default_value = "swiss")]
         format: String,
         /// Number of rounds (Swiss only; other formats derive it)
@@ -38,6 +40,27 @@ enum Commands {
         /// Double-round-robin legs
         #[arg(long, default_value_t = 2)]
         legs: u32,
+        /// Tournament city for reports/TRF export
+        #[arg(long)]
+        city: Option<String>,
+        /// Host federation code for reports/TRF export
+        #[arg(long)]
+        federation: Option<String>,
+        /// Start date (YYYY/MM/DD)
+        #[arg(long)]
+        start_date: Option<String>,
+        /// End date (YYYY/MM/DD)
+        #[arg(long)]
+        end_date: Option<String>,
+        /// Chief arbiter name/title
+        #[arg(long)]
+        chief_arbiter: Option<String>,
+        /// Deputy arbiter name/title
+        #[arg(long)]
+        deputy_arbiter: Option<String>,
+        /// Time control description
+        #[arg(long)]
+        time_control: Option<String>,
     },
     /// List tournaments
     List,
@@ -57,6 +80,49 @@ enum Commands {
         seed: Option<i64>,
         #[arg(long)]
         group: Option<String>,
+        #[arg(long)]
+        federation: Option<String>,
+        #[arg(long)]
+        sex: Option<String>,
+        #[arg(long)]
+        birth_date: Option<String>,
+        #[arg(long)]
+        club: Option<String>,
+    },
+    /// Import players from CSV, FIDE-style XML, or TRF16 player records
+    ImportPlayers { tournament: i64, path: String },
+    /// Exclude/withdraw a player from future rounds (history is retained)
+    Exclude {
+        tournament: i64,
+        player: String,
+        #[arg(long)]
+        round: Option<u32>,
+    },
+    /// Re-include a previously excluded player
+    Continue { tournament: i64, player: String },
+    /// Manually set a pairing before automatic pairing fills the round
+    SetPairing {
+        tournament: i64,
+        round: u32,
+        white: String,
+        black: String,
+    },
+    /// Manually assign a bye: 1, 0.5, or 0 points
+    AssignBye {
+        tournament: i64,
+        round: u32,
+        player: String,
+        points: f64,
+    },
+    /// Export tournament as FIDE TRF16 fixed-width text
+    ExportTrf { tournament: i64 },
+    /// Export completed games as result-only PGN
+    ExportPgn { tournament: i64 },
+    /// Print a text, HTML, or Excel-compatible report to stdout
+    Report {
+        tournament: i64,
+        #[arg(long, default_value = "text")]
+        format: String,
     },
     /// Generate pairings for the next round and print them
     Pair { tournament: i64 },
@@ -82,7 +148,7 @@ enum Commands {
 fn parse_format(s: &str) -> Result<Format> {
     Format::parse(s).ok_or_else(|| {
         anyhow::anyhow!(
-            "unknown format '{}' (use swiss, round-robin, single-elimination, double-elimination, group-stage, double-round-robin)",
+            "unknown format '{}' (use swiss, team-swiss, round-robin, team-round-robin, single-elimination, double-elimination, group-stage, double-round-robin)",
             s
         )
     })
@@ -100,15 +166,29 @@ fn main() -> Result<()> {
             groups,
             third_place,
             legs,
+            city,
+            federation,
+            start_date,
+            end_date,
+            chief_arbiter,
+            deputy_arbiter,
+            time_control,
         } => {
-            let id = store.create_tournament(
-                &name,
-                parse_format(&format)?,
+            let fmt = parse_format(&format)?;
+            let meta = TournamentMeta {
+                name: name.clone(),
+                city,
+                federation,
+                start_date,
+                end_date,
+                chief_arbiter,
+                deputy_arbiter,
+                time_control,
                 rounds,
-                groups,
-                third_place,
-                legs,
-            )?;
+                format: Some(fmt),
+            };
+            let id =
+                store.create_tournament_with_meta(&meta, fmt, rounds, groups, third_place, legs)?;
             println!("created tournament {} ({})", id, name);
         }
         Commands::List => {
@@ -138,8 +218,12 @@ fn main() -> Result<()> {
             fide_id,
             seed,
             group,
+            federation,
+            sex,
+            birth_date,
+            club,
         } => {
-            let id = store.add_player(
+            let id = store.add_player_details(
                 tournament,
                 &name,
                 title.as_deref(),
@@ -147,8 +231,89 @@ fn main() -> Result<()> {
                 fide_id,
                 seed,
                 group.as_deref(),
+                federation.as_deref(),
+                sex.as_deref(),
+                birth_date.as_deref(),
+                club.as_deref(),
             )?;
             println!("added player {} ({})", id, name);
+        }
+        Commands::ImportPlayers { tournament, path } => {
+            let text = std::fs::read_to_string(&path)?;
+            let players = parse_players(&text);
+            if players.is_empty() {
+                anyhow::bail!("no players found in {}", path);
+            }
+            let existing = store.players(tournament)?.len() as i64;
+            for (i, player) in players.iter().enumerate() {
+                store.add_player_details(
+                    tournament,
+                    &player.name,
+                    player.title.as_deref(),
+                    player.rating,
+                    player.fide_id,
+                    player.seed.or(Some(existing + i as i64 + 1)),
+                    player.group.as_deref(),
+                    player.federation.as_deref(),
+                    player.sex.as_deref(),
+                    player.birth_date.as_deref(),
+                    player.club.as_deref(),
+                )?;
+            }
+            println!("imported {} players", players.len());
+        }
+        Commands::Exclude {
+            tournament,
+            player,
+            round,
+        } => {
+            store.exclude_player(tournament, &player, round)?;
+            println!("excluded {} from future pairings", player);
+        }
+        Commands::Continue { tournament, player } => {
+            store.continue_player(tournament, &player)?;
+            println!("re-included {} in future pairings", player);
+        }
+        Commands::SetPairing {
+            tournament,
+            round,
+            white,
+            black,
+        } => {
+            store.set_pairing(tournament, round, &white, &black)?;
+            println!("set pairing {} vs {} in round {}", white, black, round);
+        }
+        Commands::AssignBye {
+            tournament,
+            round,
+            player,
+            points,
+        } => {
+            store.assign_bye(tournament, round, &player, points)?;
+            println!(
+                "assigned {}-point bye to {} in round {}",
+                points, player, round
+            );
+        }
+        Commands::ExportTrf { tournament } => {
+            let meta = store.tournament_meta(tournament)?;
+            let players = store.tournament_players(tournament)?;
+            let standings = store.standings(tournament)?;
+            print!("{}", report::trf16(&meta, &players, &standings));
+        }
+        Commands::ExportPgn { tournament } => {
+            let meta = store.tournament_meta(tournament)?;
+            let players = store.tournament_players(tournament)?;
+            print!("{}", report::pgn_export(&meta, &players));
+        }
+        Commands::Report { tournament, format } => {
+            let meta = store.tournament_meta(tournament)?;
+            let standings = store.standings(tournament)?;
+            match format.as_str() {
+                "text" | "txt" => print!("{}", report::text_report(&meta, &standings)),
+                "html" | "excel" | "xls" => print!("{}", report::html_report(&meta, &standings)),
+                other => anyhow::bail!("unknown report format '{}' (use text, html, excel)", other),
+            }
         }
         Commands::Pair { tournament } => {
             let (_, _, _, current) = store.tournament(tournament)?;
@@ -222,6 +387,8 @@ fn fmt_name(f: &Format) -> &'static str {
     match f {
         Format::Swiss => "swiss",
         Format::RoundRobin => "round-robin",
+        Format::TeamSwiss => "team-swiss",
+        Format::TeamRoundRobin => "team-round-robin",
         Format::SingleElimination => "single-elimination",
         Format::DoubleElimination => "double-elimination",
         Format::GroupStage => "group-stage",

@@ -1,6 +1,8 @@
 export type SwissFormat =
   | 'swiss'
   | 'round_robin'
+  | 'team_swiss'
+  | 'team_round_robin'
   | 'single_elimination'
   | 'double_elimination'
   | 'group_stage'
@@ -14,6 +16,12 @@ export interface SwissPlayer {
   fide_id: number | null;
   seed?: number | null;
   group?: string | null;
+  active?: boolean;
+  withdrawn_round?: number | null;
+  federation?: string | null;
+  sex?: string | null;
+  birth_date?: string | null;
+  club?: string | null;
 }
 
 export interface SwissGame {
@@ -80,4 +88,30 @@ export interface SwissStanding {
   drawn: number;
   lost: number;
   rank: number;
+}
+
+export interface SwissTournamentMeta {
+  name: string;
+  city?: string | null;
+  federation?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  chief_arbiter?: string | null;
+  deputy_arbiter?: string | null;
+  time_control?: string | null;
+  rounds?: number;
+  format?: SwissFormat | null;
+}
+
+export interface SwissImportedPlayer {
+  name: string;
+  title?: string | null;
+  rating?: number | null;
+  fide_id?: number | null;
+  seed?: number | null;
+  group?: string | null;
+  federation?: string | null;
+  sex?: string | null;
+  birth_date?: string | null;
+  club?: string | null;
 }

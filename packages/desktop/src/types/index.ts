@@ -2,7 +2,9 @@ export type TournamentFormat =
   | 'single-elimination'
   | 'double-elimination'
   | 'round-robin'
+  | 'team-round-robin'
   | 'swiss'
+  | 'team-swiss'
   | 'group-stage'
   | 'double-round-robin';
 
@@ -37,6 +39,17 @@ export interface Tournament {
   isSample?: boolean;
   year?: number;
   venue?: string;
+  city?: string;
+  federation?: string;
+  chiefArbiter?: string;
+  deputyArbiter?: string;
+  timeControl?: string;
+  /** Requested round count for Swiss events. */
+  rounds?: number;
+  /** Group count for group-stage events. */
+  groups?: number;
+  /** Legs for round-robin-family events (2 = double round-robin). */
+  legs?: number;
   bestOf?: BestOf;
   scoringRule?: MatchScoringRule;
   thirdPlacePlayoff?: boolean;
@@ -55,6 +68,12 @@ export interface Participant {
   fideId?: number;
   groupId?: string;
   federation?: string;
+  sex?: string;
+  birthDate?: string;
+  club?: string;
+  /** false after withdrawal/exclusion; retained for reports and tiebreaks. */
+  active?: boolean;
+  withdrawnRound?: number;
 }
 
 export interface Match {
@@ -72,6 +91,8 @@ export interface Match {
   venue?: string;
   sets?: MatchSet[];
   isThirdPlaceMatch?: boolean;
+  /** true when an arbiter manually overrode the generated pairing. */
+  manual?: boolean;
   /// Position within the swiss-core PlannedRound (upsert key with `round`).
   slotIndex?: number;
   /// Unresolved swiss-core Slot JSON for pending participants.
@@ -120,4 +141,7 @@ export interface TournamentTemplate {
   scoringRule?: MatchScoringRule;
   thirdPlacePlayoff?: boolean;
   tiebreakers?: Tiebreaker[];
+  rounds?: number;
+  groups?: number;
+  legs?: number;
 }

@@ -1,10 +1,28 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const import_players_json: (
+  a: number,
+  b: number
+) => [number, number, number, number];
 export const pair_round_json: (
   a: number,
   b: number,
   c: number
+) => [number, number, number, number];
+export const pgn_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number
+) => [number, number, number, number];
+export const report_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number
 ) => [number, number, number, number];
 export const resolve_slot_json: (
   a: number,
@@ -32,6 +50,12 @@ export const schedule_json: (
 export const standings_json: (
   a: number,
   b: number
+) => [number, number, number, number];
+export const trf16_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number
 ) => [number, number, number, number];
 export const __wbindgen_externrefs: WebAssembly.Table;
 export const __wbindgen_malloc: (a: number, b: number) => number;

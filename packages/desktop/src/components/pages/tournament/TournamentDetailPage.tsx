@@ -14,6 +14,7 @@ import { BracketView } from './BracketView';
 import { StandingsView } from './StandingsView';
 import { MatchesView } from './MatchesView';
 import { ParticipantsView } from './ParticipantsView';
+import { ReportsView } from './ReportsView';
 
 type Tab =
   | 'pairings'
@@ -21,6 +22,7 @@ type Tab =
   | 'bracket'
   | 'matches'
   | 'participants'
+  | 'reports'
   | 'overview';
 
 const TAB_KEYS: {
@@ -32,6 +34,7 @@ const TAB_KEYS: {
   { key: 'nav.bracket', value: 'bracket' },
   { key: 'nav.matches', value: 'matches' },
   { key: 'nav.players', value: 'participants' },
+  { key: 'tournament.reports', value: 'reports' },
   { key: 'nav.info', value: 'overview' },
 ];
 
@@ -203,6 +206,16 @@ const TournamentDetailPageContent: FC = () => {
           <ParticipantsView
             tournament={tournament}
             participants={tournamentParticipants}
+            matches={tournamentMatches}
+          />
+        )}
+
+        {tab === 'reports' && (
+          <ReportsView
+            tournament={tournament}
+            participants={tournamentParticipants}
+            matches={tournamentMatches}
+            groups={groups.filter((g) => g.tournamentId === tournament.id)}
           />
         )}
       </main>

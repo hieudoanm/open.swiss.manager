@@ -52,6 +52,8 @@ export const en = {
   'format.single-elimination': 'Single Elimination',
   'format.double-elimination': 'Double Elimination',
   'format.group-stage': 'Group Stage + Knockout',
+  'format.team-swiss': 'Team Swiss System',
+  'format.team-round-robin': 'Team Round Robin',
 
   'dashboard.title': 'Tournaments',
   'dashboard.search': 'Search tournaments…',
@@ -103,6 +105,7 @@ export const en = {
 
   'players.add': 'Add Participant',
   'players.batch': 'Batch Add',
+  'players.importRating': 'Import rating list',
   'players.import': 'Import CSV',
   'players.name': 'Participant name',
   'players.seed': 'Seed',
@@ -213,6 +216,8 @@ export const en = {
   'fmtdesc.swiss': 'Paired rounds by record',
   'fmtdesc.group-stage': 'Groups then elimination',
   'fmtdesc.double-round-robin': 'Home-and-away round robin',
+  'fmtdesc.team-swiss': 'Team pairings by match record',
+  'fmtdesc.team-round-robin': 'Every team meets every team',
 
   'players.none': 'None',
   'players.seeding': 'Seeding',
@@ -239,6 +244,28 @@ export const en = {
   'profile.recentMatches': 'Recent Matches',
   'profile.noMatches': 'No matches yet.',
   'standings.snapshotDefault': 'Standings snapshot',
+
+  'create.endDate': 'End Date',
+  'create.chessDetails': 'Chess / arbiter details',
+  'create.city': 'City',
+  'create.federation': 'Federation',
+  'create.chiefArbiter': 'Chief arbiter',
+  'create.deputyArbiter': 'Deputy arbiter',
+  'create.timeControl': 'Time control',
+  'tournament.exportText': 'Export text',
+  'tournament.exportPgn': 'Export PGN',
+  'tournament.exportTrf': 'Export TRF16',
+  'tournament.exportHtml': 'Export HTML',
+  'tournament.exportExcel': 'Export Excel',
+  'tournament.printReport': 'Print report',
+  'tournament.reports': 'Reports & exports',
+  'players.withdraw': 'Withdraw',
+  'players.reenter': 'Re-enter',
+  'players.withdrawn': 'Withdrawn',
+  'match.editPairing': 'Edit pairing',
+  'match.manualPairing': 'Manual pairing',
+  'match.swapColors': 'Swap colors',
+  'match.bye': 'No opponent / bye',
 } as const;
 
 export type I18nKey = keyof typeof en;

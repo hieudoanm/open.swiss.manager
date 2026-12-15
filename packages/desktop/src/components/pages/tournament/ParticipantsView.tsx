@@ -3,20 +3,28 @@ import { useState, useRef } from 'react';
 import { useData } from '@/providers/DataProvider';
 import { importParticipantsFromCSV, readFileAsText } from '@/lib/import';
 import { useI18n } from '@/lib/i18n';
+import { swissImportPlayers } from '@/lib/swiss';
 
 interface ParticipantsViewProps {
   tournament: ReturnType<typeof useData>['tournaments'][number];
   participants: ReturnType<typeof useData>['participants'];
+  matches?: ReturnType<typeof useData>['matches'];
 }
 
 export const ParticipantsView: FC<ParticipantsViewProps> = ({
   tournament,
   participants,
+  matches = [],
 }) => {
   const { t } = useI18n();
-  const { createParticipant, createParticipants, deleteParticipant } =
-    useData();
+  const {
+    createParticipant,
+    createParticipants,
+    updateParticipant,
+    deleteParticipant,
+  } = useData();
   const csvInputRef = useRef<HTMLInputElement>(null);
+  const ratingInputRef = useRef<HTMLInputElement>(null);
 
   const [newName, setNewName] = useState('');
   const [batchText, setBatchText] = useState('');
@@ -51,6 +59,45 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
 
   const handleRemove = async (id: string) => {
     await deleteParticipant(id);
+  };
+
+  const currentRound = matches.reduce((max, m) => Math.max(max, m.round), 0);
+
+  const handleToggleWithdrawn = async (
+    participant: ReturnType<typeof useData>['participants'][number]
+  ) => {
+    const active = participant.active ?? true;
+    await updateParticipant({
+      ...participant,
+      active: !active,
+      withdrawnRound: active ? Math.max(1, currentRound) : undefined,
+    });
+  };
+
+  const handleImportRatingList = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await readFileAsText(file);
+    const imported = await swissImportPlayers(text);
+    if (imported.length > 0) {
+      await createParticipants(
+        imported.map((p, i) => ({
+          tournamentId: tournament.id,
+          name: p.name,
+          seed: p.seed ?? participants.length + i + 1,
+          rating: p.rating ?? undefined,
+          title: p.title ?? undefined,
+          fideId: p.fide_id ?? undefined,
+          federation: p.federation ?? undefined,
+          sex: p.sex ?? undefined,
+          birthDate: p.birth_date ?? undefined,
+          club: p.club ?? undefined,
+        }))
+      );
+    }
+    if (ratingInputRef.current) ratingInputRef.current.value = '';
   };
 
   const handleImportCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -109,6 +156,19 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
           className="hidden"
           aria-label="Import participants CSV"
         />
+        <button
+          onClick={() => ratingInputRef.current?.click()}
+          className="btn btn-ghost btn-sm">
+          {t('players.importRating')}
+        </button>
+        <input
+          ref={ratingInputRef}
+          type="file"
+          accept=".csv,.xml,.trf,.txt"
+          onChange={handleImportRatingList}
+          className="hidden"
+          aria-label="Import rating list"
+        />
       </div>
 
       {showBatch && (
@@ -136,18 +196,37 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
             className="border-base-content/10 bg-base-200 flex items-center justify-between rounded-xl border p-3">
             <div className="flex items-center gap-3">
               <span className="font-mono text-sm">#{p.seed ?? '-'}</span>
-              <span className="text-sm font-medium">{p.name}</span>
+              <span
+                className={`text-sm font-medium ${
+                  (p.active ?? true) ? '' : 'line-through opacity-60'
+                }`}>
+                {p.name}
+              </span>
+              {!(p.active ?? true) && (
+                <span className="badge badge-xs badge-error">
+                  {t('players.withdrawn')}
+                </span>
+              )}
               {p.rating && (
                 <span className="text-base-content/50 font-mono text-xs">
                   {p.rating}
                 </span>
               )}
             </div>
-            <button
-              onClick={() => handleRemove(p.id)}
-              className="btn btn-error btn-soft btn-xs">
-              {t('players.remove')}
-            </button>
+            <div className="flex gap-1">
+              <button
+                onClick={() => handleToggleWithdrawn(p)}
+                className="btn btn-warning btn-soft btn-xs">
+                {(p.active ?? true)
+                  ? t('players.withdraw')
+                  : t('players.reenter')}
+              </button>
+              <button
+                onClick={() => handleRemove(p.id)}
+                className="btn btn-error btn-soft btn-xs">
+                {t('players.remove')}
+              </button>
+            </div>
           </div>
         ))}
       </div>

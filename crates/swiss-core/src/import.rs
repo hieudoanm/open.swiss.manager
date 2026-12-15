@@ -1,0 +1,266 @@
+use serde::{Deserialize, Serialize};
+
+/// Player data parsed from a rating list or tournament interchange file.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ImportedPlayer {
+    pub name: String,
+    pub title: Option<String>,
+    pub rating: Option<i64>,
+    pub fide_id: Option<i64>,
+    pub seed: Option<i64>,
+    pub group: Option<String>,
+    pub federation: Option<String>,
+    pub sex: Option<String>,
+    pub birth_date: Option<String>,
+    pub club: Option<String>,
+}
+
+fn split_csv_line(line: &str, delimiter: char) -> Vec<String> {
+    let mut cells = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if quoted {
+            if c == '"' && chars.peek() == Some(&'"') {
+                current.push('"');
+                chars.next();
+            } else if c == '"' {
+                quoted = false;
+            } else {
+                current.push(c);
+            }
+        } else if c == '"' {
+            quoted = true;
+        } else if c == delimiter {
+            cells.push(current.trim().to_string());
+            current.clear();
+        } else {
+            current.push(c);
+        }
+    }
+    cells.push(current.trim().to_string());
+    cells
+}
+
+fn number(input: Option<&String>) -> Option<i64> {
+    input.and_then(|s| s.trim().parse::<i64>().ok())
+}
+
+fn text(input: Option<&String>) -> Option<String> {
+    input
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+}
+
+/// Parse a header-based CSV/semicolon player list. Recognized headers include
+/// name/player, title, rating/elo, fide_id/fideid, seed, group/team,
+/// federation/country, sex/gender, birth_date/birth, and club.
+pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
+    let mut lines = input
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'));
+    let Some(header_line) = lines.next() else {
+        return Vec::new();
+    };
+    let delimiter = if header_line.matches(';').count() > header_line.matches(',').count() {
+        ';'
+    } else {
+        ','
+    };
+    let header: Vec<String> = split_csv_line(header_line, delimiter)
+        .iter()
+        .map(|h| h.trim().to_ascii_lowercase().replace([' ', '-'], "_"))
+        .collect();
+    let col = |names: &[&str]| header.iter().position(|h| names.iter().any(|n| h == n));
+    let name_i = col(&["name", "player", "participant"]);
+    let Some(name_i) = name_i else {
+        return Vec::new();
+    };
+    let title_i = col(&["title"]);
+    let rating_i = col(&["rating", "elo", "fide_rating"]);
+    let fide_i = col(&["fide_id", "fideid", "fide_number", "id"]);
+    let seed_i = col(&["seed", "start_no", "starting_rank"]);
+    let group_i = col(&["group", "team"]);
+    let federation_i = col(&["federation", "country", "fed"]);
+    let sex_i = col(&["sex", "gender"]);
+    let birth_i = col(&["birth_date", "birthdate", "birth", "year"]);
+    let club_i = col(&["club"]);
+
+    lines
+        .filter_map(|line| {
+            let row = split_csv_line(line, delimiter);
+            let get = |i: Option<usize>| i.and_then(|x| row.get(x));
+            let name = get(Some(name_i))?.trim();
+            if name.is_empty() {
+                return None;
+            }
+            Some(ImportedPlayer {
+                name: name.to_string(),
+                title: text(get(title_i)),
+                rating: number(get(rating_i)),
+                fide_id: number(get(fide_i)),
+                seed: number(get(seed_i)),
+                group: text(get(group_i)),
+                federation: text(get(federation_i)),
+                sex: text(get(sex_i)),
+                birth_date: text(get(birth_i)),
+                club: text(get(club_i)),
+            })
+        })
+        .collect()
+}
+
+fn xml_tag(block: &str, names: &[&str]) -> Option<String> {
+    let lower = block.to_ascii_lowercase();
+    for name in names {
+        let needle = format!("<{name}");
+        let mut search_from = 0;
+        while let Some(pos) = lower[search_from..].find(&needle).map(|p| p + search_from) {
+            let Some(open_end_rel) = lower[pos..].find('>') else {
+                break;
+            };
+            let open_end = pos + open_end_rel;
+            let close = format!("</{name}>");
+            if let Some(close_pos) = lower[open_end..].find(&close).map(|p| p + open_end) {
+                let value = block[open_end + 1..close_pos].trim();
+                if !value.is_empty() {
+                    return Some(value.to_string());
+                }
+            }
+            search_from = open_end + 1;
+        }
+    }
+    None
+}
+
+fn xml_blocks(input: &str, tag: &str) -> Vec<String> {
+    let lower = input.to_ascii_lowercase();
+    let open = format!("<{tag}");
+    let close = format!("</{tag}>");
+    let mut out = Vec::new();
+    let mut offset = 0;
+    while let Some(start_rel) = lower[offset..].find(&open) {
+        let start = offset + start_rel;
+        let Some(end_rel) = lower[start..].find(&close) else {
+            break;
+        };
+        let end = start + end_rel + close.len();
+        out.push(input[start..end].to_string());
+        offset = end;
+    }
+    out
+}
+
+fn xml_number(block: &str, names: &[&str]) -> Option<i64> {
+    xml_tag(block, names).and_then(|v| v.parse::<i64>().ok())
+}
+
+/// Parse simple XML player lists, including the shape used by FIDE rating-list
+/// XML files (`<player><fideid>…</fideid><name>…</name>…</player>`).
+pub fn parse_players_xml(input: &str) -> Vec<ImportedPlayer> {
+    let blocks = if input.to_ascii_lowercase().contains("<player") {
+        xml_blocks(input, "player")
+    } else {
+        xml_blocks(input, "row")
+    };
+    blocks
+        .iter()
+        .filter_map(|block| {
+            let name = xml_tag(block, &["name", "player"])?;
+            Some(ImportedPlayer {
+                name,
+                title: xml_tag(block, &["title"]),
+                rating: xml_number(block, &["rating", "elo", "fide_rating"]),
+                fide_id: xml_number(block, &["fideid", "fide_id", "fide_number"]),
+                seed: xml_number(block, &["seed", "start_no", "starting_rank"]),
+                group: xml_tag(block, &["group", "team"]),
+                federation: xml_tag(block, &["federation", "country", "fed"]),
+                sex: xml_tag(block, &["sex", "gender"]),
+                birth_date: xml_tag(block, &["birth_date", "birthdate", "birth", "year"]),
+                club: xml_tag(block, &["club"]),
+            })
+        })
+        .collect()
+}
+
+fn fixed(input: &str, start: usize, end: usize) -> String {
+    input
+        .chars()
+        .skip(start)
+        .take(end.saturating_sub(start))
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// Parse player metadata from fixed-width TRF16 `001` lines. Round results are
+/// intentionally ignored here; this is a player/rating-list import path.
+pub fn parse_players_trf(input: &str) -> Vec<ImportedPlayer> {
+    input
+        .lines()
+        .filter(|line| line.starts_with("001") && line.chars().count() >= 84)
+        .map(|line| {
+            let seed = fixed(line, 4, 8).parse::<i64>().ok();
+            let sex = fixed(line, 9, 10);
+            let title = fixed(line, 10, 13);
+            let name = fixed(line, 14, 47);
+            let rating = fixed(line, 48, 52).parse::<i64>().ok();
+            let federation = fixed(line, 53, 56);
+            let fide_id = fixed(line, 57, 68).parse::<i64>().ok();
+            let birth_date = fixed(line, 69, 79);
+            ImportedPlayer {
+                name,
+                title: (!title.is_empty()).then_some(title),
+                rating,
+                fide_id,
+                seed,
+                group: None,
+                federation: (!federation.is_empty()).then_some(federation),
+                sex: (!sex.is_empty()).then_some(sex),
+                birth_date: (!birth_date.is_empty()).then_some(birth_date),
+                club: None,
+            }
+        })
+        .filter(|p| !p.name.is_empty())
+        .collect()
+}
+
+/// Auto-detect XML, TRF16, or header-based CSV input.
+pub fn parse_players(input: &str) -> Vec<ImportedPlayer> {
+    let trimmed = input.trim_start();
+    if trimmed.starts_with('<') {
+        parse_players_xml(input)
+    } else if input.lines().any(|l| l.starts_with("001")) {
+        parse_players_trf(input)
+    } else {
+        parse_players_csv(input)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_csv_player_metadata() {
+        let players = parse_players_csv(
+            "name,title,rating,fide_id,federation,sex,birth_date,team\nCarlsen Magnus,GM,2831,1503014,NOR,m,1990/11/30,Norway\n",
+        );
+        assert_eq!(players.len(), 1);
+        assert_eq!(players[0].rating, Some(2831));
+        assert_eq!(players[0].federation.as_deref(), Some("NOR"));
+    }
+
+    #[test]
+    fn parses_fide_xml_shape() {
+        let players = parse_players_xml(
+            "<playerslist><player><fideid>1503014</fideid><name>Carlsen, Magnus</name><country>NOR</country><sex>m</sex><title>GM</title><rating>2831</rating><birth>1990</birth></player></playerslist>",
+        );
+        assert_eq!(players.len(), 1);
+        assert_eq!(players[0].fide_id, Some(1503014));
+        assert_eq!(players[0].name, "Carlsen, Magnus");
+    }
+}

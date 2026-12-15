@@ -43,6 +43,9 @@ export const PairingsView: FC<PairingsViewProps> = ({
   const { t } = useI18n();
   const [round, setRound] = useState<number | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftP1, setDraftP1] = useState('');
+  const [draftP2, setDraftP2] = useState('');
 
   const rounds = useMemo(
     () => [...new Set(matches.map((m) => m.round))].sort((a, b) => a - b),
@@ -79,6 +82,70 @@ export const PairingsView: FC<PairingsViewProps> = ({
     } finally {
       setSaving(null);
     }
+  };
+
+  const activeParticipants = participants.filter((p) => p.active ?? true);
+
+  const assignedElsewhere = (matchId: string): Set<string> =>
+    new Set(
+      roundMatches
+        .filter((m) => m.id !== matchId)
+        .flatMap((m) => [m.participant1Id, m.participant2Id])
+        .filter((pid): pid is string => Boolean(pid))
+    );
+
+  const participantOptions = (
+    m: Match,
+    current: string
+  ): typeof participants => {
+    const assigned = assignedElsewhere(m.id);
+    return activeParticipants.filter(
+      (p) => p.id === current || !assigned.has(p.id)
+    );
+  };
+
+  const startEdit = (m: Match): void => {
+    setEditingId(m.id);
+    setDraftP1(m.participant1Id ?? '');
+    setDraftP2(m.participant2Id ?? '');
+  };
+
+  const cancelEdit = (): void => {
+    setEditingId(null);
+    setDraftP1('');
+    setDraftP2('');
+  };
+
+  const saveEdit = async (m: Match): Promise<void> => {
+    if (!draftP1) return;
+    const bye = draftP2 === '';
+    await persist({
+      ...m,
+      participant1Id: draftP1,
+      participant2Id: bye ? null : draftP2,
+      participant1Score: bye ? 1 : null,
+      participant2Score: bye ? 0 : null,
+      winnerId: bye ? draftP1 : null,
+      status: bye ? 'completed' : 'scheduled',
+      sets: undefined,
+      manual: true,
+    });
+    cancelEdit();
+  };
+
+  const swapColors = async (m: Match): Promise<void> => {
+    if (!m.participant1Id || !m.participant2Id) return;
+    await persist({
+      ...m,
+      participant1Id: m.participant2Id,
+      participant2Id: m.participant1Id,
+      participant1Score: null,
+      participant2Score: null,
+      winnerId: null,
+      status: 'scheduled',
+      sets: undefined,
+      manual: true,
+    });
   };
 
   const score = async (m: Match, p1: number, p2: number) => {
@@ -158,10 +225,38 @@ export const PairingsView: FC<PairingsViewProps> = ({
                         ? 'text-success'
                         : ''
                     }`}>
-                    {name(m.participant1Id)}
+                    {editingId === m.id ? (
+                      <select
+                        value={draftP1}
+                        onChange={(e) => setDraftP1(e.target.value)}
+                        className="select select-bordered select-sm w-full max-w-44"
+                        aria-label={t('match.manualPairing')}>
+                        {participantOptions(m, draftP1).map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      name(m.participant1Id)
+                    )}
                   </td>
                   <td className="text-center">
-                    {isBye ? (
+                    {editingId === m.id ? (
+                      <div className="flex justify-center gap-1">
+                        <button
+                          className="btn btn-primary btn-xs"
+                          disabled={!draftP1 || saving === m.id}
+                          onClick={() => saveEdit(m)}>
+                          {t('common.save')}
+                        </button>
+                        <button
+                          className="btn btn-ghost btn-xs"
+                          onClick={cancelEdit}>
+                          {t('common.cancel')}
+                        </button>
+                      </div>
+                    ) : isBye ? (
                       <span className="badge badge-sm badge-success">
                         {t('common.bye')}
                       </span>
@@ -206,7 +301,20 @@ export const PairingsView: FC<PairingsViewProps> = ({
                         ? 'text-success'
                         : ''
                     }`}>
-                    {isBye ? (
+                    {editingId === m.id ? (
+                      <select
+                        value={draftP2}
+                        onChange={(e) => setDraftP2(e.target.value)}
+                        className="select select-bordered select-sm w-full max-w-44"
+                        aria-label={t('match.manualPairing')}>
+                        <option value="">{t('match.bye')}</option>
+                        {participantOptions(m, draftP2).map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : isBye ? (
                       <span className="text-base-content/40">—</span>
                     ) : (
                       name(m.participant2Id)
@@ -243,6 +351,20 @@ export const PairingsView: FC<PairingsViewProps> = ({
                   <td className="text-center">
                     {!done && !pending && !isBye && (
                       <div className="flex flex-col items-center gap-1">
+                        <button
+                          className="btn btn-ghost btn-xs"
+                          title={t('match.editPairing')}
+                          disabled={saving === m.id}
+                          onClick={() => startEdit(m)}>
+                          ✎
+                        </button>
+                        <button
+                          className="btn btn-ghost btn-xs"
+                          title={t('match.swapColors')}
+                          disabled={saving === m.id}
+                          onClick={() => swapColors(m)}>
+                          ⇄
+                        </button>
                         <button
                           className="btn btn-ghost btn-xs"
                           title={`${t('common.walkover')}: ${name(m.participant1Id)}`}

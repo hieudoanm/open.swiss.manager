@@ -28,9 +28,19 @@ const formats: {
     description: 'fmtdesc.round-robin',
   },
   {
+    value: 'team-round-robin',
+    label: 'format.team-round-robin',
+    description: 'fmtdesc.team-round-robin',
+  },
+  {
     value: 'swiss',
     label: 'format.swiss',
     description: 'fmtdesc.swiss',
+  },
+  {
+    value: 'team-swiss',
+    label: 'format.team-swiss',
+    description: 'fmtdesc.team-swiss',
   },
   {
     value: 'group-stage',

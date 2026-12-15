@@ -7,7 +7,12 @@ jest.mock('@/lib/import', () => ({
   readFileAsText: jest.fn(),
 }));
 
+jest.mock('@/lib/swiss', () => ({
+  swissImportPlayers: jest.fn(),
+}));
+
 import { importParticipantsFromCSV, readFileAsText } from '@/lib/import';
+import { swissImportPlayers } from '@/lib/swiss';
 
 const mockedImportParticipantsFromCSV =
   importParticipantsFromCSV as jest.MockedFunction<
@@ -15,6 +20,9 @@ const mockedImportParticipantsFromCSV =
   >;
 const mockedReadFileAsText = readFileAsText as jest.MockedFunction<
   typeof readFileAsText
+>;
+const mockedSwissImportPlayers = swissImportPlayers as jest.MockedFunction<
+  typeof swissImportPlayers
 >;
 
 let mockPathname = '/';
@@ -151,6 +159,138 @@ describe('ParticipantsView', () => {
     });
     await waitFor(() =>
       expect(mockData.createParticipants).not.toHaveBeenCalled()
+    );
+  });
+
+  it('withdraws and re-enters a participant', async () => {
+    const matches: Match[] = [
+      {
+        id: 'm1',
+        tournamentId: 't1',
+        round: 2,
+        participant1Id: 'p1',
+        participant2Id: 'p2',
+        participant1Score: null,
+        participant2Score: null,
+        winnerId: null,
+        status: 'scheduled',
+      },
+    ];
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={mockData.participants}
+        matches={matches}
+      />
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Withdraw' })[0]);
+    await waitFor(() =>
+      expect(mockData.updateParticipant).toHaveBeenCalledWith({
+        ...mockData.participants[0],
+        active: false,
+        withdrawnRound: 2,
+      })
+    );
+  });
+
+  it('re-enters a withdrawn participant', async () => {
+    const withdrawn = {
+      ...participant('p1', 'Alpha'),
+      active: false,
+      withdrawnRound: 2,
+    };
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={[withdrawn]}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Re-enter' }));
+    await waitFor(() =>
+      expect(mockData.updateParticipant).toHaveBeenCalledWith({
+        ...withdrawn,
+        active: true,
+        withdrawnRound: undefined,
+      })
+    );
+  });
+
+  it('imports a FIDE/XML/TRF rating list with player metadata', async () => {
+    mockedReadFileAsText.mockResolvedValue('<players />');
+    mockedSwissImportPlayers.mockResolvedValue([
+      {
+        name: 'Ivy',
+        seed: 7,
+        rating: 2100,
+        title: 'FM',
+        fide_id: 123456,
+        federation: 'AUT',
+        sex: 'f',
+        birth_date: '1990/01/01',
+        club: 'Wien',
+      },
+    ]);
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={mockData.participants}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Import rating list' }));
+    fireEvent.change(screen.getByLabelText('Import rating list'), {
+      target: { files: [new File([''], 'players.xml', { type: 'text/xml' })] },
+    });
+    await waitFor(() =>
+      expect(mockData.createParticipants).toHaveBeenCalledWith([
+        {
+          tournamentId: 't1',
+          name: 'Ivy',
+          seed: 7,
+          rating: 2100,
+          title: 'FM',
+          fideId: 123456,
+          federation: 'AUT',
+          sex: 'f',
+          birthDate: '1990/01/01',
+          club: 'Wien',
+        },
+      ])
+    );
+  });
+
+  it('does not create players for an empty rating list import', async () => {
+    mockedReadFileAsText.mockResolvedValue('name,rating\n');
+    mockedSwissImportPlayers.mockResolvedValue([]);
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={mockData.participants}
+      />
+    );
+    fireEvent.change(screen.getByLabelText('Import rating list'), {
+      target: { files: [new File([''], 'players.csv', { type: 'text/csv' })] },
+    });
+    await waitFor(() => expect(mockedSwissImportPlayers).toHaveBeenCalled());
+    expect(mockData.createParticipants).not.toHaveBeenCalled();
+  });
+
+  it('batch adds participants', async () => {
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={mockData.participants}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Batch Add' }));
+    fireEvent.change(screen.getByPlaceholderText('One name per line'), {
+      target: { value: 'Charlie\nDana' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add All' }));
+    await waitFor(() =>
+      expect(mockData.createParticipants).toHaveBeenCalledWith([
+        { tournamentId: 't1', name: 'Charlie', seed: 3 },
+        { tournamentId: 't1', name: 'Dana', seed: 4 },
+      ])
     );
   });
 });

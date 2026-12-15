@@ -1,6 +1,82 @@
 /* @ts-self-types="./swiss_wasm.d.ts" */
 
 /**
+ * Serialize one round as chess-results.com result-upload XML.
+ * Players must carry chess_results_uid values (importable from the server's
+ * alphabetic XML export).
+ * @param {string} players_json
+ * @param {string} tournament_number
+ * @param {string} security_id
+ * @param {number} round
+ * @returns {string}
+ */
+export function chess_results_xml_json(
+  players_json,
+  tournament_number,
+  security_id,
+  round
+) {
+  let deferred6_0;
+  let deferred6_1;
+  try {
+    const val4 = +round;
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+      ptr0 = passStringToWasm0(
+        players_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        tournament_number,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len1 = WASM_VECTOR_LEN;
+      ptr2 = passStringToWasm0(
+        security_id,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr2) {
+        wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+      }
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
+    const ret = wasm.chess_results_xml_json(
+      ptr0,
+      len0,
+      ptr1,
+      len1,
+      ptr2,
+      len2,
+      val4
+    );
+    var ptr5 = ret[0];
+    var len5 = ret[1];
+    if (ret[3]) {
+      ptr5 = 0;
+      len5 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred6_0 = ptr5;
+    deferred6_1 = len5;
+    return getStringFromWasm0(ptr5, len5);
+  } finally {
+    wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
+  }
+}
+
+/**
  * Parse a rating-list/player import (auto-detects FIDE-style XML, TRF16, or CSV)
  * and serialize the normalized player records as JSON.
  * @param {string} input
@@ -64,6 +140,72 @@ export function pair_round_json(players_json, round) {
     return getStringFromWasm0(ptr3, len3);
   } finally {
     wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+  }
+}
+
+/**
+ * Pair a Swiss round with explicit options.
+ * `acceleration`: none | baku. `total_rounds` is required for Baku virtual points.
+ * @param {string} players_json
+ * @param {number} round
+ * @param {number} total_rounds
+ * @param {string} acceleration
+ * @returns {string}
+ */
+export function pair_round_options_json(
+  players_json,
+  round,
+  total_rounds,
+  acceleration
+) {
+  let deferred6_0;
+  let deferred6_1;
+  try {
+    const val3 = +round;
+    const val4 = +total_rounds;
+    let ptr0, len0, ptr1, len1;
+    try {
+      ptr0 = passStringToWasm0(
+        players_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        acceleration,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
+    const ret = wasm.pair_round_options_json(
+      ptr0,
+      len0,
+      val3,
+      val4,
+      ptr1,
+      len1
+    );
+    var ptr5 = ret[0];
+    var len5 = ret[1];
+    if (ret[3]) {
+      ptr5 = 0;
+      len5 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred6_0 = ptr5;
+    deferred6_1 = len5;
+    return getStringFromWasm0(ptr5, len5);
+  } finally {
+    wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
   }
 }
 

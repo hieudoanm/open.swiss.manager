@@ -108,6 +108,23 @@ describe('syncSchedule', () => {
     ).not.toContain('p4');
   });
 
+  it('uses Baku acceleration for the first Swiss round when configured', async () => {
+    const t = {
+      ...tournament('swiss'),
+      acceleration: 'baku' as const,
+      rounds: 9,
+    };
+    const ps = players(8);
+    const groups: Group[] = [];
+    await syncSchedule(t, ps, [], groups);
+    const matches = await db.getMatches('t1');
+    const firstRound = matches.filter((m) => m.round === 1);
+    const pairIds = firstRound
+      .map((m) => [m.participant1Id, m.participant2Id].sort().join('-'))
+      .sort();
+    expect(pairIds).toEqual(['p1-p3', 'p2-p4', 'p5-p7', 'p6-p8']);
+  });
+
   it('emits the next swiss round only after the current one completes', async () => {
     const t = tournament('swiss');
     const ps = players(4);

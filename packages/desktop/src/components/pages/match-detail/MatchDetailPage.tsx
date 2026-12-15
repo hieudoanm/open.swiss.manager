@@ -42,7 +42,11 @@ const MatchDetailPageContent: FC = () => {
 
   const bestOf = tournament?.bestOf ?? 1;
   const scoringRule = tournament?.scoringRule ?? 'standard';
-  const useSetsEntry = bestOf > 1 || scoringRule === 'sets';
+  const isTeamMatch =
+    tournament?.format === 'team-swiss' ||
+    tournament?.format === 'team-round-robin';
+  const boardCount = tournament?.boardCount ?? 4;
+  const useSetsEntry = bestOf > 1 || scoringRule === 'sets' || isTeamMatch;
 
   const participant1 = useMemo(
     () =>
@@ -69,13 +73,25 @@ const MatchDetailPageContent: FC = () => {
     if (!match) return;
     setScore1(match.participant1Score?.toString() ?? '');
     setScore2(match.participant2Score?.toString() ?? '');
-    setSets(
-      (match.sets ?? []).map((s) => ({
-        p1Score: String(s.p1Score),
-        p2Score: String(s.p2Score),
-      }))
-    );
-  }, [match]);
+    const existing = (match.sets ?? []).map((s) => ({
+      p1Score: String(s.p1Score),
+      p2Score: String(s.p2Score),
+      p1Player: s.p1Player ?? '',
+      p2Player: s.p2Player ?? '',
+    }));
+    if (existing.length === 0 && isTeamMatch) {
+      setSets(
+        Array.from({ length: boardCount }, () => ({
+          p1Score: '',
+          p2Score: '',
+          p1Player: '',
+          p2Player: '',
+        }))
+      );
+    } else {
+      setSets(existing);
+    }
+  }, [match, isTeamMatch, boardCount]);
 
   const advanceAndPersist = async (patch: MatchPatch): Promise<void> => {
     if (!match) return;
@@ -106,12 +122,21 @@ const MatchDetailPageContent: FC = () => {
   };
 
   const buildSetsPatch = (): MatchPatch => {
+    // Player names alone do not constitute a board result; otherwise a
+    // partially filled sheet would be saved as an unintended 0-0 board.
     const rows = sets.filter(
       (s) => s.p1Score.trim() !== '' || s.p2Score.trim() !== ''
     );
-    const parsedSets: MatchSet[] = rows.map((s) => ({
+    const parsedSets: MatchSet[] = rows.map((s, index) => ({
       p1Score: Number(s.p1Score) || 0,
       p2Score: Number(s.p2Score) || 0,
+      ...(isTeamMatch
+        ? {
+            board: index + 1,
+            p1Player: s.p1Player?.trim() || undefined,
+            p2Player: s.p2Player?.trim() || undefined,
+          }
+        : {}),
     }));
     const aggregate = getAggregateScores({
       sets: parsedSets,
@@ -234,10 +259,13 @@ const MatchDetailPageContent: FC = () => {
         {useSetsEntry ? (
           <SetEditor
             sets={sets}
-            maxSets={bestOf}
+            maxSets={isTeamMatch ? boardCount : bestOf}
             onSetsChange={setSets}
             onSave={handleSaveScore}
             saving={saving}
+            boardMode={isTeamMatch}
+            participant1Roster={participant1?.roster ?? []}
+            participant2Roster={participant2?.roster ?? []}
           />
         ) : (
           <ScoreEditor

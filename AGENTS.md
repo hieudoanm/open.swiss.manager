@@ -53,6 +53,6 @@ cd packages/landing && pnpm lint && pnpm typecheck && pnpm build
 
 ## Known limits
 
-- `swiss-core` pairing is a Dutch-system approximation — no certified
-  JaVaFo/FIDE Dutch engine, accelerated pairing variants, or full floater /
-  color-entropy rule set (`shortcut:` in `pairing.rs`).
+- `swiss-core` pairing implements score-group transpositions, downfloats,
+  colour preferences, and Baku acceleration, but remains a deterministic
+  approximation rather than the certified JaVaFo/FIDE Dutch engine.

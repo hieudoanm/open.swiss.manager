@@ -118,6 +118,17 @@ describe('swiss import/report wrappers', () => {
     expect(players[1].games[0].points).toBe(1);
   });
 
+  it('uses 2/1/0 match points for team competitions', () => {
+    const players = toWasmPlayers(
+      participants.slice(0, 2),
+      [matches[0]],
+      undefined,
+      true
+    );
+    expect(players[0].games[0].points).toBe(2);
+    expect(players[1].games[0].points).toBe(0);
+  });
+
   it('builds report metadata with dates and falls back to venue', () => {
     expect(swissTournamentMeta(tournament(), 'swiss')).toMatchObject({
       city: 'Vienna',

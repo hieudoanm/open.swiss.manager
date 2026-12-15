@@ -1,6 +1,6 @@
 use crate::pairing;
 use crate::tiebreak;
-use crate::types::{Bracket, Format, TournamentPlayer};
+use crate::types::{Acceleration, Bracket, Format, TournamentPlayer};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -82,6 +82,9 @@ pub struct ScheduleOpts {
     /// `current_round + 1`. Other formats ignore it.
     #[serde(default)]
     pub current_round: u32,
+    /// FIDE-approved acceleration method for Swiss pairing.
+    #[serde(default)]
+    pub acceleration: Acceleration,
 }
 
 fn default_groups() -> usize {
@@ -99,6 +102,7 @@ impl Default for ScheduleOpts {
             third_place: false,
             legs: 2,
             current_round: 0,
+            acceleration: Acceleration::None,
         }
     }
 }
@@ -661,7 +665,11 @@ fn group_stage(
 /// Swiss: simulate rounds 1..=current_round+1 with the real pairing engine.
 /// Each round is emitted fully resolved (`Slot::Player`) since prior
 /// results are known.
-fn swiss_schedule(players: &[TournamentPlayer], opts: &ScheduleOpts) -> Vec<PlannedRound> {
+fn swiss_schedule(
+    players: &[TournamentPlayer],
+    opts: &ScheduleOpts,
+    team_match_points: bool,
+) -> Vec<PlannedRound> {
     let total = opts.rounds.max(1);
     let upto = (opts.current_round + 1).min(total);
     let id_to_idx: HashMap<i64, usize> = players
@@ -684,7 +692,16 @@ fn swiss_schedule(players: &[TournamentPlayer], opts: &ScheduleOpts) -> Vec<Plan
                 }
             })
             .collect();
-        for pr in pairing::pair_round(&state, r) {
+        for pr in pairing::pair_round_with_options(
+            &state,
+            r,
+            pairing::PairingOptions {
+                acceleration: opts.acceleration,
+                total_rounds: opts.rounds,
+                win_points: if team_match_points { 2.0 } else { 1.0 },
+                ..Default::default()
+            },
+        ) {
             let w = pr.white_id.and_then(|id| id_to_idx.get(&id).copied());
             let b = pr.black_id.and_then(|id| id_to_idx.get(&id).copied());
             let pair = match (w, b) {
@@ -713,7 +730,7 @@ pub fn schedule(format: Format, players: &[TournamentPlayer], opts: &ScheduleOpt
     let order = rank_order(players);
     let mut groups = Vec::new();
     let rounds = match format {
-        Format::Swiss | Format::TeamSwiss => swiss_schedule(players, opts),
+        Format::Swiss | Format::TeamSwiss => swiss_schedule(players, opts, format.is_team()),
         Format::RoundRobin | Format::TeamRoundRobin => round_robin_rounds(&order, 1, 1, None),
         Format::DoubleRoundRobin => round_robin_rounds(&order, opts.legs.max(1), 1, None),
         Format::SingleElimination => single_elimination(&order, 1, opts.third_place),
@@ -859,6 +876,7 @@ mod tests {
                     sex: None,
                     birth_date: None,
                     club: None,
+                    chess_results_uid: None,
                 },
                 points: 0.0,
                 games: vec![],

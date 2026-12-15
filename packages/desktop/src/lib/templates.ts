@@ -18,8 +18,10 @@ export interface TemplateDraft {
   thirdPlacePlayoff?: boolean;
   tiebreakers?: Tiebreaker[];
   rounds?: number;
+  acceleration?: import('@/types').SwissAcceleration;
   groups?: number;
   legs?: number;
+  boardCount?: number;
 }
 
 export const generateId = (): string =>

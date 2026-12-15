@@ -48,6 +48,14 @@ export const getAggregateScores = (
   match: Pick<Match, 'sets' | 'participant1Score' | 'participant2Score'>
 ): { p1Score: number | null; p2Score: number | null } => {
   if (match.sets && match.sets.length > 0) {
+    // Team-match board sheets store board game points (1/0.5/0), so the
+    // match score is their sum. Ordinary best-of sets count games won.
+    if (match.sets.some((set) => set.board != null)) {
+      return {
+        p1Score: match.sets.reduce((sum, set) => sum + set.p1Score, 0),
+        p2Score: match.sets.reduce((sum, set) => sum + set.p2Score, 0),
+      };
+    }
     const { p1Wins, p2Wins } = countSetWins(match.sets);
     return { p1Score: p1Wins, p2Score: p2Wins };
   }

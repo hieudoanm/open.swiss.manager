@@ -65,6 +65,7 @@ export const syncSchedule = async (
     rounds: isSwiss
       ? (tournament.rounds ?? defaultSwissRounds(participants.length))
       : 0,
+    acceleration: tournament.acceleration ?? 'none',
     groups: tournament.groups ?? 4,
     third_place: tournament.thirdPlacePlayoff ?? false,
     legs: tournament.legs ?? (format === 'double_round_robin' ? 2 : 1),
@@ -295,7 +296,9 @@ export const tournamentStandings = async (
   const table = await swissStandings(
     participants,
     matches,
-    (gid) => groups.find((g) => g.id === gid)?.name
+    (gid) => groups.find((g) => g.id === gid)?.name,
+    tournament.format === 'team-swiss' ||
+      tournament.format === 'team-round-robin'
   );
   // wasm player.id is the 1-based index into `participants`. Re-apply the
   // arbiter-selected tiebreak priority here; the engine itself uses the FIDE
@@ -341,6 +344,7 @@ export const resolvePendingMatches = async (
       tournament.format === 'swiss' || tournament.format === 'team-swiss'
         ? (tournament.rounds ?? defaultSwissRounds(participants.length))
         : 0,
+    acceleration: tournament.acceleration ?? 'none',
     groups: tournament.groups ?? 4,
     third_place: tournament.thirdPlacePlayoff ?? false,
     legs: tournament.legs ?? (format === 'double_round_robin' ? 2 : 1),

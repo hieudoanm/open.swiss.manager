@@ -2,6 +2,18 @@
 /* eslint-disable */
 
 /**
+ * Serialize one round as chess-results.com result-upload XML.
+ * Players must carry chess_results_uid values (importable from the server's
+ * alphabetic XML export).
+ */
+export function chess_results_xml_json(
+  players_json: string,
+  tournament_number: string,
+  security_id: string,
+  round: number
+): string;
+
+/**
  * Parse a rating-list/player import (auto-detects FIDE-style XML, TRF16, or CSV)
  * and serialize the normalized player records as JSON.
  */
@@ -13,6 +25,17 @@ export function import_players_json(input: string): string;
  * Output: JSON array of Pairing { round, white_id, black_id, bye }.
  */
 export function pair_round_json(players_json: string, round: number): string;
+
+/**
+ * Pair a Swiss round with explicit options.
+ * `acceleration`: none | baku. `total_rounds` is required for Baku virtual points.
+ */
+export function pair_round_options_json(
+  players_json: string,
+  round: number,
+  total_rounds: number,
+  acceleration: string
+): string;
 
 /**
  * Serialize completed games as result-only PGN.
@@ -79,6 +102,15 @@ export type InitInput =
 
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
+  readonly chess_results_xml_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number
+  ) => [number, number, number, number];
   readonly import_players_json: (
     a: number,
     b: number
@@ -87,6 +119,14 @@ export interface InitOutput {
     a: number,
     b: number,
     c: number
+  ) => [number, number, number, number];
+  readonly pair_round_options_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number
   ) => [number, number, number, number];
   readonly pgn_json: (
     a: number,

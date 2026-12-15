@@ -2,7 +2,9 @@ use crate::pairing;
 use crate::report::TournamentMeta;
 use crate::schedule::{self, Ctx, ScheduleOpts};
 use crate::tiebreak;
-use crate::types::{Color, Format, GameRecord, Pairing, Player, Standing, TournamentPlayer};
+use crate::types::{
+    Acceleration, Color, Format, GameRecord, Pairing, Player, Standing, TournamentPlayer,
+};
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
@@ -22,6 +24,7 @@ struct Opts {
     groups: usize,
     third_place: bool,
     legs: u32,
+    acceleration: Acceleration,
 }
 
 fn ensure_column(conn: &Connection, table: &str, col: &str, ddl: &str) -> Result<()> {
@@ -62,6 +65,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS tournaments(
                id INTEGER PRIMARY KEY, name TEXT NOT NULL, format TEXT NOT NULL,
                rounds INTEGER NOT NULL, current_round INTEGER NOT NULL DEFAULT 0,
+               acceleration TEXT NOT NULL DEFAULT 'none',
                groups_n INTEGER NOT NULL DEFAULT 4,
                third_place INTEGER NOT NULL DEFAULT 0,
                legs INTEGER NOT NULL DEFAULT 2,
@@ -71,6 +75,7 @@ impl Store {
                name TEXT NOT NULL, title TEXT, rating INTEGER, fide_id INTEGER,
                seed INTEGER, grp TEXT, active INTEGER NOT NULL DEFAULT 1,
                withdrawn_round INTEGER, federation TEXT, sex TEXT, birth_date TEXT, club TEXT,
+               chess_results_uid INTEGER,
                UNIQUE(tournament_id, name));
              CREATE TABLE IF NOT EXISTS games(
                id INTEGER PRIMARY KEY, tournament_id INTEGER NOT NULL,
@@ -98,6 +103,12 @@ impl Store {
         ensure_column(&conn, "players", "sex", "sex TEXT")?;
         ensure_column(&conn, "players", "birth_date", "birth_date TEXT")?;
         ensure_column(&conn, "players", "club", "club TEXT")?;
+        ensure_column(
+            &conn,
+            "players",
+            "chess_results_uid",
+            "chess_results_uid INTEGER",
+        )?;
         for (col, ddl) in [
             ("city", "city TEXT"),
             ("federation", "federation TEXT"),
@@ -109,6 +120,12 @@ impl Store {
         ] {
             ensure_column(&conn, "tournaments", col, ddl)?;
         }
+        ensure_column(
+            &conn,
+            "tournaments",
+            "acceleration",
+            "acceleration TEXT NOT NULL DEFAULT 'none'",
+        )?;
         ensure_column(&conn, "games", "bracket", "bracket TEXT")?;
         ensure_column(&conn, "games", "grp", "grp TEXT")?;
         ensure_column(
@@ -163,11 +180,12 @@ impl Store {
         legs: u32,
     ) -> Result<i64> {
         self.conn.execute(
-            "INSERT INTO tournaments(name, format, rounds, groups_n, third_place, legs, city, federation, start_date, end_date, chief_arbiter, deputy_arbiter, time_control) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            "INSERT INTO tournaments(name, format, rounds, acceleration, groups_n, third_place, legs, city, federation, start_date, end_date, chief_arbiter, deputy_arbiter, time_control) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
             params![
                 meta.name,
                 format.as_str(),
                 rounds as i64,
+                meta.acceleration.as_str(),
                 groups as i64,
                 third_place as i64,
                 legs as i64,
@@ -220,7 +238,7 @@ impl Store {
     pub fn tournament_meta(&self, tid: i64) -> Result<TournamentMeta> {
         self.conn
             .query_row(
-                "SELECT name, city, federation, start_date, end_date, chief_arbiter, deputy_arbiter, time_control, rounds, format FROM tournaments WHERE id=?1",
+                "SELECT name, city, federation, start_date, end_date, chief_arbiter, deputy_arbiter, time_control, rounds, format, acceleration FROM tournaments WHERE id=?1",
                 params![tid],
                 |r| {
                     let format = Format::parse(&r.get::<_, String>(9)?).unwrap_or(Format::Swiss);
@@ -235,6 +253,8 @@ impl Store {
                         time_control: r.get(7)?,
                         rounds: r.get::<_, i64>(8)? as u32,
                         format: Some(format),
+                        acceleration: Acceleration::parse(&r.get::<_, String>(10)?)
+                            .unwrap_or(Acceleration::None),
                     })
                 },
             )
@@ -244,13 +264,15 @@ impl Store {
     fn opts(&self, tid: i64) -> Result<Opts> {
         self.conn
             .query_row(
-                "SELECT groups_n, third_place, legs FROM tournaments WHERE id=?1",
+                "SELECT groups_n, third_place, legs, acceleration FROM tournaments WHERE id=?1",
                 params![tid],
                 |r| {
                     Ok(Opts {
                         groups: r.get::<_, i64>(0)? as usize,
                         third_place: r.get::<_, i64>(1)? != 0,
                         legs: r.get::<_, i64>(2)? as u32,
+                        acceleration: Acceleration::parse(&r.get::<_, String>(3)?)
+                            .unwrap_or(Acceleration::None),
                     })
                 },
             )
@@ -277,7 +299,7 @@ impl Store {
         group: Option<&str>,
     ) -> Result<i64> {
         self.add_player_details(
-            tid, name, title, rating, fide_id, seed, group, None, None, None, None,
+            tid, name, title, rating, fide_id, seed, group, None, None, None, None, None,
         )
     }
 
@@ -296,17 +318,45 @@ impl Store {
         sex: Option<&str>,
         birth_date: Option<&str>,
         club: Option<&str>,
+        chess_results_uid: Option<i64>,
     ) -> Result<i64> {
         self.conn.execute(
-            "INSERT INTO players(tournament_id, name, title, rating, fide_id, seed, grp, federation, sex, birth_date, club) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-            params![tid, name, title, rating, fide_id, seed, group, federation, sex, birth_date, club],
+            "INSERT INTO players(tournament_id, name, title, rating, fide_id, seed, grp, federation, sex, birth_date, club, chess_results_uid) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![tid, name, title, rating, fide_id, seed, group, federation, sex, birth_date, club, chess_results_uid],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
 
+    /// Attach a chess-results.com `Uid` to an already registered player.
+    /// Starting rank is the most reliable key because chess-results.com
+    /// explicitly distinguishes it from `Uid`; exact case-insensitive name is
+    /// a fallback for small/local events. Returns whether a row was updated.
+    pub fn assign_chess_results_uid(
+        &self,
+        tid: i64,
+        seed: Option<i64>,
+        name: &str,
+        uid: i64,
+    ) -> Result<bool> {
+        if let Some(seed) = seed {
+            let rows = self.conn.execute(
+                "UPDATE players SET chess_results_uid=?1 WHERE tournament_id=?2 AND seed=?3",
+                params![uid, tid, seed],
+            )?;
+            if rows > 0 {
+                return Ok(true);
+            }
+        }
+        let rows = self.conn.execute(
+            "UPDATE players SET chess_results_uid=?1 WHERE tournament_id=?2 AND lower(name)=lower(?3)",
+            params![uid, tid, name],
+        )?;
+        Ok(rows > 0)
+    }
+
     pub fn players(&self, tid: i64) -> Result<Vec<Player>> {
         let mut st = self.conn.prepare(
-            "SELECT id, name, title, rating, fide_id, seed, grp, active, withdrawn_round, federation, sex, birth_date, club FROM players WHERE tournament_id=?1 ORDER BY id",
+            "SELECT id, name, title, rating, fide_id, seed, grp, active, withdrawn_round, federation, sex, birth_date, club, chess_results_uid FROM players WHERE tournament_id=?1 ORDER BY id",
         )?;
         let rows = st.query_map(params![tid], |r| {
             Ok(Player {
@@ -323,6 +373,7 @@ impl Store {
                 sex: r.get(10)?,
                 birth_date: r.get(11)?,
                 club: r.get(12)?,
+                chess_results_uid: r.get(13)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -462,7 +513,7 @@ impl Store {
         round: u32,
         players: &[TournamentPlayer],
     ) -> Result<Vec<Pairing>> {
-        let (_, _, rounds, _) = self.tournament(tid)?;
+        let (_, format, rounds, _) = self.tournament(tid)?;
         if round > rounds {
             bail!("tournament already finished ({} rounds)", rounds);
         }
@@ -500,7 +551,16 @@ impl Store {
                 group: None,
             }]
         } else {
-            pairing::pair_round(&unpaired, round)
+            pairing::pair_round_with_options(
+                &unpaired,
+                round,
+                pairing::PairingOptions {
+                    acceleration: self.opts(tid)?.acceleration,
+                    total_rounds: rounds,
+                    win_points: if format.is_team() { 2.0 } else { 1.0 },
+                    ..Default::default()
+                },
+            )
         };
         // Keep output stable for arbiters: real games first, bye last.
         pairs.sort_by_key(|p| p.bye);
@@ -528,6 +588,7 @@ impl Store {
             third_place: o.third_place,
             legs: o.legs,
             current_round: round - 1,
+            acceleration: o.acceleration,
         };
         let sched = schedule::schedule(format, players, &sopts);
         let Some(pr) = sched.rounds.iter().find(|r| r.round == round) else {
@@ -759,6 +820,7 @@ impl Store {
             third_place: o.third_place,
             legs: o.legs,
             current_round: current,
+            acceleration: o.acceleration,
         };
         Ok(serde_json::to_value(schedule::schedule(
             format, &players, &sopts,

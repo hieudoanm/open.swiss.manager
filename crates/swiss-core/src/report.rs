@@ -1,4 +1,5 @@
-use crate::types::{Color, Format, Standing, TournamentPlayer};
+use crate::pairing::baku_group_a_size;
+use crate::types::{Acceleration, Color, Format, Standing, TournamentPlayer};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -24,6 +25,9 @@ pub struct TournamentMeta {
     pub rounds: u32,
     #[serde(default)]
     pub format: Option<Format>,
+    /// Swiss acceleration method (currently none or the FIDE Baku method).
+    #[serde(default)]
+    pub acceleration: Acceleration,
 }
 
 impl TournamentMeta {
@@ -39,6 +43,7 @@ impl TournamentMeta {
             time_control: None,
             rounds,
             format: Some(format),
+            acceleration: Acceleration::None,
         }
     }
 }
@@ -134,6 +139,52 @@ fn push_header(lines: &mut Vec<String>, code: &str, value: Option<&str>) {
     }
 }
 
+fn baku_xxa_lines(meta: &TournamentMeta, players: &[TournamentPlayer]) -> Vec<String> {
+    if meta.acceleration != Acceleration::Baku || meta.rounds == 0 {
+        return Vec::new();
+    }
+    let mut initial = players.to_vec();
+    initial.sort_by(|a, b| {
+        a.player
+            .seed
+            .unwrap_or(i64::MAX)
+            .cmp(&b.player.seed.unwrap_or(i64::MAX))
+            .then(
+                b.player
+                    .rating
+                    .unwrap_or(0)
+                    .cmp(&a.player.rating.unwrap_or(0)),
+            )
+            .then(a.player.id.cmp(&b.player.id))
+    });
+    let ga_size = baku_group_a_size(initial.len());
+    let ga: std::collections::HashSet<i64> =
+        initial.iter().take(ga_size).map(|p| p.player.id).collect();
+    let starts = start_numbers(players);
+    let accelerated_rounds = meta.rounds.div_ceil(2);
+    let full_point_rounds = accelerated_rounds.div_ceil(2);
+    let mut lines = Vec::new();
+    for p in players {
+        if !ga.contains(&p.player.id) {
+            continue;
+        }
+        let start = starts.get(&p.player.id).copied().unwrap_or(0);
+        let mut line = format!("XXA {:>4}", start);
+        for round in 1..=meta.rounds {
+            let points = if round <= full_point_rounds {
+                1.0
+            } else if round <= accelerated_rounds {
+                0.5
+            } else {
+                0.0
+            };
+            line.push_str(&format!("{:>5}", format!("{points:.1}")));
+        }
+        lines.push(line);
+    }
+    lines
+}
+
 /// Serialize a tournament as FIDE TRF16 fixed-width text. The implementation
 /// covers the standard tournament headers, player records, round results,
 /// pairing-allocated/requested/zero byes, and the XXR round-count extension.
@@ -166,6 +217,7 @@ pub fn trf16(
     if meta.rounds > 0 {
         lines.push(format!("XXR {}", meta.rounds));
     }
+    lines.extend(baku_xxa_lines(meta, players));
 
     let starts = start_numbers(players);
     let ranks: HashMap<i64, usize> = standings.iter().map(|s| (s.player.id, s.rank)).collect();
@@ -327,6 +379,64 @@ pub fn html_report(meta: &TournamentMeta, standings: &[Standing]) -> String {
     )
 }
 
+fn xml_attr_escape(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn chess_results_result_code(points: f64) -> &'static str {
+    if points == 1.0 {
+        "1"
+    } else if points == 0.5 {
+        "x"
+    } else {
+        "0"
+    }
+}
+
+/// Build the public chess-results.com result-upload XML document for one round.
+///
+/// The server identifies a pairing by the White player's chess-results `Uid`,
+/// which is deliberately not the starting rank. Players without a stored
+/// `chess_results_uid` are skipped; import the server's alphabetic XML first
+/// to populate those IDs. The POST transport requires angle brackets to be
+/// replaced by braces server-side/by the caller, as documented by
+/// chess-results.com.
+pub fn chess_results_xml(
+    players: &[TournamentPlayer],
+    tournament_number: &str,
+    security_id: &str,
+    round: u32,
+) -> String {
+    let mut rows = Vec::new();
+    for player in players {
+        let Some(uid) = player.player.chess_results_uid else {
+            continue;
+        };
+        for game in player
+            .games
+            .iter()
+            .filter(|g| g.round == round && g.color == Color::White && g.opponent_id != -1)
+        {
+            rows.push(format!(
+                "  <data sid=\"{}\" Tournament=\"{}\" Round=\"{}\" Uid=\"{}\" Result=\"{}\" />",
+                xml_attr_escape(security_id),
+                xml_attr_escape(tournament_number),
+                round,
+                uid,
+                chess_results_result_code(game.points)
+            ));
+        }
+    }
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Pairing>\n{}\n</Pairing>\n",
+        rows.join("\n")
+    )
+}
+
 fn pgn_tag_escape(input: &str) -> String {
     input.replace('\\', "\\\\").replace('"', "\\\"")
 }
@@ -450,6 +560,7 @@ mod tests {
                 sex: Some("m".into()),
                 birth_date: Some("1990/01/01".into()),
                 club: None,
+                chess_results_uid: Some(100 + id),
             },
             points: 0.0,
             games: vec![],
@@ -493,5 +604,24 @@ mod tests {
         assert!(pgn.contains(r#"[Date "2025.06.01"]"#));
         assert!(pgn.contains(r#"[Result "1-0"]"#));
         assert!(pgn.ends_with("1-0\n\n"));
+    }
+
+    #[test]
+    fn chess_results_xml_uses_white_uid_and_result_code() {
+        let mut white = tp(1);
+        let black = tp(2);
+        white.games.push(crate::types::GameRecord {
+            round: 3,
+            opponent_id: 2,
+            opponent_name: black.player.name.clone(),
+            color: Color::White,
+            points: 0.5,
+        });
+        let xml = chess_results_xml(&[white, black], "27289", "SEC&ID", 3);
+        assert!(xml.contains(r#"Tournament="27289""#));
+        assert!(xml.contains(r#"Round="3""#));
+        assert!(xml.contains(r#"Uid="101""#));
+        assert!(xml.contains(r#"Result="x""#));
+        assert!(xml.contains("SEC&amp;ID"));
     }
 }

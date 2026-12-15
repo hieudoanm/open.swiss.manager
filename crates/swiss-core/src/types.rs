@@ -79,6 +79,31 @@ impl Format {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Acceleration {
+    #[default]
+    None,
+    Baku,
+}
+
+impl Acceleration {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "none" | "standard" => Self::None,
+            "baku" | "baku-acceleration" | "baku_acceleration" => Self::Baku,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Baku => "baku",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Bracket {
@@ -127,6 +152,10 @@ pub struct Player {
     pub birth_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub club: Option<String>,
+    /// chess-results.com unique player id (not the starting rank), used by
+    /// the public result-upload XML interface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chess_results_uid: Option<i64>,
 }
 
 /// One completed (or pending) game for a player.

@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ReportsView } from '@/components/pages/tournament/ReportsView';
 import { downloadFile } from '@/lib/export';
-import { swissPgn, swissReport, swissTrf16 } from '@/lib/swiss';
+import {
+  swissChessResultsXml,
+  swissPgn,
+  swissReport,
+  swissTrf16,
+} from '@/lib/swiss';
 import type { Group, Match, Participant, Tournament } from '@/types';
 
 jest.mock('@/lib/export', () => ({
@@ -12,6 +17,7 @@ jest.mock('@/lib/swiss', () => ({
   swissPgn: jest.fn(),
   swissReport: jest.fn(),
   swissTrf16: jest.fn(),
+  swissChessResultsXml: jest.fn(),
 }));
 
 jest.mock('@/lib/schedule', () => ({
@@ -22,6 +28,9 @@ const mockedDownload = downloadFile as jest.MockedFunction<typeof downloadFile>;
 const mockedPgn = swissPgn as jest.MockedFunction<typeof swissPgn>;
 const mockedReport = swissReport as jest.MockedFunction<typeof swissReport>;
 const mockedTrf = swissTrf16 as jest.MockedFunction<typeof swissTrf16>;
+const mockedChessResults = swissChessResultsXml as jest.MockedFunction<
+  typeof swissChessResultsXml
+>;
 
 const tournament: Tournament = {
   id: 't1',
@@ -69,6 +78,7 @@ describe('ReportsView', () => {
     jest.clearAllMocks();
     mockedPgn.mockResolvedValue('[Event "Open Championship"]');
     mockedTrf.mockResolvedValue('012 Open Championship');
+    mockedChessResults.mockResolvedValue('<Pairing />');
     mockedReport.mockResolvedValue('<html><body>report</body></html>');
   });
 
@@ -145,6 +155,52 @@ describe('ReportsView', () => {
     await waitFor(() => expect(write).toHaveBeenCalled());
     expect(print).toHaveBeenCalled();
     (window.open as jest.Mock).mockRestore();
+  });
+
+  it('exports chess-results.com upload XML for the selected round', async () => {
+    renderView();
+    fireEvent.change(screen.getByLabelText('Tournament number'), {
+      target: { value: '27289' },
+    });
+    fireEvent.change(screen.getByLabelText('Security ID'), {
+      target: { value: 'security-id' },
+    });
+    fireEvent.change(screen.getByLabelText('Round'), {
+      target: { value: '1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Export upload XML' }));
+
+    await waitFor(() =>
+      expect(mockedChessResults).toHaveBeenCalledWith(
+        tournament,
+        'swiss',
+        [participant],
+        [match],
+        '27289',
+        'security-id',
+        1,
+        expect.any(Function)
+      )
+    );
+    expect(mockedDownload).toHaveBeenCalledWith(
+      '<Pairing />',
+      'open-championship-chess-results-r1.xml',
+      'application/xml;charset=utf-8'
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Export POST body' })
+      ).toBeEnabled()
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Export POST body' }));
+    await waitFor(() =>
+      expect(mockedDownload).toHaveBeenCalledWith(
+        '{Pairing /}',
+        'open-championship-chess-results-r1-post.txt',
+        'text/plain;charset=utf-8'
+      )
+    );
   });
 
   it('shows an export error', async () => {

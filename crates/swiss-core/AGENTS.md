@@ -5,15 +5,16 @@ SQLite store. No binary of its own.
 
 ## Structure
 
-- `src/types.rs` — `Format` (6 variants), `Player` (title/rating/fide_id/
-  seed/group), `TournamentPlayer` (player + points + `GameRecord`s),
+- `src/types.rs` — `Format`, `Acceleration`, `Player` (chess metadata and
+  chess-results UID), `TournamentPlayer` (player + points + `GameRecord`s),
   `Standing`, `Pairing`, `Bracket`
 - `src/schedule.rs` — `schedule(format, players, opts) -> Schedule`:
   `PlannedRound`s of `PlannedPair`s whose `Slot`s (`player` / `winner` /
   `loser` / `group_top`) resolve via `Ctx::resolve` against recorded games.
   Swiss delegates per-round pairing to `pairing::pair_round` on simulated
   history
-- `src/pairing.rs` — Dutch-system-lite Swiss pairing + circle-method
+- `src/pairing.rs` — Dutch-style Swiss pairing (score groups, transpositions,
+  downfloats, colour allocation, optional Baku acceleration) + circle-method
   round-robin
 - `src/tiebreak.rs` — Buchholz, Sonneborn-Berger, average, progress
 - `src/db.rs` — `Store` (rusqlite, `cfg(not(wasm32))`): tournaments, players,

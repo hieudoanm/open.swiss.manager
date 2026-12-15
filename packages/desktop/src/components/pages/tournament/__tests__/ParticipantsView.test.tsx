@@ -258,6 +258,41 @@ describe('ParticipantsView', () => {
     );
   });
 
+  it('merges chess-results.com Uids into existing players by seed or reversed name', async () => {
+    const existing = { ...participant('p1', 'Ceschia Ivano'), seed: 2 };
+    mockData.participants = [existing];
+    mockedReadFileAsText.mockResolvedValue('<Alphabetic />');
+    mockedSwissImportPlayers.mockResolvedValue([
+      {
+        name: 'Ivano Ceschia',
+        seed: 2,
+        chess_results_uid: 21,
+      },
+    ]);
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={mockData.participants}
+      />
+    );
+    fireEvent.change(screen.getByLabelText('Import rating list'), {
+      target: {
+        files: [new File([''], 'alphabetic.xml', { type: 'text/xml' })],
+      },
+    });
+
+    await waitFor(() =>
+      expect(mockData.updateParticipant).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'p1',
+          seed: 2,
+          chessResultsUid: 21,
+        })
+      )
+    );
+    expect(mockData.createParticipants).not.toHaveBeenCalled();
+  });
+
   it('does not create players for an empty rating list import', async () => {
     mockedReadFileAsText.mockResolvedValue('name,rating\n');
     mockedSwissImportPlayers.mockResolvedValue([]);
@@ -291,6 +326,65 @@ describe('ParticipantsView', () => {
         { tournamentId: 't1', name: 'Charlie', seed: 3 },
         { tournamentId: 't1', name: 'Dana', seed: 4 },
       ])
+    );
+  });
+
+  it('splits participants into contiguous section tournaments', async () => {
+    mockData.createTournament
+      .mockResolvedValueOnce({ ...tournament(), id: 'section-a' })
+      .mockResolvedValueOnce({ ...tournament(), id: 'section-b' });
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={mockData.participants}
+      />
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Split into sections' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Create sections' }));
+
+    await waitFor(() =>
+      expect(mockData.createTournament).toHaveBeenCalledTimes(2)
+    );
+    expect(mockData.createTournament).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Cup — A', status: 'draft' })
+    );
+    expect(mockData.createParticipants).toHaveBeenCalledWith([
+      expect.objectContaining({
+        tournamentId: 'section-a',
+        name: 'Alpha',
+        seed: 1,
+      }),
+    ]);
+    expect(mockData.createParticipants).toHaveBeenCalledWith([
+      expect.objectContaining({
+        tournamentId: 'section-b',
+        name: 'Beta',
+        seed: 1,
+      }),
+    ]);
+  });
+
+  it('edits a team roster in board order', async () => {
+    const teamTournament = tournament({ format: 'team-swiss', boardCount: 4 });
+    render(
+      <ParticipantsView
+        tournament={teamTournament}
+        participants={mockData.participants}
+      />
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Roster' })[0]);
+    fireEvent.change(screen.getByLabelText('Roster'), {
+      target: { value: 'Anna\nBoris\nCarla\nDavid' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(mockData.updateParticipant).toHaveBeenCalledWith({
+        ...mockData.participants[0],
+        roster: ['Anna', 'Boris', 'Carla', 'David'],
+      })
     );
   });
 });

@@ -3,7 +3,7 @@ use clap::{Parser, Subcommand};
 use swiss_core::db::Store;
 use swiss_core::import::parse_players;
 use swiss_core::report::{self, TournamentMeta};
-use swiss_core::types::Format;
+use swiss_core::types::{Acceleration, Format};
 
 #[derive(Parser)]
 #[command(
@@ -31,6 +31,9 @@ enum Commands {
         /// Number of rounds (Swiss only; other formats derive it)
         #[arg(long, default_value_t = 7)]
         rounds: u32,
+        /// Swiss acceleration method: none | baku
+        #[arg(long, default_value = "none")]
+        acceleration: String,
         /// Group-stage group count
         #[arg(long, default_value_t = 4)]
         groups: usize,
@@ -88,6 +91,9 @@ enum Commands {
         birth_date: Option<String>,
         #[arg(long)]
         club: Option<String>,
+        /// chess-results.com unique player id (Uid, not starting rank)
+        #[arg(long)]
+        chess_results_uid: Option<i64>,
     },
     /// Import players from CSV, FIDE-style XML, or TRF16 player records
     ImportPlayers { tournament: i64, path: String },
@@ -118,6 +124,20 @@ enum Commands {
     ExportTrf { tournament: i64 },
     /// Export completed games as result-only PGN
     ExportPgn { tournament: i64 },
+    /// Export one round as chess-results.com result-upload XML
+    ExportChessResultsXml {
+        tournament: i64,
+        round: u32,
+        /// chess-results.com tournament/database number
+        #[arg(long)]
+        tournament_number: String,
+        /// 32-character chess-results.com security id
+        #[arg(long)]
+        security_id: String,
+        /// Replace angle brackets with braces for direct use as the POST body
+        #[arg(long)]
+        transport_encoded: bool,
+    },
     /// Print a text, HTML, or Excel-compatible report to stdout
     Report {
         tournament: i64,
@@ -163,6 +183,7 @@ fn main() -> Result<()> {
             name,
             format,
             rounds,
+            acceleration,
             groups,
             third_place,
             legs,
@@ -175,6 +196,9 @@ fn main() -> Result<()> {
             time_control,
         } => {
             let fmt = parse_format(&format)?;
+            let acceleration_method = Acceleration::parse(&acceleration).ok_or_else(|| {
+                anyhow::anyhow!("unknown acceleration '{}' (use none or baku)", acceleration)
+            })?;
             let meta = TournamentMeta {
                 name: name.clone(),
                 city,
@@ -186,6 +210,7 @@ fn main() -> Result<()> {
                 time_control,
                 rounds,
                 format: Some(fmt),
+                acceleration: acceleration_method,
             };
             let id =
                 store.create_tournament_with_meta(&meta, fmt, rounds, groups, third_place, legs)?;
@@ -209,6 +234,9 @@ fn main() -> Result<()> {
             println!("{} ({})", name, fmt_name(&fmt));
             println!("  players: {}", n);
             println!("  round: {}/{}", current, rounds);
+            if let Ok(meta) = store.tournament_meta(id) {
+                println!("  acceleration: {}", meta.acceleration.as_str());
+            }
         }
         Commands::Add {
             tournament,
@@ -222,6 +250,7 @@ fn main() -> Result<()> {
             sex,
             birth_date,
             club,
+            chess_results_uid,
         } => {
             let id = store.add_player_details(
                 tournament,
@@ -235,6 +264,7 @@ fn main() -> Result<()> {
                 sex.as_deref(),
                 birth_date.as_deref(),
                 club.as_deref(),
+                chess_results_uid,
             )?;
             println!("added player {} ({})", id, name);
         }
@@ -245,7 +275,18 @@ fn main() -> Result<()> {
                 anyhow::bail!("no players found in {}", path);
             }
             let existing = store.players(tournament)?.len() as i64;
+            let mut imported = 0usize;
+            let mut updated = 0usize;
             for (i, player) in players.iter().enumerate() {
+                // chess-results.com alphabetic XML is often imported after the
+                // initial start list. Merge by starting rank/name instead of
+                // duplicating the player just to attach the upload Uid.
+                if let Some(uid) = player.chess_results_uid {
+                    if store.assign_chess_results_uid(tournament, player.seed, &player.name, uid)? {
+                        updated += 1;
+                        continue;
+                    }
+                }
                 store.add_player_details(
                     tournament,
                     &player.name,
@@ -258,9 +299,14 @@ fn main() -> Result<()> {
                     player.sex.as_deref(),
                     player.birth_date.as_deref(),
                     player.club.as_deref(),
+                    player.chess_results_uid,
                 )?;
+                imported += 1;
             }
-            println!("imported {} players", players.len());
+            println!(
+                "imported {} players, updated {} existing",
+                imported, updated
+            );
         }
         Commands::Exclude {
             tournament,
@@ -305,6 +351,21 @@ fn main() -> Result<()> {
             let meta = store.tournament_meta(tournament)?;
             let players = store.tournament_players(tournament)?;
             print!("{}", report::pgn_export(&meta, &players));
+        }
+        Commands::ExportChessResultsXml {
+            tournament,
+            round,
+            tournament_number,
+            security_id,
+            transport_encoded,
+        } => {
+            let players = store.tournament_players(tournament)?;
+            let xml = report::chess_results_xml(&players, &tournament_number, &security_id, round);
+            if transport_encoded {
+                print!("{}", xml.replace('<', "{").replace('>', "}"));
+            } else {
+                print!("{}", xml);
+            }
         }
         Commands::Report { tournament, format } => {
             let meta = store.tournament_meta(tournament)?;

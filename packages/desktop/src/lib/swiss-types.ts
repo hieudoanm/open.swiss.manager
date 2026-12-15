@@ -22,6 +22,7 @@ export interface SwissPlayer {
   sex?: string | null;
   birth_date?: string | null;
   club?: string | null;
+  chess_results_uid?: number | null;
 }
 
 export interface SwissGame {
@@ -68,8 +69,11 @@ export interface SwissSchedule {
   groups: SwissGroupPlan[];
 }
 
+export type SwissAcceleration = 'none' | 'baku';
+
 export interface SwissScheduleOpts {
   rounds?: number;
+  acceleration?: SwissAcceleration;
   groups?: number;
   third_place?: boolean;
   legs?: number;
@@ -101,6 +105,7 @@ export interface SwissTournamentMeta {
   time_control?: string | null;
   rounds?: number;
   format?: SwissFormat | null;
+  acceleration?: SwissAcceleration;
 }
 
 export interface SwissImportedPlayer {
@@ -114,4 +119,5 @@ export interface SwissImportedPlayer {
   sex?: string | null;
   birth_date?: string | null;
   club?: string | null;
+  chess_results_uid?: number | null;
 }

@@ -13,6 +13,8 @@ pub struct ImportedPlayer {
     pub sex: Option<String>,
     pub birth_date: Option<String>,
     pub club: Option<String>,
+    /// chess-results.com unique player id (`Uid` in its XML export).
+    pub chess_results_uid: Option<i64>,
 }
 
 fn split_csv_line(line: &str, delimiter: char) -> Vec<String> {
@@ -88,6 +90,7 @@ pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
     let sex_i = col(&["sex", "gender"]);
     let birth_i = col(&["birth_date", "birthdate", "birth", "year"]);
     let club_i = col(&["club"]);
+    let chess_results_uid_i = col(&["chess_results_uid", "uid", "cr_uid"]);
 
     lines
         .filter_map(|line| {
@@ -108,6 +111,7 @@ pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
                 sex: text(get(sex_i)),
                 birth_date: text(get(birth_i)),
                 club: text(get(club_i)),
+                chess_results_uid: number(get(chess_results_uid_i)),
             })
         })
         .collect()
@@ -181,6 +185,7 @@ pub fn parse_players_xml(input: &str) -> Vec<ImportedPlayer> {
                 sex: xml_tag(block, &["sex", "gender"]),
                 birth_date: xml_tag(block, &["birth_date", "birthdate", "birth", "year"]),
                 club: xml_tag(block, &["club"]),
+                chess_results_uid: xml_number(block, &["uid", "chess_results_uid"]),
             })
         })
         .collect()
@@ -222,9 +227,68 @@ pub fn parse_players_trf(input: &str) -> Vec<ImportedPlayer> {
                 sex: (!sex.is_empty()).then_some(sex),
                 birth_date: (!birth_date.is_empty()).then_some(birth_date),
                 club: None,
+                chess_results_uid: None,
             }
         })
         .filter(|p| !p.name.is_empty())
+        .collect()
+}
+
+fn xml_attr(block: &str, name: &str) -> Option<String> {
+    let lower = block.to_ascii_lowercase();
+    let needle = format!("{}=\"", name.to_ascii_lowercase());
+    let start = lower.find(&needle)? + needle.len();
+    let end = lower[start..].find('"')? + start;
+    let value = block[start..end].trim();
+    (!value.is_empty()).then_some(value.to_string())
+}
+
+fn xml_self_closing_blocks(input: &str, tag: &str) -> Vec<String> {
+    let lower = input.to_ascii_lowercase();
+    let needle = format!("<{tag}");
+    let mut out = Vec::new();
+    let mut offset = 0;
+    while let Some(pos) = lower[offset..].find(&needle).map(|p| p + offset) {
+        let Some(end_rel) = lower[pos..].find("/>") else {
+            break;
+        };
+        let end = pos + end_rel + 2;
+        out.push(input[pos..end].to_string());
+        offset = end;
+    }
+    out
+}
+
+/// Parse chess-results.com alphabetic XML exports (`<Daten ... Uid="..."/>`).
+/// These provide the `Uid` required by the public result-upload interface;
+/// it is deliberately not inferred from the starting rank because the values
+/// can differ after late entries.
+pub fn parse_chess_results_xml(input: &str) -> Vec<ImportedPlayer> {
+    xml_self_closing_blocks(input, "daten")
+        .iter()
+        .filter_map(|block| {
+            let last = xml_attr(block, "Lastname")?;
+            let first = xml_attr(block, "Firstname").unwrap_or_default();
+            let name = if first.is_empty() {
+                last
+            } else {
+                format!("{first} {last}")
+            };
+            let fide_id = xml_attr(block, "FIDE_ID").and_then(|v| v.parse::<i64>().ok());
+            Some(ImportedPlayer {
+                name,
+                title: None,
+                rating: None,
+                fide_id: fide_id.filter(|id| *id != 0),
+                seed: xml_attr(block, "Startrank").and_then(|v| v.parse::<i64>().ok()),
+                group: None,
+                federation: xml_attr(block, "Fed"),
+                sex: None,
+                birth_date: None,
+                club: None,
+                chess_results_uid: xml_attr(block, "Uid").and_then(|v| v.parse::<i64>().ok()),
+            })
+        })
         .collect()
 }
 
@@ -232,7 +296,11 @@ pub fn parse_players_trf(input: &str) -> Vec<ImportedPlayer> {
 pub fn parse_players(input: &str) -> Vec<ImportedPlayer> {
     let trimmed = input.trim_start();
     if trimmed.starts_with('<') {
-        parse_players_xml(input)
+        if trimmed.to_ascii_lowercase().contains("<daten ") {
+            parse_chess_results_xml(input)
+        } else {
+            parse_players_xml(input)
+        }
     } else if input.lines().any(|l| l.starts_with("001")) {
         parse_players_trf(input)
     } else {
@@ -262,5 +330,16 @@ mod tests {
         assert_eq!(players.len(), 1);
         assert_eq!(players[0].fide_id, Some(1503014));
         assert_eq!(players[0].name, "Carlsen, Magnus");
+    }
+
+    #[test]
+    fn parses_chess_results_alphabetic_xml_with_uid() {
+        let players = parse_players(
+            r#"<?xml version="1.0"?><Alphabetic><Daten Tournament="27289" Lastname="Ceschia" Firstname="Ivano" Fed="REF" Uid="2" Startrank="2" FIDE_ID="800260"/></Alphabetic>"#,
+        );
+        assert_eq!(players.len(), 1);
+        assert_eq!(players[0].name, "Ivano Ceschia");
+        assert_eq!(players[0].chess_results_uid, Some(2));
+        assert_eq!(players[0].fide_id, Some(800260));
     }
 }

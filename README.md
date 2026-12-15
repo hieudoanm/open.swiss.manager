@@ -25,9 +25,11 @@ OpenSwissManager is an open-source alternative to [swiss-manager.at](https://swi
 ## Features
 
 - **Tournament formats** — individual and team Swiss, individual and team round-robin, single/double elimination, group-stage + knockout, and multi-leg round-robin scheduling.
-- **Swiss pairing workflow** — deterministic Dutch-style Swiss pairings with top-half/bottom-half first round, color balancing, repeat-pairing avoidance, configurable round counts up to 23, manual pairing overrides, manual byes, withdrawals, and re-entry.
-- **Player/rating-list import** — header-based CSV, FIDE-style XML, and fixed-width TRF16 player records with title, rating, federation, sex, birth date, FIDE ID, and club metadata.
-- **FIDE reports & exports** — TRF16 fixed-width rating reports, print-ready text/HTML/Excel-compatible ranking reports, and result-only PGN export.
+- **Swiss pairing workflow** — deterministic Dutch-style Swiss pairings with top-half/bottom-half first round, score-group transpositions, downfloat handling, color-preference allocation, repeat-pairing avoidance, configurable round counts up to 23, optional FIDE Baku acceleration, manual pairing overrides, manual byes, withdrawals, and re-entry.
+- **Player/rating-list import** — header-based CSV, FIDE-style XML, fixed-width TRF16 player records, and chess-results.com alphabetic XML (including the server `Uid` required for result upload), with title, rating, federation, sex, birth date, FIDE ID, and club metadata.
+- **Team events** — team Swiss and team round-robin formats with configurable board counts, team rosters, board-level match sheets, half-point board results, board-score aggregation, and match-point standings.
+- **Tournament splitting** — split a seeded participant list into contiguous strength-band or snake-balanced draft section tournaments before play begins.
+- **FIDE reports & exports** — TRF16 fixed-width rating reports (including Baku virtual-point `XXA` records), print-ready text/HTML/Excel-compatible ranking reports, result-only PGN export, and chess-results.com result-upload XML.
 - **Tournament metadata** — city, federation, start/end dates, chief/deputy arbiter, and time control are stored and included in TRF/report output.
 - **Tiebreaks** — Buchholz, Sonneborn-Berger (SB), average Buchholz, progress, and configurable desktop tiebreak priority including head-to-head.
 - **SQLite storage** — All tournaments, players, rounds, and games are persisted in a single SQLite database (`swiss-manager.db` by default, configurable via `--db`).
@@ -79,8 +81,9 @@ cargo install --path crates/swiss-cli
 ## CLI quick start
 
 ```sh
-swiss-manager new MyOpen --rounds 7 --city Vienna --federation AUT \
-  --start-date 2025/06/01 --end-date 2025/06/03 --time-control 90+30
+swiss-manager new MyOpen --rounds 7 --acceleration baku --city Vienna \
+  --federation AUT --start-date 2025/06/01 --end-date 2025/06/03 \
+  --time-control 90+30
 swiss-manager add 1 "Hikaru" --title GM --rating 2800 --federation USA
 swiss-manager add 1 "Giri" --title GM --rating 2750 --federation NED
 swiss-manager pair 1                          # pair the next round
@@ -89,6 +92,8 @@ swiss-manager standings 1                     # points + tiebreaks
 swiss-manager export-trf 1                    # FIDE TRF16 fixed-width export
 swiss-manager report 1 --format html          # print/HTML ranking report
 swiss-manager export-pgn 1                    # result-only PGN export
+swiss-manager export-chess-results-xml 1 1 \
+  --tournament-number 27289 --security-id SECURITY_ID
 swiss-manager export 1                        # JSON dump
 ```
 
@@ -105,36 +110,53 @@ Options:
   -V, --version  Print version
 ```
 
-| Command          | Description                                                                               |
-| ---------------- | ----------------------------------------------------------------------------------------- |
-| `new`            | Create a tournament with format, round/group/leg options, and arbiter/date/site metadata  |
-| `list`           | List tournaments                                                                          |
-| `show`           | Show tournament info                                                                      |
-| `add`            | Add a player with title/rating/FIDE ID/seed/group/federation/sex/birth date/club metadata |
-| `import-players` | Import players from CSV, FIDE-style XML, or TRF16 player records                          |
-| `exclude`        | Withdraw/exclude a player from future rounds while retaining history                      |
-| `continue`       | Re-include a withdrawn player                                                             |
-| `set-pairing`    | Manually set one pairing before automatic pairing fills the round                         |
-| `assign-bye`     | Manually assign a 1, 0.5, or 0 point bye                                                  |
-| `pair`           | Generate pairings for the next round and print them                                       |
-| `games`          | Show pairings of a round                                                                  |
-| `result`         | Record a result: `swiss-manager result T R "White Name" "Black Name" 1\|0.5\|0`           |
-| `standings`      | Standings with Buchholz / Sonneborn-Berger / average tiebreaks                            |
-| `schedule`       | Show the planned schedule (slots may be unresolved)                                       |
-| `export-trf`     | Export tournament as FIDE TRF16 fixed-width text                                          |
-| `report`         | Print a text, HTML, or Excel-compatible ranking report to stdout                          |
-| `export-pgn`     | Export completed games as result-only PGN                                                 |
-| `export`         | Export tournament as JSON                                                                 |
-| `help`           | Print help for `swiss-manager` or a subcommand                                            |
+| Command                    | Description                                                                                           |
+| -------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `new`                      | Create a tournament with format, round/acceleration/group/leg options, and arbiter/date/site metadata |
+| `list`                     | List tournaments                                                                                      |
+| `show`                     | Show tournament info                                                                                  |
+| `add`                      | Add a player with title/rating/FIDE ID/seed/group/federation/sex/birth date/club metadata             |
+| `import-players`           | Import players from CSV, FIDE-style XML, or TRF16 player records                                      |
+| `exclude`                  | Withdraw/exclude a player from future rounds while retaining history                                  |
+| `continue`                 | Re-include a withdrawn player                                                                         |
+| `set-pairing`              | Manually set one pairing before automatic pairing fills the round                                     |
+| `assign-bye`               | Manually assign a 1, 0.5, or 0 point bye                                                              |
+| `pair`                     | Generate pairings for the next round and print them                                                   |
+| `games`                    | Show pairings of a round                                                                              |
+| `result`                   | Record a result: `swiss-manager result T R "White Name" "Black Name" 1\|0.5\|0`                       |
+| `standings`                | Standings with Buchholz / Sonneborn-Berger / average tiebreaks                                        |
+| `schedule`                 | Show the planned schedule (slots may be unresolved)                                                   |
+| `export-trf`               | Export tournament as FIDE TRF16 fixed-width text                                                      |
+| `report`                   | Print a text, HTML, or Excel-compatible ranking report to stdout                                      |
+| `export-pgn`               | Export completed games as result-only PGN                                                             |
+| `export-chess-results-xml` | Export one round in the chess-results.com result-upload XML shape                                     |
+| `export`                   | Export tournament as JSON                                                                             |
+| `help`                     | Print help for `swiss-manager` or a subcommand                                                        |
+
+## chess-results.com workflow
+
+1. Download the tournament's alphabetic XML from chess-results.com (`xml.aspx?tnr=<database-key>&key1=Alphabetic`).
+2. Import it with `swiss-manager import-players <id> <file>` or the desktop rating-list import. The importer stores each player's chess-results `Uid`, which is intentionally distinct from the starting rank; already registered players are matched by starting rank or normalized name rather than duplicated.
+3. Enter results as usual, then export one round:
+
+   ```sh
+   swiss-manager export-chess-results-xml <tournament-id> <round> \
+     --tournament-number <database-key> --security-id <32-char-security-id>
+   ```
+
+4. Post the XML to `https://chess-results.com/xml.aspx?key1=UpdResult`. Use `--transport-encoded` (or the desktop "Export POST body" button) to produce the interface's required body with `<`/`>` replaced by `{`/`}`; the plain XML export remains valid XML for review and archival.
+
+The desktop Reports tab provides the same fields and download. OpenSwissManager deliberately does not upload automatically because the security ID authorizes mutation of the published tournament.
 
 ## Current limitations versus swiss-manager.at
 
 OpenSwissManager now covers the main tournament-management workflows, but it is not yet a feature-for-feature clone of the proprietary Windows program:
 
-- Swiss pairing is a deterministic Dutch-system approximation, not the certified JaVaFo/FIDE Dutch engine; accelerated pairing variants are not implemented.
-- PGN export contains results and metadata but no moves, and there is no direct chess-results.com upload integration.
+- Swiss pairing is substantially closer to the FIDE Dutch system but remains a deterministic approximation, not the certified JaVaFo/FIDE Dutch engine.
+- PGN export contains results and metadata but no moves.
+- chess-results.com integration is an export workflow, not a one-click authenticated upload: import the server's alphabetic XML so player `Uid`s are stored, export either valid round XML or the encoded POST body, and post it to the documented endpoint. Forfeit-specific upload result codes (`+`, `-`, `D`) are not yet distinguished from ordinary wins/losses in stored results.
 - Desktop localization currently covers English and German rather than swiss-manager.at's full language catalogue.
-- Tournament splitting, professional board-level team match sheets, and some national rating-report variants remain future work.
+- Some national rating-report variants, deep tournament-template customization, and the full professional print-layout repertoire remain future work.
 
 ## Packages
 

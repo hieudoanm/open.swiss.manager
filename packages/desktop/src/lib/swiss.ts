@@ -10,6 +10,7 @@ import type {
 } from './swiss-types';
 import type { Match as AppMatch, Participant as AppParticipant } from '@/types';
 import init, {
+  chess_results_xml_json,
   import_players_json,
   pair_round_json,
   pgn_json,
@@ -60,6 +61,7 @@ interface WasmPlayer {
     sex?: string | null;
     birth_date?: string | null;
     club?: string | null;
+    chess_results_uid?: number | null;
   };
   points: number;
   games: WasmGame[];
@@ -72,8 +74,11 @@ interface WasmPlayer {
 export const toWasmPlayers = (
   participants: AppParticipant[],
   matches: AppMatch[],
-  groupName?: (groupId: string) => string | undefined
+  groupName?: (groupId: string) => string | undefined,
+  teamMatchPoints = false
 ): WasmPlayer[] => {
+  const winPoints = teamMatchPoints ? 2 : 1;
+  const drawPoints = teamMatchPoints ? 1 : 0.5;
   const index = new Map(participants.map((p, i) => [p.id, i + 1]));
   const name = new Map(participants.map((p, i) => [i + 1, p.name]));
   const games = new Map<number, WasmGame[]>();
@@ -92,7 +97,7 @@ export const toWasmPlayers = (
             opponent_id: -1,
             opponent_name: 'BYE',
             color: 'White',
-            points: 1,
+            points: winPoints,
           },
         ]);
       }
@@ -102,9 +107,13 @@ export const toWasmPlayers = (
     const draw =
       m.status === 'completed' &&
       (m.winnerId === null || m.participant1Score === m.participant2Score);
-    const p1Points = draw ? 0.5 : m.winnerId === m.participant1Id ? 1 : 0;
+    const p1Points = draw
+      ? drawPoints
+      : m.winnerId === m.participant1Id
+        ? winPoints
+        : 0;
     if (b === undefined) continue;
-    const p2Points = draw ? 0.5 : 1 - p1Points;
+    const p2Points = draw ? drawPoints : winPoints - p1Points;
     games.set(w, [
       ...(games.get(w) ?? []),
       {
@@ -145,6 +154,7 @@ export const toWasmPlayers = (
         sex: p.sex ?? null,
         birth_date: p.birthDate ?? null,
         club: p.club ?? null,
+        chess_results_uid: p.chessResultsUid ?? null,
       },
       points: gs.reduce((s, g) => s + g.points, 0),
       games: gs,
@@ -164,12 +174,20 @@ export const swissImportPlayers = async (
 export const playersJson = (
   participants: AppParticipant[],
   matches: AppMatch[],
-  groupName?: (groupId: string) => string | undefined
-): string => JSON.stringify(toWasmPlayers(participants, matches, groupName));
+  groupName?: (groupId: string) => string | undefined,
+  teamMatchPoints = false
+): string =>
+  JSON.stringify(
+    toWasmPlayers(participants, matches, groupName, teamMatchPoints)
+  );
+
+const isTeamFormat = (format: SwissFormat): boolean =>
+  format === 'team_swiss' || format === 'team_round_robin';
 
 const parseOpts = (opts?: SwissScheduleOpts): string =>
   JSON.stringify({
     rounds: opts?.rounds ?? 0,
+    acceleration: opts?.acceleration ?? 'none',
     groups: opts?.groups ?? 4,
     third_place: opts?.third_place ?? false,
     legs: opts?.legs ?? 2,
@@ -188,11 +206,14 @@ export interface SwissPairing {
 export const swissStandings = async (
   participants: AppParticipant[],
   matches: AppMatch[],
-  groupName?: (groupId: string) => string | undefined
+  groupName?: (groupId: string) => string | undefined,
+  teamMatchPoints = false
 ): Promise<SwissStanding[]> => {
   await ensureWasm();
   return JSON.parse(
-    standings_json(playersJson(participants, matches, groupName))
+    standings_json(
+      playersJson(participants, matches, groupName, teamMatchPoints)
+    )
   ) as SwissStanding[];
 };
 
@@ -200,11 +221,15 @@ export const swissPairRound = async (
   participants: AppParticipant[],
   matches: AppMatch[],
   round: number,
-  groupName?: (groupId: string) => string | undefined
+  groupName?: (groupId: string) => string | undefined,
+  teamMatchPoints = false
 ): Promise<SwissPairing[]> => {
   await ensureWasm();
   return JSON.parse(
-    pair_round_json(playersJson(participants, matches, groupName), round)
+    pair_round_json(
+      playersJson(participants, matches, groupName, teamMatchPoints),
+      round
+    )
   ) as SwissPairing[];
 };
 
@@ -227,7 +252,12 @@ export const swissSchedule = async (
   groupName?: (groupId: string) => string | undefined
 ): Promise<SwissSchedule> => {
   await ensureWasm();
-  const pj = playersJson(participants, matches, groupName);
+  const pj = playersJson(
+    participants,
+    matches,
+    groupName,
+    isTeamFormat(format)
+  );
   return JSON.parse(
     schedule_json(format, pj, parseOpts(opts))
   ) as SwissSchedule;
@@ -243,7 +273,12 @@ export const resolveSwissSlot = async (
   groupName?: (groupId: string) => string | undefined
 ): Promise<number | null> => {
   await ensureWasm();
-  const pj = playersJson(participants, matches, groupName);
+  const pj = playersJson(
+    participants,
+    matches,
+    groupName,
+    isTeamFormat(format)
+  );
   const out = resolve_slot_json(
     JSON.stringify(slot),
     format,
@@ -276,7 +311,30 @@ export const swissTournamentMeta = (
   time_control: tournament.timeControl ?? null,
   rounds: tournament.rounds ?? 0,
   format,
+  acceleration: tournament.acceleration ?? 'none',
 });
+
+/// chess-results.com result-upload XML for one round. Players without a
+/// chess-results Uid are skipped; import the server's alphabetic XML first.
+export const swissChessResultsXml = async (
+  tournament: import('@/types').Tournament,
+  format: SwissFormat,
+  participants: AppParticipant[],
+  matches: AppMatch[],
+  tournamentNumber: string,
+  securityId: string,
+  round: number,
+  groupName?: (groupId: string) => string | undefined
+): Promise<string> => {
+  await ensureWasm();
+  void tournament;
+  return chess_results_xml_json(
+    playersJson(participants, matches, groupName, isTeamFormat(format)),
+    tournamentNumber,
+    securityId,
+    round
+  );
+};
 
 /// FIDE TRF16 fixed-width export generated by swiss-core.
 export const swissTrf16 = async (
@@ -289,7 +347,7 @@ export const swissTrf16 = async (
   await ensureWasm();
   return trf16_json(
     JSON.stringify(swissTournamentMeta(tournament, format)),
-    playersJson(participants, matches, groupName)
+    playersJson(participants, matches, groupName, isTeamFormat(format))
   );
 };
 
@@ -304,7 +362,7 @@ export const swissPgn = async (
   await ensureWasm();
   return pgn_json(
     JSON.stringify(swissTournamentMeta(tournament, format)),
-    playersJson(participants, matches, groupName)
+    playersJson(participants, matches, groupName, isTeamFormat(format))
   );
 };
 
@@ -320,7 +378,7 @@ export const swissReport = async (
   await ensureWasm();
   return report_json(
     JSON.stringify(swissTournamentMeta(tournament, format)),
-    playersJson(participants, matches, groupName),
+    playersJson(participants, matches, groupName, isTeamFormat(format)),
     kind
   );
 };

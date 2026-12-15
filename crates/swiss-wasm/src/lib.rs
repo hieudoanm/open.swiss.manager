@@ -3,7 +3,7 @@ use swiss_core::pairing;
 use swiss_core::report::{self, TournamentMeta};
 use swiss_core::schedule::{self, Ctx};
 use swiss_core::tiebreak;
-use swiss_core::types::{Format, Standing, TournamentPlayer};
+use swiss_core::types::{Acceleration, Format, Standing, TournamentPlayer};
 use wasm_bindgen::prelude::*;
 
 /// Deserialize players and recompute points from their game history —
@@ -78,6 +78,29 @@ fn parse_format(s: &str) -> Result<Format, JsValue> {
 pub fn pair_round_json(players_json: &str, round: u32) -> Result<String, JsValue> {
     let players = load_players(players_json)?;
     to_json(&pairing::pair_round(&players, round))
+}
+
+/// Pair a Swiss round with explicit options.
+/// `acceleration`: none | baku. `total_rounds` is required for Baku virtual points.
+#[wasm_bindgen]
+pub fn pair_round_options_json(
+    players_json: &str,
+    round: u32,
+    total_rounds: u32,
+    acceleration: &str,
+) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let acceleration = Acceleration::parse(acceleration)
+        .ok_or_else(|| JsValue::from_str("unknown acceleration"))?;
+    to_json(&pairing::pair_round_with_options(
+        &players,
+        round,
+        pairing::PairingOptions {
+            acceleration,
+            total_rounds,
+            ..Default::default()
+        },
+    ))
 }
 
 /// Full round-robin schedule (circle method).
@@ -169,6 +192,25 @@ pub fn pgn_json(meta_json: &str, players_json: &str) -> Result<String, JsValue> 
     let meta: TournamentMeta =
         serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
     Ok(report::pgn_export(&meta, &players))
+}
+
+/// Serialize one round as chess-results.com result-upload XML.
+/// Players must carry chess_results_uid values (importable from the server's
+/// alphabetic XML export).
+#[wasm_bindgen]
+pub fn chess_results_xml_json(
+    players_json: &str,
+    tournament_number: &str,
+    security_id: &str,
+    round: u32,
+) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    Ok(report::chess_results_xml(
+        &players,
+        tournament_number,
+        security_id,
+        round,
+    ))
 }
 
 /// Generate a print-friendly report. `kind`: text | html | excel.

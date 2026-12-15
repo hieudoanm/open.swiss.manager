@@ -267,4 +267,62 @@ describe('MatchDetailPage', () => {
     const { syncSchedule } = jest.requireMock('@/lib/schedule');
     await waitFor(() => expect(syncSchedule).toHaveBeenCalled());
   });
+
+  it('saves a team match sheet with board players and summed board points', async () => {
+    mockSearchParams = { id: 'm1' };
+    mockData.tournaments = [
+      tournament({ format: 'team-swiss', boardCount: 2 }),
+    ];
+    mockData.participants = [
+      { ...participant('p1', 'Team A'), roster: ['Anna', 'Boris'] },
+      { ...participant('p2', 'Team B'), roster: ['Carla', 'David'] },
+    ];
+    mockData.matches = [match()];
+    render(<MatchDetailPage />);
+
+    fireEvent.change(screen.getByLabelText('Board 1 player 1'), {
+      target: { value: 'Anna' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 1 player 2'), {
+      target: { value: 'Carla' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 1 player 1 score'), {
+      target: { value: '1' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 1 player 2 score'), {
+      target: { value: '0' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 2 player 1 score'), {
+      target: { value: '0.5' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 2 player 2 score'), {
+      target: { value: '0.5' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(mockData.updateMatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'completed',
+          winnerId: 'p1',
+          participant1Score: 1.5,
+          participant2Score: 0.5,
+          sets: [
+            expect.objectContaining({
+              board: 1,
+              p1Player: 'Anna',
+              p2Player: 'Carla',
+              p1Score: 1,
+              p2Score: 0,
+            }),
+            expect.objectContaining({
+              board: 2,
+              p1Score: 0.5,
+              p2Score: 0.5,
+            }),
+          ],
+        })
+      )
+    );
+  });
 });

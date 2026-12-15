@@ -17,12 +17,20 @@ export type BestOf = 1 | 3 | 5;
 
 export type MatchScoringRule = 'standard' | 'sets';
 
+export type SwissAcceleration = 'none' | 'baku';
+
 export type Tiebreaker =
   'buchholz' | 'sonneborn-berger' | 'average' | 'progress' | 'head-to-head';
 
 export interface MatchSet {
   p1Score: number;
   p2Score: number;
+  /** Board number for team-match sheets. */
+  board?: number;
+  /** Board player from participant/team 1's roster. */
+  p1Player?: string;
+  /** Board player from participant/team 2's roster. */
+  p2Player?: string;
 }
 
 export interface Tournament {
@@ -46,10 +54,14 @@ export interface Tournament {
   timeControl?: string;
   /** Requested round count for Swiss events. */
   rounds?: number;
+  /** FIDE-approved Swiss acceleration method. */
+  acceleration?: SwissAcceleration;
   /** Group count for group-stage events. */
   groups?: number;
   /** Legs for round-robin-family events (2 = double round-robin). */
   legs?: number;
+  /** Board count for team-match events. */
+  boardCount?: number;
   bestOf?: BestOf;
   scoringRule?: MatchScoringRule;
   thirdPlacePlayoff?: boolean;
@@ -71,6 +83,10 @@ export interface Participant {
   sex?: string;
   birthDate?: string;
   club?: string;
+  /** chess-results.com unique player id (Uid, not starting rank). */
+  chessResultsUid?: number;
+  /** Player names in board order for team participants. */
+  roster?: string[];
   /** false after withdrawal/exclusion; retained for reports and tiebreaks. */
   active?: boolean;
   withdrawnRound?: number;
@@ -142,6 +158,8 @@ export interface TournamentTemplate {
   thirdPlacePlayoff?: boolean;
   tiebreakers?: Tiebreaker[];
   rounds?: number;
+  acceleration?: SwissAcceleration;
   groups?: number;
   legs?: number;
+  boardCount?: number;
 }

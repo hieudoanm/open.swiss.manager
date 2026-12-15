@@ -1,6 +1,15 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const chess_results_xml_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number
+) => [number, number, number, number];
 export const import_players_json: (
   a: number,
   b: number
@@ -9,6 +18,14 @@ export const pair_round_json: (
   a: number,
   b: number,
   c: number
+) => [number, number, number, number];
+export const pair_round_options_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number
 ) => [number, number, number, number];
 export const pgn_json: (
   a: number,

@@ -12,6 +12,7 @@ import { useI18n, type I18nKey } from '@/lib/i18n';
 import type {
   BestOf,
   MatchScoringRule,
+  SwissAcceleration,
   Tiebreaker,
   TournamentFormat,
   TournamentTemplate,
@@ -37,8 +38,10 @@ export const CreatePage: FC = () => {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [rounds, setRounds] = useState(7);
+  const [acceleration, setAcceleration] = useState<SwissAcceleration>('none');
   const [groups, setGroups] = useState(4);
   const [legs, setLegs] = useState(1);
+  const [boardCount, setBoardCount] = useState(4);
   const [city, setCity] = useState('');
   const [federation, setFederation] = useState('');
   const [chiefArbiter, setChiefArbiter] = useState('');
@@ -78,8 +81,10 @@ export const CreatePage: FC = () => {
       deputyArbiter: deputyArbiter.trim() || undefined,
       timeControl: timeControl.trim() || undefined,
       rounds,
+      acceleration,
       groups,
       legs,
+      boardCount,
       bestOf,
       scoringRule,
       thirdPlacePlayoff,
@@ -112,8 +117,10 @@ export const CreatePage: FC = () => {
       thirdPlacePlayoff,
       tiebreakers,
       rounds,
+      acceleration,
       groups,
       legs,
+      boardCount,
     });
     reloadTemplates();
   };
@@ -128,8 +135,10 @@ export const CreatePage: FC = () => {
     setThirdPlacePlayoff(template.thirdPlacePlayoff ?? false);
     setTiebreakers(template.tiebreakers ?? DEFAULT_TIEBREAKERS);
     setRounds(template.rounds ?? 7);
+    setAcceleration(template.acceleration ?? 'none');
     setGroups(template.groups ?? 4);
     setLegs(template.legs ?? 1);
+    setBoardCount(template.boardCount ?? 4);
   };
 
   const handleDeleteTemplate = (id: string) => {
@@ -248,6 +257,26 @@ export const CreatePage: FC = () => {
                     />
                   </div>
                 )}
+                {(format === 'swiss' || format === 'team-swiss') && (
+                  <div>
+                    <label className="text-sm font-medium">
+                      {t('create.acceleration')}
+                    </label>
+                    <select
+                      value={acceleration}
+                      onChange={(e) =>
+                        setAcceleration(e.target.value as SwissAcceleration)
+                      }
+                      className="select select-bordered w-full">
+                      <option value="none">
+                        {t('create.acceleration.none')}
+                      </option>
+                      <option value="baku">
+                        {t('create.acceleration.baku')}
+                      </option>
+                    </select>
+                  </div>
+                )}
                 {format === 'group-stage' && (
                   <div>
                     <label className="text-sm font-medium">
@@ -282,6 +311,25 @@ export const CreatePage: FC = () => {
                       onChange={(e) =>
                         setLegs(
                           Math.min(4, Math.max(1, Number(e.target.value) || 1))
+                        )
+                      }
+                      className="input input-bordered w-full"
+                    />
+                  </div>
+                )}
+                {(format === 'team-swiss' || format === 'team-round-robin') && (
+                  <div>
+                    <label className="text-sm font-medium">
+                      {t('create.boardCount')}
+                    </label>
+                    <input
+                      type="number"
+                      min={2}
+                      max={16}
+                      value={boardCount}
+                      onChange={(e) =>
+                        setBoardCount(
+                          Math.min(16, Math.max(2, Number(e.target.value) || 2))
                         )
                       }
                       className="input input-bordered w-full"

@@ -1,3 +1,4 @@
+use crate::external_pairing::ExternalPairingEngine;
 use crate::pairing;
 use crate::report::TournamentMeta;
 use crate::schedule::{self, Ctx, ScheduleOpts};
@@ -107,6 +108,7 @@ impl Store {
         ensure_column(&conn, "players", "sex", "sex TEXT")?;
         ensure_column(&conn, "players", "birth_date", "birth_date TEXT")?;
         ensure_column(&conn, "players", "club", "club TEXT")?;
+        ensure_column(&conn, "players", "national_id", "national_id TEXT")?;
         ensure_column(
             &conn,
             "players",
@@ -304,7 +306,7 @@ impl Store {
         group: Option<&str>,
     ) -> Result<i64> {
         self.add_player_details(
-            tid, name, title, rating, fide_id, seed, group, None, None, None, None, None,
+            tid, name, title, rating, fide_id, seed, group, None, None, None, None, None, None,
         )
     }
 
@@ -323,11 +325,12 @@ impl Store {
         sex: Option<&str>,
         birth_date: Option<&str>,
         club: Option<&str>,
+        national_id: Option<&str>,
         chess_results_uid: Option<i64>,
     ) -> Result<i64> {
         self.conn.execute(
-            "INSERT INTO players(tournament_id, name, title, rating, fide_id, seed, grp, federation, sex, birth_date, club, chess_results_uid) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-            params![tid, name, title, rating, fide_id, seed, group, federation, sex, birth_date, club, chess_results_uid],
+            "INSERT INTO players(tournament_id, name, title, rating, fide_id, seed, grp, federation, sex, birth_date, club, national_id, chess_results_uid) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            params![tid, name, title, rating, fide_id, seed, group, federation, sex, birth_date, club, national_id, chess_results_uid],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -342,26 +345,27 @@ impl Store {
         seed: Option<i64>,
         name: &str,
         uid: i64,
+        national_id: Option<&str>,
     ) -> Result<bool> {
         if let Some(seed) = seed {
             let rows = self.conn.execute(
-                "UPDATE players SET chess_results_uid=?1 WHERE tournament_id=?2 AND seed=?3",
-                params![uid, tid, seed],
+                "UPDATE players SET chess_results_uid=?1, national_id=COALESCE(?4, national_id) WHERE tournament_id=?2 AND seed=?3",
+                params![uid, tid, seed, national_id],
             )?;
             if rows > 0 {
                 return Ok(true);
             }
         }
         let rows = self.conn.execute(
-            "UPDATE players SET chess_results_uid=?1 WHERE tournament_id=?2 AND lower(name)=lower(?3)",
-            params![uid, tid, name],
+            "UPDATE players SET chess_results_uid=?1, national_id=COALESCE(?4, national_id) WHERE tournament_id=?2 AND lower(name)=lower(?3)",
+            params![uid, tid, name, national_id],
         )?;
         Ok(rows > 0)
     }
 
     pub fn players(&self, tid: i64) -> Result<Vec<Player>> {
         let mut st = self.conn.prepare(
-            "SELECT id, name, title, rating, fide_id, seed, grp, active, withdrawn_round, federation, sex, birth_date, club, chess_results_uid FROM players WHERE tournament_id=?1 ORDER BY id",
+            "SELECT id, name, title, rating, fide_id, seed, grp, active, withdrawn_round, federation, sex, birth_date, club, national_id, chess_results_uid FROM players WHERE tournament_id=?1 ORDER BY id",
         )?;
         let rows = st.query_map(params![tid], |r| {
             Ok(Player {
@@ -378,7 +382,8 @@ impl Store {
                 sex: r.get(10)?,
                 birth_date: r.get(11)?,
                 club: r.get(12)?,
-                chess_results_uid: r.get(13)?,
+                national_id: r.get(13)?,
+                chess_results_uid: r.get(14)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -511,6 +516,27 @@ impl Store {
 
     /// Generate and store pairings for `round`, then advance current_round.
     pub fn pair_round(&self, tid: i64, round: u32) -> Result<Vec<Pairing>> {
+        self.pair_round_maybe_external(tid, round, None)
+    }
+
+    /// Generate pairings with a specialist external Dutch-system engine.
+    /// This is available for individual Swiss tournaments; team Swiss uses a
+    /// different FIDE pairing system and therefore keeps the built-in path.
+    pub fn pair_round_external(
+        &self,
+        tid: i64,
+        round: u32,
+        engine: &ExternalPairingEngine,
+    ) -> Result<Vec<Pairing>> {
+        self.pair_round_maybe_external(tid, round, Some(engine))
+    }
+
+    fn pair_round_maybe_external(
+        &self,
+        tid: i64,
+        round: u32,
+        external_engine: Option<&ExternalPairingEngine>,
+    ) -> Result<Vec<Pairing>> {
         let (_, format, _rounds, current) = self.tournament(tid)?;
         if round != current + 1 {
             bail!("round {} is not next (current: {})", round, current);
@@ -520,7 +546,7 @@ impl Store {
             bail!("need at least 2 players");
         }
         if format.is_swiss() {
-            return self.pair_swiss(tid, round, &players);
+            return self.pair_swiss(tid, round, &players, external_engine);
         }
         let existing: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM games WHERE tournament_id=?1 AND round=?2",
@@ -538,6 +564,7 @@ impl Store {
         tid: i64,
         round: u32,
         players: &[TournamentPlayer],
+        external_engine: Option<&ExternalPairingEngine>,
     ) -> Result<Vec<Pairing>> {
         let (_, format, rounds, _) = self.tournament(tid)?;
         if round > rounds {
@@ -576,6 +603,35 @@ impl Store {
                 bracket: None,
                 group: None,
             }]
+        } else if let Some(engine) = external_engine {
+            if format.is_team() {
+                bail!(
+                    "external FIDE Dutch engines pair individual Swiss tournaments, not team Swiss"
+                );
+            }
+            let pending_previous: i64 = self.conn.query_row(
+                "SELECT COUNT(*) FROM games WHERE tournament_id=?1 AND round<?2 AND black_id IS NOT NULL AND result IS NULL",
+                params![tid, round as i64],
+                |r| r.get(0),
+            )?;
+            if pending_previous > 0 {
+                bail!(
+                    "external Dutch pairing requires completed results for all earlier rounds ({} pending)",
+                    pending_previous
+                );
+            }
+            let unavailable: std::collections::HashSet<i64> = players
+                .iter()
+                .filter(|p| !p.player.active || assigned.contains(&p.player.id))
+                .map(|p| p.player.id)
+                .collect();
+            crate::external_pairing::pair_with_external_engine(
+                engine,
+                &self.tournament_meta(tid)?,
+                players,
+                round,
+                &unavailable,
+            )?
         } else {
             pairing::pair_round_with_options(
                 &unpaired,
@@ -809,6 +865,7 @@ impl Store {
             GameResultKind::WhiteForfeitWin => 1.0,
             GameResultKind::BlackForfeitWin | GameResultKind::DoubleForfeit => 0.0,
             GameResultKind::Played => score,
+            GameResultKind::Pending => bail!("pending is not a recordable result kind"),
         };
         if (score - expected).abs() > f64::EPSILON {
             bail!("score does not match forfeit result kind");
@@ -843,6 +900,96 @@ impl Store {
             bail!("no pairing for {} vs {} in round {}", white, black, round);
         }
         Ok(())
+    }
+
+    /// Record a played/forfeit result using the starting numbers shown in
+    /// chess-results.com pairing tables rather than potentially ambiguous
+    /// display names.
+    pub fn record_result_by_seeds(
+        &self,
+        tid: i64,
+        round: u32,
+        white_seed: i64,
+        black_seed: i64,
+        score: f64,
+        kind: GameResultKind,
+    ) -> Result<()> {
+        let players = self.players(tid)?;
+        let white = players
+            .iter()
+            .find(|p| p.seed == Some(white_seed))
+            .ok_or_else(|| anyhow::anyhow!("no player with starting number {}", white_seed))?;
+        let black = players
+            .iter()
+            .find(|p| p.seed == Some(black_seed))
+            .ok_or_else(|| anyhow::anyhow!("no player with starting number {}", black_seed))?;
+        let result = kind.stored_result(score);
+        let n = self.conn.execute(
+            "UPDATE games SET result=?4 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?5",
+            params![tid, round as i64, white.id, result, black.id],
+        )?;
+        if n == 0 {
+            bail!(
+                "no pairing for starting numbers {} vs {} in round {}",
+                white_seed,
+                black_seed,
+                round
+            );
+        }
+        Ok(())
+    }
+
+    /// Tournament players augmented with pending pairings as explicit
+    /// zero-point `Pending` game records. This is intended for round print
+    /// layouts only; use `tournament_players` for pairing, standings, TRF, and
+    /// rating exports so unfinished games cannot masquerade as losses.
+    pub fn tournament_players_with_pending(&self, tid: i64) -> Result<Vec<TournamentPlayer>> {
+        let mut out = self.tournament_players(tid)?;
+        let idx: std::collections::HashMap<i64, usize> = out
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.player.id, i))
+            .collect();
+        let names: std::collections::HashMap<i64, String> = out
+            .iter()
+            .map(|p| (p.player.id, p.player.name.clone()))
+            .collect();
+        let mut st = self.conn.prepare(
+            "SELECT round, white_id, black_id FROM games WHERE tournament_id=?1 AND black_id IS NOT NULL AND result IS NULL ORDER BY round, id",
+        )?;
+        let rows = st.query_map(params![tid], |r| {
+            Ok((
+                r.get::<_, i64>(0)? as u32,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (round, white, black) = row?;
+            if let Some(&wi) = idx.get(&white) {
+                out[wi].games.push(GameRecord {
+                    round,
+                    opponent_id: black,
+                    opponent_name: names.get(&black).cloned().unwrap_or_default(),
+                    color: Color::White,
+                    points: 0.0,
+                    kind: GameResultKind::Pending,
+                    moves: None,
+                });
+            }
+            if let Some(&bi) = idx.get(&black) {
+                out[bi].games.push(GameRecord {
+                    round,
+                    opponent_id: white,
+                    opponent_name: names.get(&white).cloned().unwrap_or_default(),
+                    color: Color::Black,
+                    points: 0.0,
+                    kind: GameResultKind::Pending,
+                    moves: None,
+                });
+            }
+        }
+        Ok(out)
     }
 
     /// Pairings of a round with names resolved.

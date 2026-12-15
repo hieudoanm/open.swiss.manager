@@ -1,6 +1,41 @@
 /* @ts-self-types="./swiss_wasm.d.ts" */
 
 /**
+ * Parse publicly visible chess-results.com pairing/result HTML for one round.
+ * Returns JSON rows keyed by the displayed starting numbers so callers can
+ * merge online-entered results back into local pairings.
+ * @param {string} html
+ * @param {number} round
+ * @returns {string}
+ */
+export function chess_results_results_json(html, round) {
+  let deferred4_0;
+  let deferred4_1;
+  try {
+    const val2 = +round;
+    const ptr0 = passStringToWasm0(
+      html,
+      wasm.__wbindgen_malloc,
+      wasm.__wbindgen_realloc
+    );
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.chess_results_results_json(ptr0, len0, val2);
+    var ptr3 = ret[0];
+    var len3 = ret[1];
+    if (ret[3]) {
+      ptr3 = 0;
+      len3 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred4_0 = ptr3;
+    deferred4_1 = len3;
+    return getStringFromWasm0(ptr3, len3);
+  } finally {
+    wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+  }
+}
+
+/**
  * Serialize one round as chess-results.com result-upload XML.
  * Players must carry chess_results_uid values (importable from the server's
  * alphabetic XML export).
@@ -73,6 +108,67 @@ export function chess_results_xml_json(
     return getStringFromWasm0(ptr5, len5);
   } finally {
     wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
+  }
+}
+
+/**
+ * Generate an English Chess Federation text rating report. `options_json`
+ * contains eventCode/officer/treasurer contact data and optional time-control
+ * overrides using the camelCase desktop field names.
+ * @param {string} meta_json
+ * @param {string} players_json
+ * @param {string} options_json
+ * @returns {string}
+ */
+export function ecf_report_json(meta_json, players_json, options_json) {
+  let deferred5_0;
+  let deferred5_1;
+  try {
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+      ptr0 = passStringToWasm0(
+        meta_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        players_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len1 = WASM_VECTOR_LEN;
+      ptr2 = passStringToWasm0(
+        options_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr2) {
+        wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+      }
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
+    const ret = wasm.ecf_report_json(ptr0, len0, ptr1, len1, ptr2, len2);
+    var ptr4 = ret[0];
+    var len4 = ret[1];
+    if (ret[3]) {
+      ptr4 = 0;
+      len4 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred5_0 = ptr4;
+    deferred5_1 = len4;
+    return getStringFromWasm0(ptr4, len4);
+  } finally {
+    wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
   }
 }
 
@@ -259,7 +355,77 @@ export function pgn_json(meta_json, players_json) {
 }
 
 /**
- * Generate a print-friendly report. `kind`: text | html | excel.
+ * Generate round-specific professional print layouts.
+ * `kind`: pairing-sheet | result-slips.
+ * @param {string} meta_json
+ * @param {string} players_json
+ * @param {string} kind
+ * @param {number} round
+ * @returns {string}
+ */
+export function print_layout_json(meta_json, players_json, kind, round) {
+  let deferred6_0;
+  let deferred6_1;
+  try {
+    const val4 = +round;
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+      ptr0 = passStringToWasm0(
+        meta_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        players_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len1 = WASM_VECTOR_LEN;
+      ptr2 = passStringToWasm0(
+        kind,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr2) {
+        wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+      }
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
+    const ret = wasm.print_layout_json(
+      ptr0,
+      len0,
+      ptr1,
+      len1,
+      ptr2,
+      len2,
+      val4
+    );
+    var ptr5 = ret[0];
+    var len5 = ret[1];
+    if (ret[3]) {
+      ptr5 = 0;
+      len5 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred6_0 = ptr5;
+    deferred6_1 = len5;
+    return getStringFromWasm0(ptr5, len5);
+  } finally {
+    wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
+  }
+}
+
+/**
+ * Generate a print-friendly report. `kind`: text | html | excel | dwz.
  * @param {string} meta_json
  * @param {string} players_json
  * @param {string} kind
@@ -527,6 +693,56 @@ export function standings_json(players_json) {
     return getStringFromWasm0(ptr2, len2);
   } finally {
     wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+  }
+}
+
+/**
+ * Generate documented Swiss-Manager XML interchange data.
+ * `kind`: players | results.
+ * @param {string} players_json
+ * @param {string} kind
+ * @returns {string}
+ */
+export function swiss_manager_xml_json(players_json, kind) {
+  let deferred4_0;
+  let deferred4_1;
+  try {
+    let ptr0, len0, ptr1, len1;
+    try {
+      ptr0 = passStringToWasm0(
+        players_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        kind,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
+    const ret = wasm.swiss_manager_xml_json(ptr0, len0, ptr1, len1);
+    var ptr3 = ret[0];
+    var len3 = ret[1];
+    if (ret[3]) {
+      ptr3 = 0;
+      len3 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred4_0 = ptr3;
+    deferred4_1 = len3;
+    return getStringFromWasm0(ptr3, len3);
+  } finally {
+    wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
   }
 }
 

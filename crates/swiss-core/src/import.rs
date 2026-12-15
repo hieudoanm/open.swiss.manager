@@ -13,6 +13,8 @@ pub struct ImportedPlayer {
     pub sex: Option<String>,
     pub birth_date: Option<String>,
     pub club: Option<String>,
+    /// Federation-specific national rating/member identifier.
+    pub national_id: Option<String>,
     /// chess-results.com unique player id (`Uid` in its XML export).
     pub chess_results_uid: Option<i64>,
 }
@@ -90,6 +92,16 @@ pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
     let sex_i = col(&["sex", "gender"]);
     let birth_i = col(&["birth_date", "birthdate", "birth", "year"]);
     let club_i = col(&["club"]);
+    let national_i = col(&[
+        "national_id",
+        "nationalid",
+        "ident_number",
+        "identnumber",
+        "id_no",
+        "member_id",
+        "rating_id",
+        "ecf_code",
+    ]);
     let chess_results_uid_i = col(&["chess_results_uid", "uid", "cr_uid"]);
 
     lines
@@ -111,6 +123,7 @@ pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
                 sex: text(get(sex_i)),
                 birth_date: text(get(birth_i)),
                 club: text(get(club_i)),
+                national_id: text(get(national_i)),
                 chess_results_uid: number(get(chess_results_uid_i)),
             })
         })
@@ -185,6 +198,10 @@ pub fn parse_players_xml(input: &str) -> Vec<ImportedPlayer> {
                 sex: xml_tag(block, &["sex", "gender"]),
                 birth_date: xml_tag(block, &["birth_date", "birthdate", "birth", "year"]),
                 club: xml_tag(block, &["club"]),
+                national_id: xml_tag(
+                    block,
+                    &["national_id", "ident_number", "id_no", "member_id"],
+                ),
                 chess_results_uid: xml_number(block, &["uid", "chess_results_uid"]),
             })
         })
@@ -227,6 +244,7 @@ pub fn parse_players_trf(input: &str) -> Vec<ImportedPlayer> {
                 sex: (!sex.is_empty()).then_some(sex),
                 birth_date: (!birth_date.is_empty()).then_some(birth_date),
                 club: None,
+                national_id: None,
                 chess_results_uid: None,
             }
         })
@@ -286,6 +304,9 @@ pub fn parse_chess_results_xml(input: &str) -> Vec<ImportedPlayer> {
                 sex: None,
                 birth_date: None,
                 club: None,
+                national_id: xml_attr(block, "Ident")
+                    .or_else(|| xml_attr(block, "ID_No"))
+                    .or_else(|| xml_attr(block, "NationalId")),
                 chess_results_uid: xml_attr(block, "Uid").and_then(|v| v.parse::<i64>().ok()),
             })
         })
@@ -315,10 +336,11 @@ mod tests {
     #[test]
     fn parses_csv_player_metadata() {
         let players = parse_players_csv(
-            "name,title,rating,fide_id,federation,sex,birth_date,team\nCarlsen Magnus,GM,2831,1503014,NOR,m,1990/11/30,Norway\n",
+            "name,title,rating,fide_id,national_id,federation,sex,birth_date,team\nCarlsen Magnus,GM,2831,1503014,123456A,NOR,m,1990/11/30,Norway\n",
         );
         assert_eq!(players.len(), 1);
         assert_eq!(players[0].rating, Some(2831));
+        assert_eq!(players[0].national_id.as_deref(), Some("123456A"));
         assert_eq!(players[0].federation.as_deref(), Some("NOR"));
     }
 
@@ -335,11 +357,12 @@ mod tests {
     #[test]
     fn parses_chess_results_alphabetic_xml_with_uid() {
         let players = parse_players(
-            r#"<?xml version="1.0"?><Alphabetic><Daten Tournament="27289" Lastname="Ceschia" Firstname="Ivano" Fed="REF" Uid="2" Startrank="2" FIDE_ID="800260"/></Alphabetic>"#,
+            r#"<?xml version="1.0"?><Alphabetic><Daten Tournament="27289" Lastname="Ceschia" Firstname="Ivano" Fed="REF" Uid="2" Startrank="2" ID_No="101600" FIDE_ID="800260"/></Alphabetic>"#,
         );
         assert_eq!(players.len(), 1);
         assert_eq!(players[0].name, "Ivano Ceschia");
         assert_eq!(players[0].chess_results_uid, Some(2));
         assert_eq!(players[0].fide_id, Some(800260));
+        assert_eq!(players[0].national_id.as_deref(), Some("101600"));
     }
 }

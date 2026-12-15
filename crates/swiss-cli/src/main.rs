@@ -1,10 +1,12 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use swiss_core::db::Store;
+use swiss_core::external_pairing::ExternalPairingEngine;
 use swiss_core::import::parse_players;
-use swiss_core::report::{self, TournamentMeta};
+use swiss_core::report::{self, EcfReportOptions, TournamentMeta};
 use swiss_core::types::{Acceleration, Format, GameResultKind};
 
 #[derive(Parser)]
@@ -93,6 +95,9 @@ enum Commands {
         birth_date: Option<String>,
         #[arg(long)]
         club: Option<String>,
+        /// National federation rating/member identifier (ECF/DSB/Swiss/LOK/etc.)
+        #[arg(long)]
+        national_id: Option<String>,
         /// chess-results.com unique player id (Uid, not starting rank)
         #[arg(long)]
         chess_results_uid: Option<i64>,
@@ -124,8 +129,15 @@ enum Commands {
     },
     /// Export tournament as FIDE TRF16 fixed-width text
     ExportTrf { tournament: i64 },
-    /// Export completed games as result-only PGN
+    /// Export completed games as PGN, including optional recorded movetext
     ExportPgn { tournament: i64 },
+    /// Export Swiss-Manager XML interchange data: players or results
+    ExportSwissManagerXml {
+        tournament: i64,
+        /// players | results
+        #[arg(long, default_value = "players")]
+        kind: String,
+    },
     /// Export one round as chess-results.com result-upload XML
     ExportChessResultsXml {
         tournament: i64,
@@ -140,6 +152,14 @@ enum Commands {
         #[arg(long)]
         transport_encoded: bool,
     },
+    /// Download publicly visible chess-results.com results for one round and merge them into local pairings
+    DownloadChessResults {
+        tournament: i64,
+        round: u32,
+        /// chess-results.com tournament/database number
+        #[arg(long)]
+        tournament_number: String,
+    },
     /// Directly POST one round's results to chess-results.com (live server mutation)
     UploadChessResults {
         tournament: i64,
@@ -151,14 +171,54 @@ enum Commands {
         #[arg(long)]
         security_id: String,
     },
+    /// POST a prepared tournament XML file to chess-results.com's public UploadXml.aspx form
+    PublishChessResultsXml {
+        /// Existing chess-results.com tournament XML file; generation schema is not public
+        path: String,
+    },
     /// Print a text, HTML, or Excel-compatible report to stdout
     Report {
         tournament: i64,
         #[arg(long, default_value = "text")]
         format: String,
+        /// Round used by pairing-sheet and result-slips print layouts
+        #[arg(long)]
+        round: Option<u32>,
+        /// ECF event code, required for --format ecf
+        #[arg(long)]
+        event_code: Option<String>,
+        /// ECF results officer (defaults to chief arbiter)
+        #[arg(long)]
+        results_officer: Option<String>,
+        /// ECF results officer email/contact address
+        #[arg(long)]
+        results_officer_address: Option<String>,
+        /// ECF treasurer/contact name
+        #[arg(long)]
+        treasurer: Option<String>,
+        /// ECF treasurer email/contact address
+        #[arg(long)]
+        treasurer_address: Option<String>,
+        /// Minutes for the whole game for ECF export (overrides parsed time control)
+        #[arg(long)]
+        minutes_for_game: Option<u32>,
+        /// Increment in seconds per move for ECF export (overrides parsed time control)
+        #[arg(long)]
+        seconds_per_move: Option<u32>,
     },
     /// Generate pairings for the next round and print them
-    Pair { tournament: i64 },
+    Pair {
+        tournament: i64,
+        /// Pairing engine: auto | builtin | bbp | javafo
+        #[arg(long, default_value = "auto")]
+        engine: String,
+        /// Path to bbpPairings(.exe) or javafo.jar; overrides environment detection
+        #[arg(long)]
+        engine_path: Option<String>,
+        /// Java executable used with --engine javafo (default: java)
+        #[arg(long)]
+        java: Option<String>,
+    },
     /// Show pairings of a round
     Games { tournament: i64, round: u32 },
     /// Record a result: swiss-manager result T R "White Name" "Black Name" 1|0.5|0|+|-|D
@@ -200,6 +260,326 @@ fn post_with_curl(url: &str, body: &str) -> Result<String> {
         anyhow::bail!("chess-results.com upload failed: {}", stderr.trim());
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+fn html_tag_attr(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let needle = format!("{}=", name.to_ascii_lowercase());
+    let start = lower.find(&needle)? + needle.len();
+    let bytes = tag.as_bytes();
+    if start >= bytes.len() {
+        return None;
+    }
+    let quote = bytes[start];
+    if quote != b'"' && quote != b'\'' {
+        return None;
+    }
+    let end = tag[start + 1..].find(quote as char)? + start + 1;
+    Some(decode_basic_entities(&tag[start + 1..end]))
+}
+
+fn decode_basic_entities(input: &str) -> String {
+    let mut out = input
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&");
+    // ASP.NET view-state values are normally alphanumeric/+//= and do not
+    // need a full HTML entity decoder. Decode numeric decimal entities that do
+    // occur so the values round-trip faithfully.
+    let mut idx = 0;
+    while let Some(pos) = out[idx..].find("&#").map(|p| p + idx) {
+        let digits = pos + 2;
+        let mut end = digits;
+        while end < out.len() && out.as_bytes()[end].is_ascii_digit() {
+            end += 1;
+        }
+        if end > digits && end < out.len() && out.as_bytes()[end] == b';' {
+            if let Ok(code) = out[digits..end].parse::<u32>() {
+                if let Some(ch) = char::from_u32(code) {
+                    out.replace_range(pos..=end, &ch.to_string());
+                    idx = pos + 1;
+                    continue;
+                }
+            }
+        }
+        idx = pos + 2;
+    }
+    out
+}
+
+fn hidden_inputs(html: &str) -> Vec<(String, String)> {
+    let lower = html.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut offset = 0;
+    while let Some(pos) = lower[offset..].find("<input").map(|p| p + offset) {
+        let Some(end_rel) = lower[pos..].find('>') else {
+            break;
+        };
+        let end = pos + end_rel + 1;
+        let tag = &html[pos..end];
+        if html_tag_attr(tag, "type").is_some_and(|kind| kind.eq_ignore_ascii_case("hidden")) {
+            if let (Some(name), Some(value)) = (
+                html_tag_attr(tag, "name"),
+                html_tag_attr(tag, "value").or(Some(String::new())),
+            ) {
+                out.push((name, value));
+            }
+        }
+        offset = end;
+    }
+    out
+}
+
+fn html_text_preview(html: &str) -> String {
+    let mut text = String::new();
+    let mut in_tag = false;
+    for ch in html.chars() {
+        match ch {
+            '<' => {
+                in_tag = true;
+                text.push(' ');
+            }
+            '>' => {
+                in_tag = false;
+                text.push(' ');
+            }
+            _ if !in_tag => text.push(ch),
+            _ => {}
+        }
+    }
+    decode_basic_entities(&text)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(4000)
+        .collect()
+}
+
+fn multipart_publish_with_curl(url: &str, path: &str) -> Result<String> {
+    if !PathBuf::from(path).is_file() {
+        anyhow::bail!("tournament XML file does not exist: {}", path);
+    }
+    let cookie = std::env::temp_dir().join(format!(
+        "openswissmanager-chess-results-cookies-{}-{}.txt",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or_default()
+    ));
+    let cookie_arg = cookie.to_string_lossy().to_string();
+    let form = Command::new("curl")
+        .args(["-sS", "-f", "-L", "-b", &cookie_arg, "-c", &cookie_arg, url])
+        .output()
+        .context("failed to start curl; install curl to publish chess-results data")?;
+    if !form.status.success() {
+        let _ = std::fs::remove_file(&cookie);
+        let stderr = String::from_utf8_lossy(&form.stderr);
+        anyhow::bail!(
+            "could not load chess-results upload form: {}",
+            stderr.trim()
+        );
+    }
+    let form_html = String::from_utf8(form.stdout)
+        .context("chess-results.com upload form returned non-UTF-8 HTML")?;
+    let hidden = hidden_inputs(&form_html);
+    if !hidden.iter().any(|(name, _)| name == "__VIEWSTATE") {
+        let _ = std::fs::remove_file(&cookie);
+        anyhow::bail!("chess-results upload form did not contain ASP.NET view state");
+    }
+
+    let mut args = vec![
+        "-sS".to_string(),
+        "-f".to_string(),
+        "-L".to_string(),
+        "-b".to_string(),
+        cookie_arg.clone(),
+        "-c".to_string(),
+        cookie_arg,
+    ];
+    for (name, value) in hidden {
+        args.push("-F".to_string());
+        args.push(format!("{}={}", name, value));
+    }
+    args.push("-F".to_string());
+    args.push(format!("txt_File=@{};type=text/xml", path));
+    args.push("-F".to_string());
+    args.push("cb_upload=Upload tournament".to_string());
+    args.push(url.to_string());
+    let output = Command::new("curl")
+        .args(&args)
+        .output()
+        .context("failed to start curl; install curl to publish chess-results data")?;
+    let _ = std::fs::remove_file(&cookie);
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        anyhow::bail!(
+            "chess-results.com XML publication failed: {}",
+            stderr.trim()
+        );
+    }
+    let html = String::from_utf8_lossy(&output.stdout);
+    Ok(html_text_preview(&html))
+}
+
+fn path_exists(path: &str) -> bool {
+    !path.trim().is_empty() && PathBuf::from(path).is_file()
+}
+
+fn find_on_path(names: &[&str]) -> Option<PathBuf> {
+    let paths = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&paths) {
+        for name in names {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn managed_bbp_path() -> Option<PathBuf> {
+    let xdg = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
+        })?;
+    let candidate = xdg.join("openswissmanager/bbpPairings/bbpPairings.exe");
+    candidate.is_file().then_some(candidate)
+}
+
+fn configured_bbp() -> Option<PathBuf> {
+    for key in ["BBP_PAIRINGS", "BBP_PAIRINGS_EXE"] {
+        if let Ok(value) = std::env::var(key) {
+            if path_exists(&value) {
+                return Some(PathBuf::from(value));
+            }
+        }
+    }
+    managed_bbp_path().or_else(|| find_on_path(&["bbpPairings", "bbpPairings.exe"]))
+}
+
+fn configured_java(java: Option<&str>) -> PathBuf {
+    if let Some(java) = java.filter(|value| !value.trim().is_empty()) {
+        return PathBuf::from(java);
+    }
+    if let Ok(value) = std::env::var("JAVAFO_JAVA") {
+        if !value.trim().is_empty() {
+            return PathBuf::from(value);
+        }
+    }
+    if let Ok(java_home) = std::env::var("JAVA_HOME") {
+        let candidate = PathBuf::from(java_home).join("bin/java");
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    PathBuf::from("java")
+}
+
+fn configured_javafo(java: Option<&str>) -> Option<ExternalPairingEngine> {
+    let jar = std::env::var("JAVAFO_JAR")
+        .ok()
+        .filter(|value| path_exists(value))?;
+    Some(ExternalPairingEngine::JavaFo {
+        java: configured_java(java),
+        jar: PathBuf::from(jar),
+    })
+}
+
+/// Resolve the requested pairing engine. `auto` uses bbpPairings when the
+/// managed installation/PATH/env configuration is present, then JaVaFo, and
+/// otherwise keeps the deterministic built-in fallback.
+fn resolve_pairing_engine(
+    kind: &str,
+    path: Option<&str>,
+    java: Option<&str>,
+) -> Result<Option<ExternalPairingEngine>> {
+    let explicit = path.filter(|value| !value.trim().is_empty());
+    match kind {
+        "builtin" | "internal" => Ok(None),
+        "auto" => {
+            if let Some(path) = explicit {
+                if !path_exists(path) {
+                    anyhow::bail!("pairing engine path does not exist: {}", path);
+                }
+                let path = PathBuf::from(path);
+                if path.extension().is_some_and(|ext| ext == "jar") {
+                    return Ok(Some(ExternalPairingEngine::JavaFo {
+                        java: configured_java(java),
+                        jar: path,
+                    }));
+                }
+                return Ok(Some(ExternalPairingEngine::BbpPairings {
+                    executable: path,
+                }));
+            }
+            if let Some(executable) = configured_bbp() {
+                return Ok(Some(ExternalPairingEngine::BbpPairings { executable }));
+            }
+            if let Some(engine) = configured_javafo(java) {
+                return Ok(Some(engine));
+            }
+            Ok(None)
+        }
+        "bbp" | "bbppairings" | "bbp-pairings" => {
+            let executable = if let Some(path) = explicit {
+                if !path_exists(path) {
+                    anyhow::bail!("bbpPairings executable does not exist: {}", path);
+                }
+                PathBuf::from(path)
+            } else {
+                configured_bbp().ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "bbpPairings not found; run scripts/install-bbp-pairings.sh or set BBP_PAIRINGS"
+                    )
+                })?
+            };
+            Ok(Some(ExternalPairingEngine::BbpPairings { executable }))
+        }
+        "javafo" | "javafo-jar" => {
+            let jar = if let Some(path) = explicit {
+                if !path_exists(path) {
+                    anyhow::bail!("javafo.jar does not exist: {}", path);
+                }
+                PathBuf::from(path)
+            } else {
+                PathBuf::from(std::env::var("JAVAFO_JAR").map_err(|_| {
+                    anyhow::anyhow!(
+                        "JAVAFO_JAR is not set; download javafo.jar from rrweb.org/javafo"
+                    )
+                })?)
+            };
+            if !jar.is_file() {
+                anyhow::bail!("javafo.jar does not exist: {}", jar.display());
+            }
+            Ok(Some(ExternalPairingEngine::JavaFo {
+                java: configured_java(java),
+                jar,
+            }))
+        }
+        other => anyhow::bail!(
+            "unknown pairing engine '{}' (use auto, builtin, bbp, or javafo)",
+            other
+        ),
+    }
+}
+
+fn get_with_curl(url: &str) -> Result<String> {
+    let output = Command::new("curl")
+        .args(["-sS", "-f", "-L", url])
+        .output()
+        .context("failed to start curl; install curl to download chess-results data")?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        anyhow::bail!("chess-results.com download failed: {}", stderr.trim());
+    }
+    String::from_utf8(output.stdout).context("chess-results.com returned non-UTF-8 HTML")
 }
 
 fn parse_format(s: &str) -> Result<Format> {
@@ -299,6 +679,7 @@ fn main() -> Result<()> {
             sex,
             birth_date,
             club,
+            national_id,
             chess_results_uid,
         } => {
             let id = store.add_player_details(
@@ -313,6 +694,7 @@ fn main() -> Result<()> {
                 sex.as_deref(),
                 birth_date.as_deref(),
                 club.as_deref(),
+                national_id.as_deref(),
                 chess_results_uid,
             )?;
             println!("added player {} ({})", id, name);
@@ -331,7 +713,13 @@ fn main() -> Result<()> {
                 // initial start list. Merge by starting rank/name instead of
                 // duplicating the player just to attach the upload Uid.
                 if let Some(uid) = player.chess_results_uid {
-                    if store.assign_chess_results_uid(tournament, player.seed, &player.name, uid)? {
+                    if store.assign_chess_results_uid(
+                        tournament,
+                        player.seed,
+                        &player.name,
+                        uid,
+                        player.national_id.as_deref(),
+                    )? {
                         updated += 1;
                         continue;
                     }
@@ -348,6 +736,7 @@ fn main() -> Result<()> {
                     player.sex.as_deref(),
                     player.birth_date.as_deref(),
                     player.club.as_deref(),
+                    player.national_id.as_deref(),
                     player.chess_results_uid,
                 )?;
                 imported += 1;
@@ -401,6 +790,19 @@ fn main() -> Result<()> {
             let players = store.tournament_players(tournament)?;
             print!("{}", report::pgn_export(&meta, &players));
         }
+        Commands::ExportSwissManagerXml { tournament, kind } => {
+            let players = store.tournament_players(tournament)?;
+            match kind.as_str() {
+                "players" | "player" => print!("{}", report::swiss_manager_players_xml(&players)),
+                "results" | "result" | "games" => {
+                    print!("{}", report::swiss_manager_results_xml(&players))
+                }
+                other => anyhow::bail!(
+                    "unknown Swiss-Manager XML kind '{}' (use players or results)",
+                    other
+                ),
+            }
+        }
         Commands::ExportChessResultsXml {
             tournament,
             round,
@@ -414,6 +816,49 @@ fn main() -> Result<()> {
                 print!("{}", xml.replace('<', "{").replace('>', "}"));
             } else {
                 print!("{}", xml);
+            }
+        }
+        Commands::DownloadChessResults {
+            tournament,
+            round,
+            tournament_number,
+        } => {
+            let url = format!(
+                "https://chess-results.com/tnr{}.aspx?lan=1&art=2&rd={}",
+                tournament_number, round
+            );
+            let html = get_with_curl(&url)?;
+            let downloaded = swiss_core::chess_results::parse_pairing_results_html(&html, round)?;
+            if downloaded.is_empty() {
+                anyhow::bail!("no completed results found in the public chess-results round page");
+            }
+            let mut imported = 0usize;
+            let mut failed = 0usize;
+            for row in downloaded {
+                match store.record_result_by_seeds(
+                    tournament,
+                    round,
+                    row.white_seed,
+                    row.black_seed,
+                    row.score,
+                    row.kind,
+                ) {
+                    Ok(()) => imported += 1,
+                    Err(error) => {
+                        failed += 1;
+                        eprintln!(
+                            "could not import board result {}-{}: {}",
+                            row.white_seed, row.black_seed, error
+                        );
+                    }
+                }
+            }
+            println!(
+                "imported {} chess-results.com results for round {} ({} failed)",
+                imported, round, failed
+            );
+            if imported == 0 {
+                anyhow::bail!("no chess-results.com results could be merged");
             }
         }
         Commands::UploadChessResults {
@@ -435,9 +880,38 @@ fn main() -> Result<()> {
                 println!("{}", response);
             }
         }
-        Commands::Report { tournament, format } => {
+        Commands::PublishChessResultsXml { path } => {
+            let response =
+                multipart_publish_with_curl("https://chess-results.com/UploadXml.aspx", &path)?;
+            println!("chess-results.com XML upload response:");
+            if response.is_empty() {
+                println!("(empty response body)");
+            } else {
+                println!("{}", response);
+            }
+        }
+        Commands::Report {
+            tournament,
+            format,
+            round,
+            event_code,
+            results_officer,
+            results_officer_address,
+            treasurer,
+            treasurer_address,
+            minutes_for_game,
+            seconds_per_move,
+        } => {
             let meta = store.tournament_meta(tournament)?;
-            let players = store.tournament_players(tournament)?;
+            let print_layout = matches!(
+                format.as_str(),
+                "pairing-sheet" | "pairings-html" | "result-slips" | "slips"
+            );
+            let players = if print_layout {
+                store.tournament_players_with_pending(tournament)?
+            } else {
+                store.tournament_players(tournament)?
+            };
             let standings = store.standings(tournament)?;
             match format.as_str() {
                 "text" | "txt" => print!("{}", report::text_report(&meta, &standings)),
@@ -447,12 +921,54 @@ fn main() -> Result<()> {
                         report::html_report_detailed(&meta, &standings, &players)
                     )
                 }
-                other => anyhow::bail!("unknown report format '{}' (use text, html, excel)", other),
+                "dwz" | "dwz-xml" | "dsb" => {
+                    print!("{}", report::dwz_xml(&meta, &players)?)
+                }
+                "ecf" | "ecf-txt" | "eng" => {
+                    let options = EcfReportOptions {
+                        event_code: event_code.unwrap_or_default(),
+                        results_officer: results_officer
+                            .or_else(|| meta.chief_arbiter.clone())
+                            .unwrap_or_default(),
+                        results_officer_address: results_officer_address.unwrap_or_default(),
+                        treasurer: treasurer.unwrap_or_default(),
+                        treasurer_address: treasurer_address.unwrap_or_default(),
+                        minutes_for_game,
+                        seconds_per_move,
+                    };
+                    print!("{}", report::ecf_rating_file(&meta, &players, &options)?)
+                }
+                "pairing-sheet" | "pairings-html" => {
+                    let (_, _, _, current) = store.tournament(tournament)?;
+                    let round = round.unwrap_or(current.max(1));
+                    print!("{}", report::html_pairing_sheet(&meta, &players, round))
+                }
+                "result-slips" | "slips" => {
+                    let (_, _, _, current) = store.tournament(tournament)?;
+                    let round = round.unwrap_or(current.max(1));
+                    print!("{}", report::html_result_slips(&meta, &players, round))
+                }
+                other => anyhow::bail!(
+                    "unknown report format '{}' (use text, html, excel, dwz, ecf, pairing-sheet, result-slips)",
+                    other
+                ),
             }
         }
-        Commands::Pair { tournament } => {
+        Commands::Pair {
+            tournament,
+            engine,
+            engine_path,
+            java,
+        } => {
             let (_, _, _, current) = store.tournament(tournament)?;
-            store.pair_round(tournament, current + 1)?;
+            let external =
+                resolve_pairing_engine(&engine, engine_path.as_deref(), java.as_deref())?;
+            if let Some(external) = external {
+                eprintln!("using {} for FIDE Dutch pairing", external.name());
+                store.pair_round_external(tournament, current + 1, &external)?;
+            } else {
+                store.pair_round(tournament, current + 1)?;
+            }
             for (w, b, _) in store.round_pairings(tournament, current + 1)? {
                 match b {
                     Some(bn) => println!("{} vs {}", w, bn),
@@ -538,5 +1054,31 @@ fn fmt_name(f: &Format) -> &'static str {
         Format::DoubleElimination => "double-elimination",
         Format::GroupStage => "group-stage",
         Format::DoubleRoundRobin => "double-round-robin",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_aspnet_hidden_upload_fields() {
+        let html = r#"<form><input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="abc+def/=" /><input type="hidden" name="__EVENTVALIDATION" value="x&amp;y" /><input name="txt_File" type="file" /></form>"#;
+        let hidden = hidden_inputs(html);
+        assert_eq!(
+            hidden,
+            vec![
+                ("__VIEWSTATE".to_string(), "abc+def/=".to_string()),
+                ("__EVENTVALIDATION".to_string(), "x&y".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn html_preview_strips_tags_and_entities() {
+        assert_eq!(
+            html_text_preview("<h1>Upload</h1><p>One &amp; two</p>"),
+            "Upload One & two"
+        );
     }
 }

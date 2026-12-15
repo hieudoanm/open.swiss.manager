@@ -213,7 +213,88 @@ pub fn chess_results_xml_json(
     ))
 }
 
-/// Generate a print-friendly report. `kind`: text | html | excel.
+/// Parse publicly visible chess-results.com pairing/result HTML for one round.
+/// Returns JSON rows keyed by the displayed starting numbers so callers can
+/// merge online-entered results back into local pairings.
+#[wasm_bindgen]
+pub fn chess_results_results_json(html: &str, round: u32) -> Result<String, JsValue> {
+    let rows = swiss_core::chess_results::parse_pairing_results_html(html, round)
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    serde_json::to_string(&rows).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Generate an English Chess Federation text rating report. `options_json`
+/// contains eventCode/officer/treasurer contact data and optional time-control
+/// overrides using the camelCase desktop field names.
+#[wasm_bindgen]
+pub fn ecf_report_json(
+    meta_json: &str,
+    players_json: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let meta: TournamentMeta =
+        serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let raw: serde_json::Value =
+        serde_json::from_str(options_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let text = |camel: &str, snake: &str| {
+        raw.get(camel)
+            .or_else(|| raw.get(snake))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let number = |camel: &str, snake: &str| {
+        raw.get(camel)
+            .or_else(|| raw.get(snake))
+            .and_then(|v| v.as_u64())
+            .map(|v| v as u32)
+    };
+    let options = report::EcfReportOptions {
+        event_code: text("eventCode", "event_code"),
+        results_officer: text("resultsOfficer", "results_officer"),
+        results_officer_address: text("resultsOfficerAddress", "results_officer_address"),
+        treasurer: text("treasurer", "treasurer"),
+        treasurer_address: text("treasurerAddress", "treasurer_address"),
+        minutes_for_game: number("minutesForGame", "minutes_for_game"),
+        seconds_per_move: number("secondsPerMove", "seconds_per_move"),
+    };
+    report::ecf_rating_file(&meta, &players, &options)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Generate documented Swiss-Manager XML interchange data.
+/// `kind`: players | results.
+#[wasm_bindgen]
+pub fn swiss_manager_xml_json(players_json: &str, kind: &str) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    match kind {
+        "players" | "player" => Ok(report::swiss_manager_players_xml(&players)),
+        "results" | "result" | "games" => Ok(report::swiss_manager_results_xml(&players)),
+        _ => Err(JsValue::from_str("unknown Swiss-Manager XML kind")),
+    }
+}
+
+/// Generate round-specific professional print layouts.
+/// `kind`: pairing-sheet | result-slips.
+#[wasm_bindgen]
+pub fn print_layout_json(
+    meta_json: &str,
+    players_json: &str,
+    kind: &str,
+    round: u32,
+) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let meta: TournamentMeta =
+        serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    match kind {
+        "pairing-sheet" | "pairings-html" => Ok(report::html_pairing_sheet(&meta, &players, round)),
+        "result-slips" | "slips" => Ok(report::html_result_slips(&meta, &players, round)),
+        _ => Err(JsValue::from_str("unknown print layout kind")),
+    }
+}
+
+/// Generate a print-friendly report. `kind`: text | html | excel | dwz.
 #[wasm_bindgen]
 pub fn report_json(meta_json: &str, players_json: &str, kind: &str) -> Result<String, JsValue> {
     let players = load_players(players_json)?;
@@ -223,6 +304,9 @@ pub fn report_json(meta_json: &str, players_json: &str, kind: &str) -> Result<St
     match kind {
         "text" | "txt" => Ok(report::text_report(&meta, &standings)),
         "html" | "excel" | "xls" => Ok(report::html_report_detailed(&meta, &standings, &players)),
+        "dwz" | "dwz-xml" | "dsb" => {
+            report::dwz_xml(&meta, &players).map_err(|e| JsValue::from_str(&e.to_string()))
+        }
         _ => Err(JsValue::from_str("unknown report kind")),
     }
 }

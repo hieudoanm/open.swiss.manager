@@ -1,5 +1,6 @@
 use crate::pairing::baku_group_a_size;
 use crate::types::{Acceleration, Color, Format, GameResultKind, Standing, TournamentPlayer};
+use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -109,7 +110,7 @@ fn result_code(points: f64, kind: GameResultKind) -> char {
         }
         // TRF16 has no distinct double-forfeit character; both sides receive
         // a forfeit loss marker rather than a played zero.
-        GameResultKind::DoubleForfeit => '-',
+        GameResultKind::DoubleForfeit | GameResultKind::Pending => '-',
         GameResultKind::Played => {
             if points == 1.0 {
                 '1'
@@ -375,6 +376,7 @@ fn player_result_marker(game: &crate::types::GameRecord, team_match_points: bool
             Color::Black => "+",
         },
         GameResultKind::DoubleForfeit => "D",
+        GameResultKind::Pending => "*",
     }
 }
 
@@ -529,6 +531,111 @@ pub fn html_report_detailed(
     report_document(meta, standings, Some(&matrix))
 }
 
+fn white_game_entries(
+    players: &[TournamentPlayer],
+    round: u32,
+) -> Vec<(&TournamentPlayer, &crate::types::GameRecord)> {
+    players
+        .iter()
+        .flat_map(|p| {
+            p.games
+                .iter()
+                .filter(move |g| g.round == round && g.color == Color::White)
+                .map(move |game| (p, game))
+        })
+        .collect()
+}
+
+fn print_layout_document(title: &str, body: &str, landscape: bool) -> String {
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{}</title><style>:root{{color-scheme:light}}body{{font-family:Arial,Helvetica,sans-serif;margin:18px;color:#111;font-size:12px}}h1{{font-size:20px;margin:0 0 3px}}h2{{font-size:14px;margin:0 0 12px;color:#555}}table{{border-collapse:collapse;width:100%}}th,td{{border:1px solid #777;padding:6px;text-align:left}}th{{background:#eee}}.num{{text-align:right;font-variant-numeric:tabular-nums}}.resultbox{{width:70px;height:28px}}.signature{{margin-top:28px;display:flex;justify-content:space-between;gap:60px}}.signature span{{border-top:1px solid #555;padding-top:4px;min-width:220px}}.slips{{display:grid;grid-template-columns:1fr 1fr;gap:8mm}}.slip{{border:1px solid #555;padding:8px;min-height:48mm;break-inside:avoid}}.slip h3{{font-size:13px;margin:0 0 8px}}.choices{{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px}}.choice{{border:1px solid #777;text-align:center;padding:8px 4px}}.print-toolbar{{text-align:right;margin-bottom:10px}}@page{{size:A4 {};margin:10mm}}@media print{{.print-toolbar{{display:none}}body{{margin:0}}tr,.slip{{break-inside:avoid}}}}</style></head><body><div class=\"print-toolbar\"><button onclick=\"window.print()\">Print</button></div><h1>{}</h1>{}</body></html>",
+        xml_text_escape(title),
+        if landscape { "landscape" } else { "portrait" },
+        xml_text_escape(title),
+        body
+    )
+}
+
+/// Print-ready pairing sheet for one round, with empty result boxes for use
+/// at the arbiter table. Completed results are shown when already entered.
+pub fn html_pairing_sheet(
+    meta: &TournamentMeta,
+    players: &[TournamentPlayer],
+    round: u32,
+) -> String {
+    let entries = white_game_entries(players, round);
+    let mut rows = String::new();
+    for (board, (white, game)) in entries.iter().enumerate() {
+        let black = players.iter().find(|p| p.player.id == game.opponent_id);
+        let result = if game.opponent_id == -1 {
+            "bye".to_string()
+        } else if game.kind == GameResultKind::Pending {
+            String::new()
+        } else if game.points == 1.0 {
+            "1 - 0".to_string()
+        } else if game.points == 0.5 {
+            "½ - ½".to_string()
+        } else {
+            "0 - 1".to_string()
+        };
+        rows.push_str(&format!(
+            "<tr><td class=\"num\">{}</td><td>{}</td><td class=\"num\">{}</td><td class=\"resultbox\">{}</td><td>{}</td><td class=\"num\">{}</td></tr>",
+            board + 1,
+            escape_html(&white.player.name),
+            white.player.rating.unwrap_or(0),
+            escape_html(&result),
+            escape_html(black.map(|p| p.player.name.as_str()).unwrap_or("—")),
+            black.and_then(|p| p.player.rating).unwrap_or(0)
+        ));
+    }
+    let body = format!(
+        "<h2>{} — Round {}</h2><table><thead><tr><th>Board</th><th>White</th><th>Rating</th><th>Result</th><th>Black</th><th>Rating</th></tr></thead><tbody>{}</tbody></table><div class=\"signature\"><span>Chief arbiter</span><span>Date / signature</span></div>",
+        escape_html(&meta.name),
+        round,
+        rows
+    );
+    print_layout_document(
+        &format!("{} — Round {} pairings", meta.name, round),
+        &body,
+        true,
+    )
+}
+
+/// Print-ready result slips, two per column grid, for manual score collection.
+pub fn html_result_slips(
+    meta: &TournamentMeta,
+    players: &[TournamentPlayer],
+    round: u32,
+) -> String {
+    let entries: Vec<_> = white_game_entries(players, round)
+        .into_iter()
+        .filter(|(_, game)| game.opponent_id != -1)
+        .collect();
+    let mut slips = String::new();
+    for (board, (white, game)) in entries.iter().enumerate() {
+        let black = players.iter().find(|p| p.player.id == game.opponent_id);
+        slips.push_str(&format!(
+            "<section class=\"slip\"><h3>{} — Round {} — Board {}</h3><table><tbody><tr><th>White</th><td>{}</td></tr><tr><th>Black</th><td>{}</td></tr></tbody></table><div class=\"choices\"><div class=\"choice\">1 - 0</div><div class=\"choice\">½ - ½</div><div class=\"choice\">0 - 1</div></div><p>Forfeit: ☐ white wins &nbsp; ☐ black wins &nbsp; ☐ double forfeit</p><p>Signatures: ______________________________</p></section>",
+            escape_html(&meta.name),
+            round,
+            board + 1,
+            escape_html(&white.player.name),
+            escape_html(black.map(|p| p.player.name.as_str()).unwrap_or("—"))
+        ));
+    }
+    let body = format!(
+        "<h2>{} — Round {} result slips</h2><div class=\"slips\">{}</div>",
+        escape_html(&meta.name),
+        round,
+        slips
+    );
+    print_layout_document(
+        &format!("{} — Round {} result slips", meta.name, round),
+        &body,
+        false,
+    )
+}
+
 fn xml_attr_escape(input: &str) -> String {
     input
         .replace('&', "&amp;")
@@ -579,6 +686,746 @@ pub fn chess_results_xml(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Pairing>\n{}\n</Pairing>\n",
         rows.join("\n")
     )
+}
+
+fn fnv1a64(bytes: &[u8], seed: u64) -> u64 {
+    let mut hash = seed;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+/// Deterministic RFC-4122-shaped UUID used when a tournament has no upstream
+/// federation UUID. Version/variant bits are set; the payload is a stable hash
+/// of tournament identity so repeated exports of the same event keep the same
+/// tournament UUID as required for corrected submissions.
+fn stable_uuid(seed: &str) -> String {
+    let h1 = fnv1a64(seed.as_bytes(), 0xcbf29ce484222325);
+    let h2 = fnv1a64(seed.as_bytes(), 0x84222325cbf29ce4);
+    let mut bytes = [0u8; 16];
+    bytes[..8].copy_from_slice(&h1.to_be_bytes());
+    bytes[8..].copy_from_slice(&h2.to_be_bytes());
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+    )
+}
+
+fn iso_date(input: &str) -> Option<String> {
+    let normalized = input.trim().replace('/', "-");
+    let bytes = normalized.as_bytes();
+    if bytes.len() == 10
+        && bytes[0].is_ascii_digit()
+        && bytes[1].is_ascii_digit()
+        && bytes[2].is_ascii_digit()
+        && bytes[3].is_ascii_digit()
+        && bytes[4] == b'-'
+        && bytes[5].is_ascii_digit()
+        && bytes[6].is_ascii_digit()
+        && bytes[7] == b'-'
+        && bytes[8].is_ascii_digit()
+        && bytes[9].is_ascii_digit()
+    {
+        Some(normalized)
+    } else {
+        None
+    }
+}
+
+fn birth_parts(input: Option<&str>) -> Option<(String, Option<String>)> {
+    let raw = input?.trim();
+    if raw.len() < 4 || !raw[..4].bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let year = raw[..4].to_string();
+    let date = iso_date(raw).filter(|d| d.starts_with(&year));
+    Some((year, date))
+}
+
+fn split_person_name(name: &str) -> (String, String) {
+    let trimmed = name.trim();
+    if let Some((surname, forename)) = trimmed.split_once(',') {
+        return (surname.trim().to_string(), forename.trim().to_string());
+    }
+    let parts: Vec<&str> = trimmed.split_whitespace().collect();
+    if parts.len() <= 1 {
+        let single = parts.first().copied().unwrap_or("Unknown").to_string();
+        return (single.clone(), single);
+    }
+    (
+        parts[parts.len() - 1].to_string(),
+        parts[..parts.len() - 1].join(" "),
+    )
+}
+
+fn dwz_tournament_type(format: Option<Format>) -> &'static str {
+    match format {
+        Some(Format::Swiss) => "SW",
+        Some(Format::RoundRobin) | Some(Format::DoubleRoundRobin) | Some(Format::GroupStage) => {
+            "SR"
+        }
+        Some(Format::SingleElimination) | Some(Format::DoubleElimination) => "SC",
+        Some(Format::TeamSwiss) => "TW",
+        Some(Format::TeamRoundRobin) => "TR",
+        None => "SW",
+    }
+}
+
+fn dwz_score(points: f64) -> &'static str {
+    if points == 1.0 {
+        "1"
+    } else if points == 0.5 {
+        "0.5"
+    } else {
+        "0"
+    }
+}
+
+fn xml_text_escape(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Export a German DSB DWZ tournament report conforming to
+/// `DSB_DWZ_TournamentReport` version 2.5 (schema 2.5.3).
+///
+/// The schema intentionally refuses incomplete personal data: every player
+/// needs at least a birth year, and tournament start/end dates must be valid
+/// ISO dates (the CLI accepts either `YYYY/MM/DD` or `YYYY-MM-DD`). Forfeit
+/// games and byes are omitted because they are not DWZ-rated; played games are
+/// emitted once from White's perspective.
+pub fn dwz_xml(meta: &TournamentMeta, players: &[TournamentPlayer]) -> Result<String> {
+    if players.len() < 2 {
+        bail!("DWZ XML export requires at least two players");
+    }
+    let start = meta
+        .start_date
+        .as_deref()
+        .and_then(iso_date)
+        .ok_or_else(|| anyhow::anyhow!("DWZ XML export requires a valid tournament start date"))?;
+    let end =
+        meta.end_date.as_deref().and_then(iso_date).ok_or_else(|| {
+            anyhow::anyhow!("DWZ XML export requires a valid tournament end date")
+        })?;
+
+    let mut ordered: Vec<&TournamentPlayer> = players.iter().collect();
+    ordered.sort_by(|a, b| {
+        a.player
+            .seed
+            .unwrap_or(i64::MAX)
+            .cmp(&b.player.seed.unwrap_or(i64::MAX))
+            .then(
+                b.player
+                    .rating
+                    .unwrap_or(0)
+                    .cmp(&a.player.rating.unwrap_or(0)),
+            )
+            .then(a.player.id.cmp(&b.player.id))
+    });
+    let numbers: HashMap<i64, usize> = ordered
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.player.id, i + 1))
+        .collect();
+
+    let mut missing_births = Vec::new();
+    for p in &ordered {
+        if birth_parts(p.player.birth_date.as_deref()).is_none() {
+            missing_births.push(p.player.name.clone());
+        }
+    }
+    if !missing_births.is_empty() {
+        bail!(
+            "DWZ XML export requires birth years for all players; missing: {}",
+            missing_births.join(", ")
+        );
+    }
+
+    let uuid_seed = format!("{}|{}|{}|{}", meta.name, start, end, players.len());
+    let mut out = String::new();
+    out.push_str("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+    out.push_str("<DSB_DWZ_TournamentReport xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"http://www.schachbund.de/XMLSchema\" xsi:schemaLocation=\"http://www.schachbund.de/XMLSchema https://www.schachbund.de/files/wertungsportal/XMLSchema/2026/DSB_DWZ_Tounament_2_5.xsd\" version=\"2.5\">\n");
+    out.push_str("  <tournament>\n");
+    out.push_str(&format!(
+        "    <tournamentUUID>{}</tournamentUUID>\n",
+        stable_uuid(&uuid_seed)
+    ));
+    out.push_str(&format!(
+        "    <label>{}</label>\n",
+        xml_text_escape(&meta.name)
+    ));
+    out.push_str(&format!(
+        "    <tournamentType>{}</tournamentType>\n",
+        dwz_tournament_type(meta.format)
+    ));
+    out.push_str(&format!(
+        "    <timecontrol>{}</timecontrol>\n",
+        xml_text_escape(meta.time_control.as_deref().unwrap_or(""))
+    ));
+    out.push_str(&format!("    <rounds>{}</rounds>\n", meta.rounds.max(1)));
+    out.push_str(&format!("    <startDate>{start}</startDate>\n"));
+    out.push_str(&format!("    <endDate>{end}</endDate>\n"));
+    out.push_str(&format!(
+        "    <location>{}</location>\n",
+        xml_text_escape(meta.city.as_deref().unwrap_or(""))
+    ));
+    out.push_str("  </tournament>\n  <players>\n");
+
+    for p in &ordered {
+        let player = &p.player;
+        let number = numbers.get(&player.id).copied().unwrap_or(0);
+        let (surname, forename) = split_person_name(&player.name);
+        let Some((birth_year, birth_date)) = birth_parts(player.birth_date.as_deref()) else {
+            continue;
+        };
+        out.push_str("    <player>\n");
+        out.push_str(&format!(
+            "      <tournamentPlayerNumber>{number}</tournamentPlayerNumber>\n"
+        ));
+        let national_id = player.national_id.as_deref().map(str::trim);
+        if let Some(id) = national_id.filter(|id| !id.is_empty()) {
+            // Numeric German club-member numbers belong in numberClubMember;
+            // alphanumeric DSB person identifiers belong in dsbId.
+            if !id.bytes().all(|byte| byte.is_ascii_digit()) {
+                out.push_str(&format!("      <dsbId>{}</dsbId>\n", xml_text_escape(id)));
+            }
+        }
+        out.push_str(&format!(
+            "      <surname>{}</surname>\n",
+            xml_text_escape(&surname)
+        ));
+        out.push_str(&format!(
+            "      <forename>{}</forename>\n",
+            xml_text_escape(&forename)
+        ));
+        out.push_str(&format!("      <dobYear>{birth_year}</dobYear>\n"));
+        if let Some(date) = birth_date {
+            out.push_str(&format!("      <dobDate>{date}</dobDate>\n"));
+        }
+        if let Some(vkz) = player.group.as_deref().map(str::trim).filter(|group| {
+            group.len() == 5 && group.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        }) {
+            out.push_str(&format!("      <vkz>{}</vkz>\n", xml_text_escape(vkz)));
+        }
+        if let Some(member_number) = national_id.and_then(|id| id.parse::<u32>().ok()) {
+            if (1..=99999).contains(&member_number) {
+                out.push_str(&format!(
+                    "      <numberClubMember>{member_number}</numberClubMember>\n"
+                ));
+            }
+        }
+        if let Some(club) = player
+            .club
+            .as_deref()
+            .filter(|club| !club.trim().is_empty())
+        {
+            out.push_str(&format!("      <club>{}</club>\n", xml_text_escape(club)));
+        }
+        if let Some(fide_id) = player.fide_id.filter(|id| *id > 0) {
+            out.push_str(&format!("      <fideId>{fide_id}</fideId>\n"));
+            if let Some(rating) = player.rating.filter(|rating| *rating > 0) {
+                out.push_str(&format!("      <fideRating>{rating}</fideRating>\n"));
+            }
+        }
+        if let Some(sex) = player.sex.as_deref().and_then(|sex| sex.chars().next()) {
+            let sex = sex.to_ascii_lowercase();
+            if sex == 'm' || sex == 'w' {
+                out.push_str(&format!("      <sex>{sex}</sex>\n"));
+            }
+        }
+        out.push_str("    </player>\n");
+    }
+    out.push_str("  </players>\n  <games>\n");
+
+    let mut games: Vec<(i64, &crate::types::GameRecord)> = ordered
+        .iter()
+        .flat_map(|p| {
+            let white_id = p.player.id;
+            p.games
+                .iter()
+                .filter(move |g| {
+                    g.color == Color::White
+                        && g.opponent_id != -1
+                        && g.kind == GameResultKind::Played
+                })
+                .map(move |game| (white_id, game))
+        })
+        .collect();
+    games.sort_by_key(|(_, game)| game.round);
+    if games.is_empty() {
+        bail!("DWZ XML export requires at least one played game");
+    }
+    for (white_id, game) in games {
+        let white_number = numbers.get(&white_id).copied().unwrap_or(0);
+        let black_number = numbers.get(&game.opponent_id).copied().unwrap_or(0);
+        if white_number == 0 || black_number == 0 {
+            continue;
+        }
+        let black_points = if game.points == 0.5 {
+            0.5
+        } else {
+            1.0 - game.points
+        };
+        out.push_str("    <game>\n");
+        out.push_str(&format!("      <round>{}</round>\n", game.round));
+        out.push_str(&format!(
+            "      <tournamentPlayerNumberWhite>{white_number}</tournamentPlayerNumberWhite>\n"
+        ));
+        out.push_str(&format!(
+            "      <tournamentPlayerNumberBlack>{black_number}</tournamentPlayerNumberBlack>\n"
+        ));
+        out.push_str(&format!(
+            "      <pointWhite>{}</pointWhite>\n",
+            dwz_score(game.points)
+        ));
+        out.push_str(&format!(
+            "      <pointBlack>{}</pointBlack>\n",
+            dwz_score(black_points)
+        ));
+        out.push_str("    </game>\n");
+    }
+    out.push_str("  </games>\n</DSB_DWZ_TournamentReport>\n");
+    Ok(out)
+}
+
+fn xml_birthday_compact(input: Option<&str>) -> String {
+    let Some(input) = input else {
+        return String::new();
+    };
+    let digits: String = input.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.len() >= 8 {
+        digits[..8].to_string()
+    } else if digits.len() >= 4 {
+        format!("{}0000", &digits[..4])
+    } else {
+        String::new()
+    }
+}
+
+/// Submission details required by the English Chess Federation text results
+/// format. These are deliberately explicit: unlike most tournament metadata,
+/// officer/treasurer contact details are administrative submission data rather
+/// than pairing data.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EcfReportOptions {
+    pub event_code: String,
+    pub results_officer: String,
+    pub results_officer_address: String,
+    pub treasurer: String,
+    pub treasurer_address: String,
+    pub minutes_for_game: Option<u32>,
+    pub seconds_per_move: Option<u32>,
+}
+
+fn ecf_value(input: &str) -> String {
+    input
+        .replace(['#', '\r', '\n'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn ecf_line(lines: &mut Vec<String>, name: &str, value: Option<&str>) {
+    match value {
+        Some(value) => lines.push(format!("#{}={}", name, ecf_value(value))),
+        None => lines.push(format!("#{}", name)),
+    }
+}
+
+fn uk_date(input: &str) -> Option<String> {
+    let iso = iso_date(input)?;
+    Some(format!("{}-{}-{}", &iso[8..10], &iso[5..7], &iso[0..4]).replace('-', "/"))
+}
+
+fn parse_time_control_minutes(time_control: Option<&str>) -> (Option<u32>, Option<u32>) {
+    let Some(tc) = time_control else {
+        return (None, None);
+    };
+    let normalized = tc.trim();
+    let (minutes_part, increment_part) = normalized
+        .split_once('+')
+        .map(|(a, b)| (a, Some(b)))
+        .unwrap_or((normalized, None));
+    // Accept common single-session forms such as "90+30" and "90".
+    // Multi-session notation such as "40/90+30" cannot honestly be flattened
+    // into MINUTES FOR GAME, so explicit submission fields remain necessary.
+    let minutes = if minutes_part.contains('/') {
+        None
+    } else {
+        minutes_part.trim().parse::<u32>().ok()
+    };
+    let increment = increment_part.and_then(|v| v.trim().parse::<u32>().ok());
+    (minutes, increment)
+}
+
+fn ecf_score(points: f64, kind: GameResultKind, bye: bool) -> Option<&'static str> {
+    if bye {
+        return if points == 1.0 {
+            Some("1d")
+        } else if points == 0.5 {
+            Some("5d")
+        } else {
+            None
+        };
+    }
+    match kind {
+        GameResultKind::WhiteForfeitWin => Some("1d"),
+        GameResultKind::BlackForfeitWin => Some("d1"),
+        GameResultKind::DoubleForfeit => Some("dd"),
+        GameResultKind::Pending => None,
+        GameResultKind::Played => {
+            if points == 1.0 {
+                Some("10")
+            } else if points == 0.5 {
+                Some("55")
+            } else if points == 0.0 {
+                Some("01")
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Export an English Chess Federation text results file following the public
+/// ECF field specification. The file uses the explicit field format rather
+/// than the optional tabular form. National identifiers are read from
+/// `Player::national_id`; players without an ECF code need a valid club code
+/// in `group` before final submission, matching the Swiss-Manager/ECF guide's
+/// manual-review workflow.
+pub fn ecf_rating_file(
+    meta: &TournamentMeta,
+    players: &[TournamentPlayer],
+    options: &EcfReportOptions,
+) -> Result<String> {
+    if matches!(
+        meta.format,
+        Some(Format::TeamSwiss | Format::TeamRoundRobin)
+    ) {
+        bail!("ECF section-results export is currently for individual tournaments");
+    }
+    let event_code = ecf_value(&options.event_code).to_uppercase();
+    if event_code.is_empty()
+        || event_code.len() > 20
+        || !event_code.chars().all(|c| c.is_ascii_alphanumeric())
+    {
+        bail!("ECF event code must be 1-20 alphanumeric characters");
+    }
+    for (name, value) in [
+        ("results officer", &options.results_officer),
+        ("results officer address", &options.results_officer_address),
+        ("treasurer", &options.treasurer),
+        ("treasurer address", &options.treasurer_address),
+    ] {
+        if value.trim().is_empty() {
+            bail!("ECF export requires a non-empty {}", name);
+        }
+    }
+    let start = meta
+        .start_date
+        .as_deref()
+        .and_then(uk_date)
+        .ok_or_else(|| anyhow::anyhow!("ECF export requires a valid tournament start date"))?;
+    let end = meta
+        .end_date
+        .as_deref()
+        .and_then(uk_date)
+        .unwrap_or_else(|| start.clone());
+    let (parsed_minutes, parsed_increment) =
+        parse_time_control_minutes(meta.time_control.as_deref());
+    let minutes = options.minutes_for_game.or(parsed_minutes).ok_or_else(|| {
+        anyhow::anyhow!(
+            "ECF export requires --minutes-for-game or single-session time control like 90+30"
+        )
+    })?;
+    if minutes == 0 || minutes > 999 {
+        bail!("ECF minutes-for-game must be in the range 1..=999");
+    }
+
+    let mut invalid_identification = Vec::new();
+    for tp in players {
+        let player = &tp.player;
+        if let Some(code) = player.national_id.as_deref().map(str::trim) {
+            let upper = code.to_ascii_uppercase();
+            let valid = upper.len() == 7
+                && upper[..6].bytes().all(|b| b.is_ascii_digit())
+                && upper.as_bytes()[6].is_ascii_uppercase()
+                && upper.as_bytes()[6] >= b'A'
+                && upper.as_bytes()[6] <= b'L';
+            if !valid {
+                invalid_identification
+                    .push(format!("{} has invalid ECF code '{}'", player.name, code));
+            }
+        } else {
+            let valid_club = player.group.as_deref().map(str::trim).is_some_and(|group| {
+                group.len() == 4 && group.bytes().all(|b| b.is_ascii_alphanumeric())
+            });
+            if !valid_club {
+                invalid_identification.push(format!(
+                    "{} needs an ECF code or four-character club code",
+                    player.name
+                ));
+            }
+        }
+    }
+    if !invalid_identification.is_empty() {
+        bail!(
+            "ECF export player identification is incomplete: {}",
+            invalid_identification.join("; ")
+        );
+    }
+
+    let mut lines = Vec::new();
+    ecf_line(&mut lines, "EVENT DETAILS", None);
+    ecf_line(&mut lines, "EVENT CODE", Some(&event_code));
+    ecf_line(&mut lines, "SUBMISSION INDEX", Some("1"));
+    ecf_line(&mut lines, "EVENT NAME", Some(&meta.name));
+    ecf_line(&mut lines, "EVENT DATE", Some(&start));
+    ecf_line(&mut lines, "FINAL RESULT DATE", Some(&end));
+    ecf_line(
+        &mut lines,
+        "RESULTS OFFICER",
+        Some(&options.results_officer),
+    );
+    ecf_line(
+        &mut lines,
+        "RESULTS OFFICER ADDRESS",
+        Some(&options.results_officer_address),
+    );
+    ecf_line(&mut lines, "TREASURER", Some(&options.treasurer));
+    ecf_line(
+        &mut lines,
+        "TREASURER ADDRESS",
+        Some(&options.treasurer_address),
+    );
+    ecf_line(&mut lines, "ENVIRONMENT", Some("OTB"));
+    ecf_line(&mut lines, "MINUTES FOR GAME", Some(&minutes.to_string()));
+    if let Some(increment) = options.seconds_per_move.or(parsed_increment) {
+        if increment > 999 {
+            bail!("ECF seconds-per-move must be in the range 1..=999");
+        }
+        if increment > 0 {
+            ecf_line(&mut lines, "SECONDS PER MOVE", Some(&increment.to_string()));
+        }
+    }
+
+    let mut ordered: Vec<&TournamentPlayer> = players.iter().collect();
+    ordered.sort_by_key(|tp| tp.player.seed.unwrap_or(tp.player.id));
+    ecf_line(&mut lines, "PLAYER LIST", None);
+    let mut pin_by_id = HashMap::new();
+    for (fallback, tp) in ordered.iter().enumerate() {
+        let player = &tp.player;
+        let pin = player.seed.unwrap_or(fallback as i64 + 1);
+        pin_by_id.insert(player.id, pin);
+        ecf_line(&mut lines, "PIN", Some(&pin.to_string()));
+        if let Some(code) = &player.national_id {
+            ecf_line(
+                &mut lines,
+                "ECF CODE",
+                Some(&code.trim().to_ascii_uppercase()),
+            );
+        }
+        let (surname, forename) = split_person_name(&player.name);
+        let rating_list_name = if forename.is_empty() || forename == surname {
+            surname
+        } else {
+            format!("{}, {}", surname, forename)
+        };
+        ecf_line(&mut lines, "NAME", Some(&rating_list_name));
+        if let Some(sex) = &player.sex {
+            let gender = match sex.chars().next().map(|c| c.to_ascii_lowercase()) {
+                Some('w') | Some('f') => Some("Female"),
+                Some('m') => Some("Male"),
+                _ => None,
+            };
+            if let Some(gender) = gender {
+                ecf_line(&mut lines, "GENDER", Some(gender));
+            }
+        }
+        if let Some(birth) = player.birth_date.as_deref().and_then(uk_date) {
+            ecf_line(&mut lines, "DATE OF BIRTH", Some(&birth));
+        }
+        // Swiss-Manager's ECF guide stores the four-character ECF club code in
+        // the group column. Only copy group values which look like such a
+        // code; OpenSwissManager also uses group for tournament sections.
+        if player.national_id.is_none() {
+            if let Some(group) = player
+                .group
+                .as_deref()
+                .map(str::trim)
+                .filter(|g| g.len() == 4 && g.chars().all(|c| c.is_ascii_alphanumeric()))
+            {
+                ecf_line(&mut lines, "CLUB CODE", Some(group));
+                if let Some(club) = &player.club {
+                    ecf_line(&mut lines, "CLUB NAME", Some(club));
+                }
+            } else {
+                ecf_line(
+                    &mut lines,
+                    "COMMENT",
+                    Some("missing ECF code or valid four-character club code"),
+                );
+            }
+        }
+        if let Some(fide_id) = player.fide_id {
+            ecf_line(&mut lines, "FIDE NO", Some(&fide_id.to_string()));
+        }
+    }
+
+    ecf_line(&mut lines, "SECTION RESULTS", Some(&meta.name));
+    ecf_line(&mut lines, "RESULTS DATE", Some(&start));
+    // PIN1 is always the white player in this exporter, including forfeits;
+    // byes have PIN2=0 and therefore no meaningful colour.
+    ecf_line(&mut lines, "WHITE ON", Some("All"));
+    let mut result_rows = Vec::new();
+    for white in players {
+        let Some(pin1) = pin_by_id.get(&white.player.id).copied() else {
+            continue;
+        };
+        for game in &white.games {
+            if game.color != Color::White {
+                continue;
+            }
+            let bye = game.opponent_id == -1;
+            let pin2 = if bye {
+                0
+            } else {
+                match pin_by_id.get(&game.opponent_id).copied() {
+                    Some(pin) => pin,
+                    None => continue,
+                }
+            };
+            let Some(score) = ecf_score(game.points, game.kind, bye) else {
+                continue;
+            };
+            result_rows.push((game.round, pin1, pin2, score));
+        }
+    }
+    result_rows.sort();
+    for (round, pin1, pin2, score) in result_rows {
+        ecf_line(&mut lines, "PIN1", Some(&pin1.to_string()));
+        ecf_line(&mut lines, "PIN2", Some(&pin2.to_string()));
+        ecf_line(&mut lines, "SCORE", Some(score));
+        ecf_line(&mut lines, "ROUND", Some(&round.to_string()));
+    }
+    ecf_line(&mut lines, "FINISH", None);
+    Ok(lines.join("\n") + "\n")
+}
+
+/// Export players in the UTF-8 XML interchange format documented for
+/// Swiss-Manager's File/Import Players (XML) command. `PlayerUniqueId` is a
+/// locally stable positive identifier; the server-side chess-results `Uid` is
+/// deliberately not reused because it belongs to an already published event.
+pub fn swiss_manager_players_xml(players: &[TournamentPlayer]) -> String {
+    let mut ordered: Vec<&TournamentPlayer> = players.iter().collect();
+    ordered.sort_by_key(|p| p.player.seed.unwrap_or(p.player.id));
+    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Players>\n");
+    for tp in ordered {
+        let player = &tp.player;
+        let (surname, forename) = split_person_name(&player.name);
+        let gender = match player
+            .sex
+            .as_deref()
+            .and_then(|sex| sex.chars().next())
+            .map(|sex| sex.to_ascii_lowercase())
+        {
+            Some('w') | Some('f') => "f",
+            Some('m') => "m",
+            _ => "",
+        };
+        let mut attrs = vec![
+            ("PlayerUniqueId", player.id.to_string()),
+            ("Lastname", surname),
+            ("Firstname", forename),
+            ("Federation", player.federation.clone().unwrap_or_default()),
+            ("Rating", player.rating.unwrap_or(0).to_string()),
+            (
+                "Birthday",
+                xml_birthday_compact(player.birth_date.as_deref()),
+            ),
+            (
+                "Title",
+                player.title.clone().unwrap_or_default().to_uppercase(),
+            ),
+            ("FIDEId", player.fide_id.unwrap_or(0).to_string()),
+            ("Boardnumber", player.seed.unwrap_or(0).to_string()),
+            ("Gender", gender.to_string()),
+            ("Group", player.group.clone().unwrap_or_default()),
+            ("Club", player.club.clone().unwrap_or_default()),
+        ];
+        attrs.retain(|(_, value)| !value.is_empty());
+        out.push_str("  <Player");
+        for (key, value) in attrs {
+            out.push_str(&format!(" {}=\"{}\"", key, xml_attr_escape(&value)));
+        }
+        out.push_str("/>\n");
+    }
+    out.push_str("</Players>\n");
+    out
+}
+
+fn swiss_manager_result_code(points: f64, kind: GameResultKind) -> &'static str {
+    match kind {
+        GameResultKind::WhiteForfeitWin => "1-0F",
+        GameResultKind::BlackForfeitWin => "0-1F",
+        GameResultKind::DoubleForfeit => "0-0F",
+        GameResultKind::Pending => "",
+        GameResultKind::Played => {
+            if points == 1.0 {
+                "1-0"
+            } else if points == 0.5 {
+                "1/2"
+            } else {
+                "0-1"
+            }
+        }
+    }
+}
+
+/// Export played game results in the XML interchange format documented for
+/// Swiss-Manager's File/Import Player-Results (XML) command. Starting numbers
+/// (`PlayerWhiteSNo`/`PlayerBlackSNo`) are used because they are the public,
+/// stable identifiers also displayed by chess-results.com.
+pub fn swiss_manager_results_xml(players: &[TournamentPlayer]) -> String {
+    let mut rows = Vec::new();
+    for white in players {
+        let Some(white_seed) = white.player.seed else {
+            continue;
+        };
+        for game in &white.games {
+            if game.color != Color::White || game.opponent_id == -1 {
+                continue;
+            }
+            let Some(black) = players.iter().find(|p| p.player.id == game.opponent_id) else {
+                continue;
+            };
+            let Some(black_seed) = black.player.seed else {
+                continue;
+            };
+            let result = swiss_manager_result_code(game.points, game.kind);
+            if result.is_empty() {
+                continue;
+            }
+            rows.push((game.round, white_seed, black_seed, result));
+        }
+    }
+    rows.sort();
+    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Results>\n");
+    for (round, white_seed, black_seed, result) in rows {
+        out.push_str(&format!(
+            "  <Result Round=\"{}\" PlayerWhiteSNo=\"{}\" PlayerBlackSNo=\"{}\" Res=\"{}\"/>\n",
+            round, white_seed, black_seed, result
+        ));
+    }
+    out.push_str("</Results>\n");
+    out
 }
 
 fn pgn_tag_escape(input: &str) -> String {
@@ -735,6 +1582,7 @@ mod tests {
                 sex: Some("m".into()),
                 birth_date: Some("1990/01/01".into()),
                 club: None,
+                national_id: None,
                 chess_results_uid: Some(100 + id),
             },
             points: 0.0,
@@ -914,5 +1762,176 @@ mod tests {
         });
         let xml = chess_results_xml(&[white, black], "27289", "SEC", 3);
         assert!(xml.contains(r#"Result="+""#));
+    }
+
+    #[test]
+    fn pairing_sheet_includes_pending_games_with_blank_results() {
+        let mut white = tp(1);
+        let black = tp(2);
+        white.games.push(crate::types::GameRecord {
+            round: 2,
+            opponent_id: 2,
+            opponent_name: black.player.name.clone(),
+            color: Color::White,
+            points: 0.0,
+            kind: GameResultKind::Pending,
+            moves: None,
+        });
+        let html = html_pairing_sheet(
+            &TournamentMeta::new("Print", Format::Swiss, 3),
+            &[white, black],
+            2,
+        );
+        assert!(html.contains("Player 1"));
+        assert!(html.contains("Player 2"));
+        assert!(html.contains("<td class=\"resultbox\"></td>"));
+    }
+
+    #[test]
+    fn result_slips_include_pending_pairings() {
+        let mut white = tp(1);
+        let black = tp(2);
+        white.games.push(crate::types::GameRecord {
+            round: 1,
+            opponent_id: 2,
+            opponent_name: black.player.name.clone(),
+            color: Color::White,
+            points: 0.0,
+            kind: GameResultKind::Pending,
+            moves: None,
+        });
+        let html = html_result_slips(
+            &TournamentMeta::new("Print", Format::Swiss, 3),
+            &[white, black],
+            1,
+        );
+        assert_eq!(html.matches("<section class=\"slip\">").count(), 1);
+        assert!(html.contains("1 - 0"));
+        assert!(html.contains("double forfeit"));
+    }
+
+    #[test]
+    fn dwz_xml_contains_schema_players_and_game() {
+        let mut white = tp(1);
+        let mut black = tp(2);
+        white.player.national_id = Some("NU123456".into());
+        white.player.group = Some("A1234".into());
+        black.player.national_id = Some("1001".into());
+        white.games.push(crate::types::GameRecord {
+            round: 1,
+            opponent_id: 2,
+            opponent_name: black.player.name.clone(),
+            color: Color::White,
+            points: 1.0,
+            kind: GameResultKind::Played,
+            moves: None,
+        });
+        let xml = dwz_xml(
+            &TournamentMeta {
+                start_date: Some("2026/01/02".into()),
+                end_date: Some("2026/01/03".into()),
+                city: Some("Berlin".into()),
+                time_control: Some("90+30".into()),
+                ..TournamentMeta::new("DWZ", Format::Swiss, 1)
+            },
+            &[white, black],
+        )
+        .unwrap();
+        assert!(xml.contains("DSB_DWZ_TournamentReport"));
+        assert!(xml.contains("<tournamentType>SW</tournamentType>"));
+        assert!(xml.contains("<dobYear>1990</dobYear>"));
+        assert!(xml.contains("<dsbId>NU123456</dsbId>"));
+        assert!(xml.contains("<vkz>A1234</vkz>"));
+        assert!(xml.contains("<numberClubMember>1001</numberClubMember>"));
+        assert!(xml.contains("<pointWhite>1</pointWhite>"));
+    }
+
+    #[test]
+    fn ecf_rating_file_contains_required_player_and_result_fields() {
+        let mut white = tp(1);
+        let mut black = tp(2);
+        white.player.national_id = Some("123456A".into());
+        black.player.national_id = Some("234567B".into());
+        white.games.push(crate::types::GameRecord {
+            round: 1,
+            opponent_id: 2,
+            opponent_name: "Player 2".into(),
+            color: Color::White,
+            points: 1.0,
+            kind: GameResultKind::Played,
+            moves: None,
+        });
+        let mut meta = TournamentMeta::new("ECF Open", Format::Swiss, 1);
+        meta.start_date = Some("2026/05/01".into());
+        meta.end_date = Some("2026/05/02".into());
+        meta.time_control = Some("90+30".into());
+        let options = EcfReportOptions {
+            event_code: "ABTEST26".into(),
+            results_officer: "Chief Arbiter".into(),
+            results_officer_address: "chief@example.org".into(),
+            treasurer: "Treasurer".into(),
+            treasurer_address: "treasurer@example.org".into(),
+            minutes_for_game: None,
+            seconds_per_move: None,
+        };
+        let output = ecf_rating_file(&meta, &[white, black], &options).unwrap();
+        assert!(output.contains("#EVENT DETAILS\n#EVENT CODE=ABTEST26"));
+        assert!(output.contains("#MINUTES FOR GAME=90"));
+        assert!(output.contains("#SECONDS PER MOVE=30"));
+        assert!(output.contains("#PIN=1\n#ECF CODE=123456A"));
+        assert!(output.contains("#NAME=1, Player"));
+        assert!(output.contains("#WHITE ON=All"));
+        assert!(output.contains("#PIN1=1\n#PIN2=2\n#SCORE=10\n#ROUND=1"));
+        assert!(output.ends_with("#FINISH\n"));
+    }
+
+    #[test]
+    fn ecf_rating_file_rejects_missing_or_invalid_player_identification() {
+        let meta = TournamentMeta {
+            start_date: Some("2026/05/01".into()),
+            end_date: Some("2026/05/01".into()),
+            time_control: Some("90+30".into()),
+            ..TournamentMeta::new("ECF Open", Format::Swiss, 1)
+        };
+        let options = EcfReportOptions {
+            event_code: "ABTEST26".into(),
+            results_officer: "Chief Arbiter".into(),
+            results_officer_address: "chief@example.org".into(),
+            treasurer: "Treasurer".into(),
+            treasurer_address: "treasurer@example.org".into(),
+            minutes_for_game: None,
+            seconds_per_move: None,
+        };
+        let error = ecf_rating_file(&meta, &[tp(1), tp(2)], &options).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("ECF code or four-character club code"));
+
+        let mut invalid = tp(1);
+        invalid.player.national_id = Some("not-an-ecf-code".into());
+        let error = ecf_rating_file(&meta, &[invalid], &options).unwrap_err();
+        assert!(error.to_string().contains("invalid ECF code"));
+    }
+
+    #[test]
+    fn swiss_manager_xml_exports_documented_players_and_results() {
+        let mut white = tp(1);
+        let black = tp(2);
+        white.games.push(crate::types::GameRecord {
+            round: 1,
+            opponent_id: 2,
+            opponent_name: black.player.name.clone(),
+            color: Color::White,
+            points: 1.0,
+            kind: GameResultKind::WhiteForfeitWin,
+            moves: None,
+        });
+        let players_xml = swiss_manager_players_xml(&[white.clone(), black.clone()]);
+        assert!(players_xml.contains("<Players>"));
+        assert!(players_xml.contains("PlayerUniqueId=\"1\""));
+        assert!(players_xml.contains("Birthday=\"19900101\""));
+        let results_xml = swiss_manager_results_xml(&[white, black]);
+        assert!(results_xml.contains("PlayerWhiteSNo=\"1\""));
+        assert!(results_xml.contains("Res=\"1-0F\""));
     }
 }

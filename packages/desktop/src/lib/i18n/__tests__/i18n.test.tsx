@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { FC } from 'react';
-import { I18nProvider, useI18n } from '@/lib/i18n';
+import { I18nProvider, LANGUAGE_NAMES, useI18n } from '@/lib/i18n';
 
 const Probe: FC = () => {
   const { lang, setLang, t } = useI18n();
@@ -18,6 +18,9 @@ const Probe: FC = () => {
       <button onClick={() => setLang('it')}>it</button>
       <button onClick={() => setLang('nl')}>nl</button>
       <button onClick={() => setLang('pt')}>pt</button>
+      <button onClick={() => setLang('ar')}>ar</button>
+      <button onClick={() => setLang('zh')}>zh</button>
+      <button onClick={() => setLang('af')}>af</button>
       <button onClick={() => setLang('en')}>en</button>
     </div>
   );
@@ -73,6 +76,37 @@ describe('i18n', () => {
     fireEvent.click(screen.getByText('pt'));
     expect(screen.getByTestId('save')).toHaveTextContent('Guardar');
     expect(screen.getByTestId('round')).toHaveTextContent('Ronda 3');
+  });
+
+  it('exposes the complete forty-language catalogue', () => {
+    expect(Object.keys(LANGUAGE_NAMES)).toHaveLength(40);
+    for (const code of [
+      'ar',
+      'zh',
+      'ru',
+      'uk',
+      'af',
+      'kk',
+      'ky',
+      'tg',
+      'tk',
+      'uz',
+    ]) {
+      expect(LANGUAGE_NAMES).toHaveProperty(code);
+    }
+  });
+
+  it('switches extended catalogue languages and applies rtl direction', () => {
+    renderProbe();
+    fireEvent.click(screen.getByText('ar'));
+    expect(screen.getByTestId('lang')).toHaveTextContent('ar');
+    expect(screen.getByTestId('save')).toHaveTextContent('حفظ');
+    expect(document.documentElement.dir).toBe('rtl');
+    fireEvent.click(screen.getByText('zh'));
+    expect(screen.getByTestId('save')).toHaveTextContent('保存');
+    expect(document.documentElement.dir).toBe('ltr');
+    fireEvent.click(screen.getByText('af'));
+    expect(screen.getByTestId('save')).toHaveTextContent('Stoor');
   });
 
   it('restores a saved language on mount', () => {

@@ -876,6 +876,7 @@ mod tests {
                     sex: None,
                     birth_date: None,
                     club: None,
+                    national_id: None,
                     chess_results_uid: None,
                 },
                 points: 0.0,

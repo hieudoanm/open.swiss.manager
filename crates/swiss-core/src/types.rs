@@ -152,6 +152,10 @@ pub struct Player {
     pub birth_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub club: Option<String>,
+    /// Federation-specific national rating/member identifier (for example an
+    /// ECF rating code, DSB member id, Swiss code, or Czech LOK id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub national_id: Option<String>,
     /// chess-results.com unique player id (not the starting rank), used by
     /// the public result-upload XML interface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -171,6 +175,10 @@ pub enum GameResultKind {
     BlackForfeitWin,
     /// Both players forfeit (`-:-` internally, `D` for chess-results).
     DoubleForfeit,
+    /// A pairing exists but no result has been entered. This variant is used
+    /// only by print-layout serialization paths; scoring/report generation
+    /// paths continue to omit pending games.
+    Pending,
 }
 
 impl GameResultKind {
@@ -188,6 +196,7 @@ impl GameResultKind {
             Self::WhiteForfeitWin => "+:-",
             Self::BlackForfeitWin => "-:+",
             Self::DoubleForfeit => "-:-",
+            Self::Pending => "*",
         }
     }
 
@@ -205,6 +214,7 @@ impl GameResultKind {
             Self::WhiteForfeitWin => "+",
             Self::BlackForfeitWin => "-",
             Self::DoubleForfeit => "D",
+            Self::Pending => "*",
             Self::Played => {
                 if points == 1.0 {
                     "1"

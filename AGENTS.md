@@ -6,10 +6,11 @@ Next.js landing site.
 
 ## Structure
 
-- `crates/swiss-core` (`swiss-core`) — pairing engine: Dutch-style Swiss pairing
-  (adjacent score-group, rematch avoidance, color balancing), round-robin
-  circle method, tiebreaks (Buchholz, Sonneborn-Berger, average, progress),
-  SQLite persistence via `rusqlite`
+- `crates/swiss-core` (`swiss-core`) — pairing/reporting engine: built-in
+  Dutch-style Swiss pairing plus external bbpPairings/JaVaFo TRF(x) pairing,
+  round-robin circle method, tiebreaks (Buchholz, Sonneborn-Berger, average,
+  progress), FIDE/national reports, chess-results synchronization, SQLite
+  persistence via `rusqlite`
 - `crates/swiss-cli` (`swiss-cli`) — `swiss-manager` binary: tournament/player/
   pair/result/standings/export commands
 - `packages/data` — CSV seed data (source of truth for sample tournaments,
@@ -53,6 +54,8 @@ cd packages/landing && pnpm lint && pnpm typecheck && pnpm build
 
 ## Known limits
 
-- `swiss-core` pairing implements score-group transpositions, downfloats,
-  colour preferences, and Baku acceleration, but remains a deterministic
-  approximation rather than the certified JaVaFo/FIDE Dutch engine.
+- Exact FIDE Dutch pairing is delegated to external bbpPairings/JaVaFo. The
+  built-in fallback is still only an approximation; `scripts/install-bbp-pairings.sh`
+  installs the managed external engine.
+- chess-results.com's complete initial-upload XML schema is not public, so the
+  CLI automates multipart upload only for an already prepared compatible XML file.

@@ -22,6 +22,7 @@ export interface SwissPlayer {
   sex?: string | null;
   birth_date?: string | null;
   club?: string | null;
+  national_id?: string | null;
   chess_results_uid?: number | null;
 }
 
@@ -112,6 +113,19 @@ export interface SwissTournamentMeta {
   acceleration?: SwissAcceleration;
 }
 
+export interface SwissDownloadedResult {
+  round: number;
+  white_seed: number;
+  black_seed: number;
+  score: number;
+  kind:
+    | 'played'
+    | 'white_forfeit_win'
+    | 'black_forfeit_win'
+    | 'double_forfeit'
+    | 'pending';
+}
+
 export interface SwissImportedPlayer {
   name: string;
   title?: string | null;
@@ -123,5 +137,6 @@ export interface SwissImportedPlayer {
   sex?: string | null;
   birth_date?: string | null;
   club?: string | null;
+  national_id?: string | null;
   chess_results_uid?: number | null;
 }

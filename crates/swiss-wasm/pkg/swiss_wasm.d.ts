@@ -2,6 +2,13 @@
 /* eslint-disable */
 
 /**
+ * Parse publicly visible chess-results.com pairing/result HTML for one round.
+ * Returns JSON rows keyed by the displayed starting numbers so callers can
+ * merge online-entered results back into local pairings.
+ */
+export function chess_results_results_json(html: string, round: number): string;
+
+/**
  * Serialize one round as chess-results.com result-upload XML.
  * Players must carry chess_results_uid values (importable from the server's
  * alphabetic XML export).
@@ -11,6 +18,17 @@ export function chess_results_xml_json(
   tournament_number: string,
   security_id: string,
   round: number
+): string;
+
+/**
+ * Generate an English Chess Federation text rating report. `options_json`
+ * contains eventCode/officer/treasurer contact data and optional time-control
+ * overrides using the camelCase desktop field names.
+ */
+export function ecf_report_json(
+  meta_json: string,
+  players_json: string,
+  options_json: string
 ): string;
 
 /**
@@ -43,7 +61,18 @@ export function pair_round_options_json(
 export function pgn_json(meta_json: string, players_json: string): string;
 
 /**
- * Generate a print-friendly report. `kind`: text | html | excel.
+ * Generate round-specific professional print layouts.
+ * `kind`: pairing-sheet | result-slips.
+ */
+export function print_layout_json(
+  meta_json: string,
+  players_json: string,
+  kind: string,
+  round: number
+): string;
+
+/**
+ * Generate a print-friendly report. `kind`: text | html | excel | dwz.
  */
 export function report_json(
   meta_json: string,
@@ -93,6 +122,15 @@ export function schedule_json(
 export function standings_json(players_json: string): string;
 
 /**
+ * Generate documented Swiss-Manager XML interchange data.
+ * `kind`: players | results.
+ */
+export function swiss_manager_xml_json(
+  players_json: string,
+  kind: string
+): string;
+
+/**
  * Serialize players and tournament metadata as FIDE TRF16 fixed-width text.
  */
 export function trf16_json(meta_json: string, players_json: string): string;
@@ -102,6 +140,11 @@ export type InitInput =
 
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
+  readonly chess_results_results_json: (
+    a: number,
+    b: number,
+    c: number
+  ) => [number, number, number, number];
   readonly chess_results_xml_json: (
     a: number,
     b: number,
@@ -110,6 +153,14 @@ export interface InitOutput {
     e: number,
     f: number,
     g: number
+  ) => [number, number, number, number];
+  readonly ecf_report_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number
   ) => [number, number, number, number];
   readonly import_players_json: (
     a: number,
@@ -133,6 +184,15 @@ export interface InitOutput {
     b: number,
     c: number,
     d: number
+  ) => [number, number, number, number];
+  readonly print_layout_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number
   ) => [number, number, number, number];
   readonly report_json: (
     a: number,
@@ -168,6 +228,12 @@ export interface InitOutput {
   readonly standings_json: (
     a: number,
     b: number
+  ) => [number, number, number, number];
+  readonly swiss_manager_xml_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number
   ) => [number, number, number, number];
   readonly trf16_json: (
     a: number,

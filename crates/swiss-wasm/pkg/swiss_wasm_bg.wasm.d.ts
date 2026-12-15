@@ -1,6 +1,11 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const chess_results_results_json: (
+  a: number,
+  b: number,
+  c: number
+) => [number, number, number, number];
 export const chess_results_xml_json: (
   a: number,
   b: number,
@@ -9,6 +14,14 @@ export const chess_results_xml_json: (
   e: number,
   f: number,
   g: number
+) => [number, number, number, number];
+export const ecf_report_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number
 ) => [number, number, number, number];
 export const import_players_json: (
   a: number,
@@ -32,6 +45,15 @@ export const pgn_json: (
   b: number,
   c: number,
   d: number
+) => [number, number, number, number];
+export const print_layout_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number
 ) => [number, number, number, number];
 export const report_json: (
   a: number,
@@ -67,6 +89,12 @@ export const schedule_json: (
 export const standings_json: (
   a: number,
   b: number
+) => [number, number, number, number];
+export const swiss_manager_xml_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number
 ) => [number, number, number, number];
 export const trf16_json: (
   a: number,

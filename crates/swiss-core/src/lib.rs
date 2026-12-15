@@ -1,5 +1,8 @@
+pub mod chess_results;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod db;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod external_pairing;
 pub mod import;
 pub mod pairing;
 pub mod report;

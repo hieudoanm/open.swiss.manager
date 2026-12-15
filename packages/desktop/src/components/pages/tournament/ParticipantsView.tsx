@@ -20,6 +20,44 @@ const nameKey = (name: string): string =>
     .sort()
     .join(' ');
 
+interface ParticipantDraft {
+  name: string;
+  rating: string;
+  title: string;
+  fideId: string;
+  federation: string;
+  sex: string;
+  birthDate: string;
+  club: string;
+  nationalId: string;
+  chessResultsUid: string;
+}
+
+const draftFromParticipant = (
+  participant: ReturnType<typeof useData>['participants'][number]
+): ParticipantDraft => ({
+  name: participant.name,
+  rating: participant.rating?.toString() ?? '',
+  title: participant.title ?? '',
+  fideId: participant.fideId?.toString() ?? '',
+  federation: participant.federation ?? '',
+  sex: participant.sex ?? '',
+  birthDate: participant.birthDate ?? '',
+  club: participant.club ?? '',
+  nationalId: participant.nationalId ?? '',
+  chessResultsUid: participant.chessResultsUid?.toString() ?? '',
+});
+
+const optionalNumber = (value: string): number | undefined => {
+  const parsed = Number.parseInt(value, 10);
+  return value.trim() && Number.isFinite(parsed) && parsed >= 0
+    ? parsed
+    : undefined;
+};
+
+const optionalText = (value: string): string | undefined =>
+  value.trim() || undefined;
+
 export const ParticipantsView: FC<ParticipantsViewProps> = ({
   tournament,
   participants,
@@ -48,6 +86,10 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
   const [splitMessage, setSplitMessage] = useState('');
   const [rosterEditingId, setRosterEditingId] = useState<string | null>(null);
   const [rosterText, setRosterText] = useState('');
+  const [detailsEditingId, setDetailsEditingId] = useState<string | null>(null);
+  const [detailsDraft, setDetailsDraft] = useState<ParticipantDraft | null>(
+    null
+  );
 
   const handleAdd = async () => {
     if (!newName.trim()) return;
@@ -126,6 +168,7 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
             sex: p.sex ?? existing.sex,
             birthDate: p.birth_date ?? existing.birthDate,
             club: p.club ?? existing.club,
+            nationalId: p.national_id ?? existing.nationalId,
             chessResultsUid: p.chess_results_uid ?? existing.chessResultsUid,
           });
           continue;
@@ -141,6 +184,7 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
           sex: p.sex ?? undefined,
           birthDate: p.birth_date ?? undefined,
           club: p.club ?? undefined,
+          nationalId: p.national_id ?? undefined,
           chessResultsUid: p.chess_results_uid ?? undefined,
         });
         nextSeed += 1;
@@ -166,6 +210,48 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
       );
     }
     if (csvInputRef.current) csvInputRef.current.value = '';
+  };
+
+  const startDetailsEdit = (
+    participant: ReturnType<typeof useData>['participants'][number]
+  ): void => {
+    setDetailsEditingId(participant.id);
+    setDetailsDraft(draftFromParticipant(participant));
+  };
+
+  const updateDetailsDraft = (
+    field: keyof ParticipantDraft,
+    value: string
+  ): void => {
+    setDetailsDraft((current) =>
+      current ? { ...current, [field]: value } : current
+    );
+  };
+
+  const saveDetailsEdit = async (
+    participant: ReturnType<typeof useData>['participants'][number]
+  ): Promise<void> => {
+    if (!detailsDraft || !detailsDraft.name.trim()) return;
+    await updateParticipant({
+      ...participant,
+      name: detailsDraft.name.trim(),
+      rating: optionalNumber(detailsDraft.rating),
+      title: optionalText(detailsDraft.title),
+      fideId: optionalNumber(detailsDraft.fideId),
+      federation: optionalText(detailsDraft.federation),
+      sex: optionalText(detailsDraft.sex),
+      birthDate: optionalText(detailsDraft.birthDate),
+      club: optionalText(detailsDraft.club),
+      nationalId: optionalText(detailsDraft.nationalId),
+      chessResultsUid: optionalNumber(detailsDraft.chessResultsUid),
+    });
+    setDetailsEditingId(null);
+    setDetailsDraft(null);
+  };
+
+  const cancelDetailsEdit = (): void => {
+    setDetailsEditingId(null);
+    setDetailsDraft(null);
   };
 
   const isTeamTournament =
@@ -278,6 +364,26 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
       setSplitting(false);
     }
   };
+
+  const detailFields: {
+    field: keyof ParticipantDraft;
+    label: Parameters<typeof t>[0];
+    type?: string;
+  }[] = [
+    { field: 'name', label: 'players.name' },
+    { field: 'rating', label: 'players.rating', type: 'number' },
+    { field: 'title', label: 'players.title' },
+    { field: 'fideId', label: 'players.fideId', type: 'number' },
+    { field: 'federation', label: 'create.federation' },
+    { field: 'birthDate', label: 'players.birthDate' },
+    { field: 'club', label: 'players.club' },
+    { field: 'nationalId', label: 'players.nationalId' },
+    {
+      field: 'chessResultsUid',
+      label: 'players.chessResultsUid',
+      type: 'number',
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-4">
@@ -447,6 +553,11 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
                   </button>
                 )}
                 <button
+                  onClick={() => startDetailsEdit(p)}
+                  className="btn btn-neutral btn-soft btn-xs">
+                  {t('players.edit')}
+                </button>
+                <button
                   onClick={() => handleToggleWithdrawn(p)}
                   className="btn btn-warning btn-soft btn-xs">
                   {(p.active ?? true)
@@ -460,6 +571,59 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
                 </button>
               </div>
             </div>
+            {detailsEditingId === p.id && detailsDraft && (
+              <div className="border-base-content/10 bg-base-200 rounded-xl border p-3">
+                <h4 className="mb-3 text-sm font-semibold">
+                  {t('players.details')}
+                </h4>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {detailFields.map(({ field, label, type }) => (
+                    <label key={field} className="form-control">
+                      <span className="label-text mb-1 text-xs">
+                        {t(label)}
+                      </span>
+                      <input
+                        className="input input-bordered input-sm"
+                        type={type ?? 'text'}
+                        min={type === 'number' ? 0 : undefined}
+                        value={detailsDraft[field]}
+                        onChange={(event) =>
+                          updateDetailsDraft(field, event.target.value)
+                        }
+                      />
+                    </label>
+                  ))}
+                  <label className="form-control">
+                    <span className="label-text mb-1 text-xs">
+                      {t('players.sex')}
+                    </span>
+                    <select
+                      className="select select-bordered select-sm"
+                      value={detailsDraft.sex}
+                      onChange={(event) =>
+                        updateDetailsDraft('sex', event.target.value)
+                      }>
+                      <option value="">—</option>
+                      <option value="m">m</option>
+                      <option value="w">w</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="mt-3 flex gap-2">
+                  <button
+                    onClick={() => void saveDetailsEdit(p)}
+                    className="btn btn-primary btn-xs"
+                    disabled={!detailsDraft.name.trim()}>
+                    {t('common.save')}
+                  </button>
+                  <button
+                    onClick={cancelDetailsEdit}
+                    className="btn btn-ghost btn-xs">
+                    {t('common.cancel')}
+                  </button>
+                </div>
+              </div>
+            )}
             {rosterEditingId === p.id && (
               <div className="border-base-content/10 bg-base-200 rounded-xl border p-3">
                 <label className="text-sm font-medium">

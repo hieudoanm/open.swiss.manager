@@ -17,10 +17,43 @@ import { fr } from './fr';
 import { it } from './it';
 import { nl } from './nl';
 import { pt } from './pt';
+import {
+  af,
+  ar,
+  az,
+  ca,
+  ckb,
+  cs,
+  da,
+  el,
+  eu,
+  fa,
+  he,
+  hr,
+  hu,
+  hy,
+  id,
+  kk,
+  kmr,
+  ky,
+  lt,
+  pl,
+  ro,
+  ru,
+  sk,
+  sl,
+  sr,
+  sv,
+  tg,
+  tk,
+  tr,
+  uk,
+  uz,
+  vi,
+  zh,
+} from './catalogue';
 
-export type Lang = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl' | 'pt';
-
-const DICTS: Record<Lang, Record<I18nKey, string>> = {
+const DICTS = {
   en,
   de,
   es,
@@ -28,7 +61,42 @@ const DICTS: Record<Lang, Record<I18nKey, string>> = {
   it,
   nl,
   pt,
-};
+  ar,
+  hy,
+  az,
+  eu,
+  ca,
+  zh,
+  hr,
+  cs,
+  da,
+  el,
+  he,
+  hu,
+  id,
+  kmr,
+  ckb,
+  lt,
+  fa,
+  pl,
+  ro,
+  ru,
+  sr,
+  sk,
+  sl,
+  sv,
+  tr,
+  uk,
+  vi,
+  af,
+  kk,
+  ky,
+  tg,
+  tk,
+  uz,
+} satisfies Record<string, Record<I18nKey, string>>;
+
+export type Lang = keyof typeof DICTS;
 
 export const LANGUAGE_NAMES: Record<Lang, string> = {
   en: 'English',
@@ -38,7 +106,42 @@ export const LANGUAGE_NAMES: Record<Lang, string> = {
   it: 'Italiano',
   nl: 'Nederlands',
   pt: 'Português',
+  ar: 'العربية',
+  hy: 'Հայերեն',
+  az: 'Azərbaycanca',
+  eu: 'Euskara',
+  ca: 'Català',
+  zh: '中文',
+  hr: 'Hrvatski',
+  cs: 'Čeština',
+  da: 'Dansk',
+  el: 'Ελληνικά',
+  he: 'עברית',
+  hu: 'Magyar',
+  id: 'Bahasa Indonesia',
+  kmr: 'Kurdî (Kurmanjî)',
+  ckb: 'کوردی (سۆرانی)',
+  lt: 'Lietuvių',
+  fa: 'فارسی',
+  pl: 'Polski',
+  ro: 'Română',
+  ru: 'Русский',
+  sr: 'Српски',
+  sk: 'Slovenčina',
+  sl: 'Slovenščina',
+  sv: 'Svenska',
+  tr: 'Türkçe',
+  uk: 'Українська',
+  vi: 'Tiếng Việt',
+  af: 'Afrikaans',
+  kk: 'Қазақша',
+  ky: 'Кыргызча',
+  tg: 'Тоҷикӣ',
+  tk: 'Türkmençe',
+  uz: 'O‘zbekcha',
 };
+
+const RTL_LANGS: ReadonlySet<Lang> = new Set(['ar', 'he', 'fa', 'ckb']);
 
 export const isLang = (value: string): value is Lang =>
   Object.prototype.hasOwnProperty.call(LANGUAGE_NAMES, value);
@@ -75,6 +178,11 @@ export const I18nProvider: FC<{ children: ReactNode }> = ({ children }) => {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved && isLang(saved)) setLangState(saved);
   }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = RTL_LANGS.has(lang) ? 'rtl' : 'ltr';
+  }, [lang]);
 
   const setLang = useCallback((l: Lang) => {
     setLangState(l);

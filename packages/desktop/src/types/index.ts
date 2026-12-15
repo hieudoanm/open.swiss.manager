@@ -83,6 +83,8 @@ export interface Participant {
   sex?: string;
   birthDate?: string;
   club?: string;
+  /** Federation-specific national rating/member identifier (ECF/DSB/Swiss/LOK/etc.). */
+  nationalId?: string;
   /** chess-results.com unique player id (Uid, not starting rank). */
   chessResultsUid?: number;
   /** Player names in board order for team participants. */

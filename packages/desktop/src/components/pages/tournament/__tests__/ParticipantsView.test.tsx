@@ -366,6 +366,37 @@ describe('ParticipantsView', () => {
     ]);
   });
 
+  it('edits chess and national rating metadata', async () => {
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={mockData.participants}
+      />
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    fireEvent.change(screen.getByLabelText('National ID'), {
+      target: { value: '123456A' },
+    });
+    fireEvent.change(screen.getByLabelText('chess-results Uid'), {
+      target: { value: '21' },
+    });
+    fireEvent.change(screen.getByLabelText('Birth date'), {
+      target: { value: '1990/01/01' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(mockData.updateParticipant).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'p1',
+          nationalId: '123456A',
+          chessResultsUid: 21,
+          birthDate: '1990/01/01',
+        })
+      )
+    );
+  });
+
   it('edits a team roster in board order', async () => {
     const teamTournament = tournament({ format: 'team-swiss', boardCount: 4 });
     render(

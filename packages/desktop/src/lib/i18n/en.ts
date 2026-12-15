@@ -134,6 +134,9 @@ export const en = {
 
   'match.detail': 'Match',
   'match.score': 'Score',
+  'match.movesPgn': 'Moves (PGN/SAN)',
+  'match.movesPgnHint':
+    'Optional movetext included in PGN export; the final result is added automatically.',
   'match.sets': 'Games',
   'match.winner': 'Winner',
   'match.walkoverFor': 'Walkover for',

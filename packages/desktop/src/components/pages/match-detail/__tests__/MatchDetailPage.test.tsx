@@ -116,6 +116,9 @@ describe('MatchDetailPage', () => {
     const inputs = screen.getAllByRole('spinbutton');
     fireEvent.change(inputs[0], { target: { value: '3' } });
     fireEvent.change(inputs[1], { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Moves (PGN/SAN)'), {
+      target: { value: '1. e4 e5' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
@@ -123,6 +126,7 @@ describe('MatchDetailPage', () => {
         expect.objectContaining({
           participant1Score: 3,
           participant2Score: 1,
+          movesPgn: '1. e4 e5',
           status: 'completed',
         })
       )
@@ -262,6 +266,9 @@ describe('MatchDetailPage', () => {
     const inputs = screen.getAllByRole('spinbutton');
     fireEvent.change(inputs[0], { target: { value: '3' } });
     fireEvent.change(inputs[1], { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Moves (PGN/SAN)'), {
+      target: { value: '1. e4 e5' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     const { syncSchedule } = jest.requireMock('@/lib/schedule');

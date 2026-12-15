@@ -4,8 +4,10 @@ import { useI18n } from '@/lib/i18n';
 interface ScoreEditorProps {
   score1: string;
   score2: string;
+  movesPgn: string;
   onScore1Change: (value: string) => void;
   onScore2Change: (value: string) => void;
+  onMovesPgnChange: (value: string) => void;
   onSave: () => void;
   saving: boolean;
 }
@@ -13,8 +15,10 @@ interface ScoreEditorProps {
 export const ScoreEditor: FC<ScoreEditorProps> = ({
   score1,
   score2,
+  movesPgn,
   onScore1Change,
   onScore2Change,
+  onMovesPgnChange,
   onSave,
   saving,
 }) => {
@@ -51,6 +55,19 @@ export const ScoreEditor: FC<ScoreEditorProps> = ({
           )}
         </button>
       </div>
+      <label className="form-control mt-3">
+        <span className="label-text mb-1">{t('match.movesPgn')}</span>
+        <textarea
+          value={movesPgn}
+          onChange={(e) => onMovesPgnChange(e.target.value)}
+          placeholder="1. e4 e5 2. Nf3 Nc6"
+          className="textarea textarea-bordered min-h-20 font-mono text-xs"
+          aria-label={t('match.movesPgn')}
+        />
+        <span className="label-text-alt text-base-content/50 mt-1">
+          {t('match.movesPgnHint')}
+        </span>
+      </label>
     </div>
   );
 };

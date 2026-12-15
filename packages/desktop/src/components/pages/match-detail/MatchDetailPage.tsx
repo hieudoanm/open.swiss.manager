@@ -66,6 +66,7 @@ const MatchDetailPageContent: FC = () => {
 
   const [score1, setScore1] = useState<string>('');
   const [score2, setScore2] = useState<string>('');
+  const [movesPgn, setMovesPgn] = useState<string>('');
   const [sets, setSets] = useState<SetRow[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -73,6 +74,7 @@ const MatchDetailPageContent: FC = () => {
     if (!match) return;
     setScore1(match.participant1Score?.toString() ?? '');
     setScore2(match.participant2Score?.toString() ?? '');
+    setMovesPgn(match.movesPgn ?? '');
     const existing = (match.sets ?? []).map((s) => ({
       p1Score: String(s.p1Score),
       p2Score: String(s.p2Score),
@@ -182,6 +184,7 @@ const MatchDetailPageContent: FC = () => {
       winnerId: resolved.winnerId,
       participant1Score: p1Score,
       participant2Score: p2Score,
+      movesPgn: movesPgn.trim() || undefined,
       sets: undefined,
     };
   };
@@ -213,6 +216,7 @@ const MatchDetailPageContent: FC = () => {
       status: 'walkover',
       participant1Score: null,
       participant2Score: null,
+      movesPgn: undefined,
       sets: undefined,
     });
     setSaving(false);
@@ -226,6 +230,7 @@ const MatchDetailPageContent: FC = () => {
       status: 'walkover',
       participant1Score: 0,
       participant2Score: 0,
+      movesPgn: undefined,
       sets: undefined,
     });
     setSaving(false);
@@ -239,6 +244,7 @@ const MatchDetailPageContent: FC = () => {
       status: 'scheduled',
       participant1Score: null,
       participant2Score: null,
+      movesPgn: undefined,
       sets: undefined,
     });
     setSaving(false);
@@ -284,8 +290,10 @@ const MatchDetailPageContent: FC = () => {
           <ScoreEditor
             score1={score1}
             score2={score2}
+            movesPgn={movesPgn}
             onScore1Change={setScore1}
             onScore2Change={setScore2}
+            onMovesPgnChange={setMovesPgn}
             onSave={handleSaveScore}
             saving={saving}
           />

@@ -15,6 +15,9 @@ const Probe: FC = () => {
       <button onClick={() => setLang('de')}>de</button>
       <button onClick={() => setLang('es')}>es</button>
       <button onClick={() => setLang('fr')}>fr</button>
+      <button onClick={() => setLang('it')}>it</button>
+      <button onClick={() => setLang('nl')}>nl</button>
+      <button onClick={() => setLang('pt')}>pt</button>
       <button onClick={() => setLang('en')}>en</button>
     </div>
   );
@@ -57,6 +60,19 @@ describe('i18n', () => {
     fireEvent.click(screen.getByText('fr'));
     expect(screen.getByTestId('save')).toHaveTextContent('Enregistrer');
     expect(screen.getByTestId('round')).toHaveTextContent('Ronde 3');
+  });
+
+  it('switches to Italian, Dutch, and Portuguese', () => {
+    renderProbe();
+    fireEvent.click(screen.getByText('it'));
+    expect(screen.getByTestId('save')).toHaveTextContent('Salva');
+    expect(screen.getByTestId('round')).toHaveTextContent('Turno 3');
+    fireEvent.click(screen.getByText('nl'));
+    expect(screen.getByTestId('save')).toHaveTextContent('Opslaan');
+    expect(screen.getByTestId('round')).toHaveTextContent('Ronde 3');
+    fireEvent.click(screen.getByText('pt'));
+    expect(screen.getByTestId('save')).toHaveTextContent('Guardar');
+    expect(screen.getByTestId('round')).toHaveTextContent('Ronda 3');
   });
 
   it('restores a saved language on mount', () => {

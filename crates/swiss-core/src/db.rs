@@ -19,6 +19,8 @@ pub type TournamentInfo = (i64, String, Format, u32, u32);
 /// (white name, black name or None for bye, result or None if pending)
 pub type RoundRow = (String, Option<String>, Option<String>);
 
+type StoredGameRow = (u32, i64, Option<i64>, Option<String>, Option<String>);
+
 /// Stored pairing options for schedule-driven formats.
 #[derive(Clone, Copy)]
 struct Opts {
@@ -82,7 +84,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS games(
                id INTEGER PRIMARY KEY, tournament_id INTEGER NOT NULL,
                round INTEGER NOT NULL, white_id INTEGER NOT NULL,
-               black_id INTEGER, result TEXT,
+               black_id INTEGER, result TEXT, moves TEXT,
                bracket TEXT, grp TEXT,
                UNIQUE(tournament_id, round, white_id));",
         )?;
@@ -128,6 +130,7 @@ impl Store {
             "acceleration",
             "acceleration TEXT NOT NULL DEFAULT 'none'",
         )?;
+        ensure_column(&conn, "games", "moves", "moves TEXT")?;
         ensure_column(&conn, "games", "bracket", "bracket TEXT")?;
         ensure_column(&conn, "games", "grp", "grp TEXT")?;
         ensure_column(
@@ -384,13 +387,19 @@ impl Store {
     /// Players with points and per-player game history.
     pub fn tournament_players(&self, tid: i64) -> Result<Vec<TournamentPlayer>> {
         let players = self.players(tid)?;
-        // (round, white_id, black_id, result)
+        // (round, white_id, black_id, result, moves)
         let mut st = self.conn.prepare(
-            "SELECT round, white_id, black_id, result FROM games WHERE tournament_id=?1 ORDER BY round, id",
+            "SELECT round, white_id, black_id, result, moves FROM games WHERE tournament_id=?1 ORDER BY round, id",
         )?;
-        let rows: Vec<(u32, i64, Option<i64>, Option<String>)> = st
+        let rows: Vec<StoredGameRow> = st
             .query_map(params![tid], |r| {
-                Ok((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?, r.get(3)?))
+                Ok((
+                    r.get::<_, i64>(0)? as u32,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
@@ -410,7 +419,7 @@ impl Store {
             .map(|(i, p)| (p.player.id, i))
             .collect();
 
-        for (round, w, b, result) in rows {
+        for (round, w, b, result, moves) in rows {
             if let Some(&wi) = idx.get(&w) {
                 let tp = &mut out[wi];
                 match b {
@@ -431,6 +440,7 @@ impl Store {
                                 .as_deref()
                                 .map(GameResultKind::from_stored_result)
                                 .unwrap_or_default(),
+                            moves: moves.clone(),
                         });
                     }
                     Some(bid) => {
@@ -446,6 +456,7 @@ impl Store {
                                     .as_deref()
                                     .map(GameResultKind::from_stored_result)
                                     .unwrap_or_default(),
+                                moves: moves.clone(),
                             });
                         }
                     }
@@ -466,6 +477,7 @@ impl Store {
                                 .as_deref()
                                 .map(GameResultKind::from_stored_result)
                                 .unwrap_or_default(),
+                            moves: moves.clone(),
                         });
                     }
                 }
@@ -771,6 +783,21 @@ impl Store {
         score: f64,
         kind: GameResultKind,
     ) -> Result<()> {
+        self.record_result_with_kind_and_moves(tid, round, white, black, score, kind, None)
+    }
+
+    /// Record a result plus optional SAN movetext used by PGN export.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_result_with_kind_and_moves(
+        &self,
+        tid: i64,
+        round: u32,
+        white: &str,
+        black: &str,
+        score: f64,
+        kind: GameResultKind,
+        moves: Option<&str>,
+    ) -> Result<()> {
         let (_, format, _, _) = self.tournament(tid)?;
         if decisive_only(format) && (score == 0.5 || kind == GameResultKind::DoubleForfeit) {
             bail!(
@@ -804,9 +831,13 @@ impl Store {
             (Some(w), Some(b)) => (w, b),
             _ => bail!("player not found (white={:?} black={:?})", white, black),
         };
+        let moves = moves.and_then(|m| {
+            let normalized = m.split_whitespace().collect::<Vec<_>>().join(" ");
+            (!normalized.is_empty()).then_some(normalized)
+        });
         let n = self.conn.execute(
-            "UPDATE games SET result=?4 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?5",
-            params![tid, round as i64, wid, result, bid],
+            "UPDATE games SET result=?4, moves=?6 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?5",
+            params![tid, round as i64, wid, result, bid, moves],
         )?;
         if n == 0 {
             bail!("no pairing for {} vs {} in round {}", white, black, round);

@@ -230,6 +230,9 @@ pub struct GameRecord {
     /// Whether the score was played or produced by a forfeit.
     #[serde(default)]
     pub kind: GameResultKind,
+    /// Optional PGN movetext in SAN form, without the final result token.
+    #[serde(default)]
+    pub moves: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

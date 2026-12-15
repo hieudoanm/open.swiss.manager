@@ -172,6 +172,9 @@ export const es: Record<I18nKey, string> = {
 
   'match.detail': 'Partida',
   'match.score': 'Resultado',
+  'match.movesPgn': 'Jugadas (PGN/SAN)',
+  'match.movesPgnHint':
+    'Movetext opcional incluido en la exportación PGN; el resultado final se añade automáticamente.',
   'match.sets': 'Juegos',
   'match.winner': 'Ganador',
   'match.walkoverFor': 'Incomparecencia a favor de',

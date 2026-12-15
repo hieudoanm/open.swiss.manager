@@ -73,6 +73,7 @@ const matches: Match[] = [
     participant2Score: 0,
     winnerId: 'p1',
     status: 'completed',
+    movesPgn: '1. e4 e5 2. Nf3 Nc6',
   },
   {
     id: 'm2',
@@ -175,12 +176,13 @@ describe('swiss import/report wrappers', () => {
     expect(roundTrip.some((p) => p.name.includes('Alice'))).toBe(true);
   });
 
-  it('generates result-only PGN for completed games', async () => {
+  it('generates PGN with recorded moves for completed games', async () => {
     const pgn = await swissPgn(tournament(), 'swiss', participants, matches);
     expect(pgn).toContain('[Event "Open Championship"]');
     expect(pgn).toContain('[White "Alice"]');
     expect(pgn).toContain('[Black "Bob"]');
     expect(pgn).toContain('[Result "1-0"]');
+    expect(pgn).toContain('1. e4 e5 2. Nf3 Nc6 1-0');
     expect(pgn).not.toContain('[Black "BYE"]');
   });
 

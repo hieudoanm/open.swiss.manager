@@ -172,6 +172,9 @@ export const fr: Record<I18nKey, string> = {
 
   'match.detail': 'Partie',
   'match.score': 'Score',
+  'match.movesPgn': 'Coups (PGN/SAN)',
+  'match.movesPgnHint':
+    "Movetext facultatif inclus dans l'export PGN ; le résultat final est ajouté automatiquement.",
   'match.sets': 'Manches',
   'match.winner': 'Vainqueur',
   'match.walkoverFor': 'Forfait en faveur de',

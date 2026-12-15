@@ -222,7 +222,7 @@ pub fn report_json(meta_json: &str, players_json: &str, kind: &str) -> Result<St
     let standings = standings_of(&players);
     match kind {
         "text" | "txt" => Ok(report::text_report(&meta, &standings)),
-        "html" | "excel" | "xls" => Ok(report::html_report(&meta, &standings)),
+        "html" | "excel" | "xls" => Ok(report::html_report_detailed(&meta, &standings, &players)),
         _ => Err(JsValue::from_str("unknown report kind")),
     }
 }

@@ -46,6 +46,7 @@ interface WasmGame {
   points: number;
   kind?:
     'played' | 'white_forfeit_win' | 'black_forfeit_win' | 'double_forfeit';
+  moves?: string;
 }
 
 interface WasmPlayer {
@@ -140,6 +141,7 @@ export const toWasmPlayers = (
         color: 'White',
         points: p1Points,
         kind,
+        moves: m.movesPgn?.trim() || undefined,
       },
     ]);
     games.set(b, [
@@ -151,6 +153,7 @@ export const toWasmPlayers = (
         color: 'Black',
         points: p2Points,
         kind,
+        moves: m.movesPgn?.trim() || undefined,
       },
     ]);
   }

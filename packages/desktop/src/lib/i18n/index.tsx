@@ -14,16 +14,30 @@ export type { I18nKey } from './en';
 import { de } from './de';
 import { es } from './es';
 import { fr } from './fr';
+import { it } from './it';
+import { nl } from './nl';
+import { pt } from './pt';
 
-export type Lang = 'en' | 'de' | 'es' | 'fr';
+export type Lang = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl' | 'pt';
 
-const DICTS: Record<Lang, Record<I18nKey, string>> = { en, de, es, fr };
+const DICTS: Record<Lang, Record<I18nKey, string>> = {
+  en,
+  de,
+  es,
+  fr,
+  it,
+  nl,
+  pt,
+};
 
 export const LANGUAGE_NAMES: Record<Lang, string> = {
   en: 'English',
   de: 'Deutsch',
   es: 'Español',
   fr: 'Français',
+  it: 'Italiano',
+  nl: 'Nederlands',
+  pt: 'Português',
 };
 
 export const isLang = (value: string): value is Lang =>

@@ -818,6 +818,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::Played,
+            moves: None,
         });
         let pairs = pair_round(&players, 2);
         let bye = pairs.iter().find(|p| p.bye).expect("one bye");
@@ -836,6 +837,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::WhiteForfeitWin,
+            moves: None,
         });
         players[1].games.push(GameRecord {
             round: 1,
@@ -844,6 +846,7 @@ mod tests {
             color: Color::Black,
             points: 0.0,
             kind: GameResultKind::WhiteForfeitWin,
+            moves: None,
         });
         let pairs = pair_round(&players, 2);
         assert_eq!(pairs.len(), 1);
@@ -883,6 +886,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::Played,
+            moves: None,
         });
         players[2].games.push(GameRecord {
             round: 1,
@@ -891,6 +895,7 @@ mod tests {
             color: Color::Black,
             points: 0.0,
             kind: GameResultKind::Played,
+            moves: None,
         });
         let pairs = pair_round(&players, 2);
         let ids = unordered(&pairs);

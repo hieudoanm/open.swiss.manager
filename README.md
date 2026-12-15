@@ -29,12 +29,12 @@ OpenSwissManager is an open-source alternative to [swiss-manager.at](https://swi
 - **Player/rating-list import** — header-based CSV, FIDE-style XML, fixed-width TRF16 player records, and chess-results.com alphabetic XML (including the server `Uid` required for result upload), with title, rating, federation, sex, birth date, FIDE ID, and club metadata.
 - **Team events** — team Swiss and team round-robin formats with configurable board counts, team rosters, board-level match sheets, half-point board results, board-score aggregation, and match-point standings.
 - **Tournament splitting** — split a seeded participant list into contiguous strength-band or snake-balanced draft section tournaments before play begins.
-- **FIDE reports & exports** — TRF16 fixed-width rating reports (including Baku virtual-point `XXA` records), print-ready text/HTML/Excel-compatible ranking reports, result-only PGN export, and chess-results.com result-upload XML.
+- **FIDE reports & exports** — TRF16 fixed-width rating reports (including Baku virtual-point `XXA` records), print-ready text/HTML/Excel-compatible ranking reports with round-by-round result matrices, PGN export with optional SAN movetext, and chess-results.com result-upload XML/direct CLI posting.
 - **Tournament metadata** — city, federation, start/end dates, chief/deputy arbiter, and time control are stored and included in TRF/report output.
 - **Tiebreaks** — Buchholz, Sonneborn-Berger (SB), average Buchholz, progress, and configurable desktop tiebreak priority including head-to-head.
 - **SQLite storage** — All tournaments, players, rounds, and games are persisted in a single SQLite database (`swiss-manager.db` by default, configurable via `--db`).
 - **CLI (`swiss-manager`)** — Fast static Rust binary for creating tournaments, importing/registering players, generating pairings, recording results, viewing standings, and exporting JSON/TRF/reports/PGN.
-- **Desktop app** — Cross-platform Tauri 2 + Next.js 16 application backed by SQLite via `tauri-plugin-sql`, with manual pairing/bye controls, walkovers/double forfeits, withdrawal/re-entry, rating-list import, report downloads/printing, and English/German/Spanish/French UI localization.
+- **Desktop app** — Cross-platform Tauri 2 + Next.js 16 application backed by SQLite via `tauri-plugin-sql`, with manual pairing/bye controls, walkovers/double forfeits, withdrawal/re-entry, rating-list import, report downloads/printing, and English/German/Spanish/French/Italian/Dutch/Portuguese UI localization (with English fallback for untranslated specialized strings).
 - **Seed data & landing site** — CSV seed data with a Python (`uv`) SQLite port, plus a Next.js static-export landing page deployed to GitHub Pages.
 
 ## Repository layout
@@ -87,12 +87,16 @@ swiss-manager new MyOpen --rounds 7 --acceleration baku --city Vienna \
 swiss-manager add 1 "Hikaru" --title GM --rating 2800 --federation USA
 swiss-manager add 1 "Giri" --title GM --rating 2750 --federation NED
 swiss-manager pair 1                          # pair the next round
-swiss-manager result 1 1 "Hikaru" "Giri" 1    # record a score (1 / 0.5 / 0)
+swiss-manager result 1 1 "Hikaru" "Giri" 1 \
+  --moves "1. e4 e5 2. Nf3 Nc6"       # record score + optional SAN moves
 swiss-manager standings 1                     # points + tiebreaks
 swiss-manager export-trf 1                    # FIDE TRF16 fixed-width export
-swiss-manager report 1 --format html          # print/HTML ranking report
-swiss-manager export-pgn 1                    # result-only PGN export
+swiss-manager report 1 --format html          # detailed print/HTML report
+swiss-manager export-pgn 1                    # PGN export (moves when recorded)
 swiss-manager export-chess-results-xml 1 1 \
+  --tournament-number 27289 --security-id SECURITY_ID
+# or explicitly post the round to chess-results.com:
+swiss-manager upload-chess-results 1 1 \
   --tournament-number 27289 --security-id SECURITY_ID
 swiss-manager export 1                        # JSON dump
 ```
@@ -127,9 +131,10 @@ Options:
 | `standings`                | Standings with Buchholz / Sonneborn-Berger / average tiebreaks                                        |
 | `schedule`                 | Show the planned schedule (slots may be unresolved)                                                   |
 | `export-trf`               | Export tournament as FIDE TRF16 fixed-width text                                                      |
-| `report`                   | Print a text, HTML, or Excel-compatible ranking report to stdout                                      |
-| `export-pgn`               | Export completed games as result-only PGN                                                             |
+| `report`                   | Print a text, detailed HTML, or Excel-compatible ranking report to stdout                             |
+| `export-pgn`               | Export completed games as PGN, including recorded SAN movetext                                        |
 | `export-chess-results-xml` | Export one round in the chess-results.com result-upload XML shape                                     |
+| `upload-chess-results`     | Explicitly POST one round to chess-results.com through the documented XML interface                   |
 | `export`                   | Export tournament as JSON                                                                             |
 | `help`                     | Print help for `swiss-manager` or a subcommand                                                        |
 
@@ -144,19 +149,25 @@ Options:
      --tournament-number <database-key> --security-id <32-char-security-id>
    ```
 
-4. Post the XML to `https://chess-results.com/xml.aspx?key1=UpdResult`. Use `--transport-encoded` (or the desktop "Export POST body" button) to produce the interface's required body with `<`/`>` replaced by `{`/`}`; the plain XML export remains valid XML for review and archival.
+4. Either post the XML yourself to `https://chess-results.com/xml.aspx?key1=UpdResult` or explicitly upload it with:
 
-The desktop Reports tab provides the same fields and download. OpenSwissManager deliberately does not upload automatically because the security ID authorizes mutation of the published tournament.
+   ```sh
+   swiss-manager upload-chess-results <tournament-id> <round> \
+     --tournament-number <database-key> --security-id <32-char-security-id>
+   ```
+
+   The upload command uses the system `curl` binary and the interface's required angle-bracket-to-brace transport encoding. Use `export-chess-results-xml --transport-encoded` (or the desktop "Export POST body" button) when you want to review or post the body manually; the plain XML export remains valid XML for archival.
+
+The desktop Reports tab provides the same fields and downloads. Uploads are never implicit: the security ID authorizes mutation of the published tournament, so mutation only occurs when the user explicitly runs `upload-chess-results` or posts the exported body.
 
 ## Current limitations versus swiss-manager.at
 
 OpenSwissManager now covers the main tournament-management workflows, but it is not yet a feature-for-feature clone of the proprietary Windows program:
 
 - Swiss pairing is substantially closer to the FIDE Dutch system but remains a deterministic approximation, not the certified JaVaFo/FIDE Dutch engine.
-- PGN export contains results and metadata but no moves.
-- chess-results.com integration is an export workflow, not a one-click authenticated upload: import the server's alphabetic XML so player `Uid`s are stored, export either valid round XML or the encoded POST body, and post it to the documented endpoint. Played and forfeit result codes (`1`/`x`/`0` and `+`/`-`/`D`) are preserved.
-- Desktop localization currently covers English, German, Spanish, and French rather than swiss-manager.at's full language catalogue.
-- Some national rating-report variants, deep tournament-template customization, and the full professional print-layout repertoire remain future work.
+- chess-results.com integration covers result upload for rounds, including explicit CLI posting and played/forfeit result codes (`1`/`x`/`0` and `+`/`-`/`D`). It does not yet create/publish the complete initial tournament XML or synchronize online-entered results back into OpenSwissManager.
+- Desktop localization currently covers English, German, Spanish, French, Italian, Dutch, and Portuguese; specialized untranslated strings fall back to English, and swiss-manager.at's full language catalogue is much larger.
+- Some national rating-report variants, deep tournament-template customization, and parts of the full professional print-layout repertoire remain future work, although HTML/print reports now include metadata, landscape print CSS, rankings, and round-by-round result matrices.
 
 ## Packages
 

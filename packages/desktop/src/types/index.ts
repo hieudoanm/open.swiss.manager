@@ -106,6 +106,8 @@ export interface Match {
   scheduledAt?: number;
   venue?: string;
   sets?: MatchSet[];
+  /** Optional SAN movetext for a single chess game, without or with the final result token. */
+  movesPgn?: string;
   isThirdPlaceMatch?: boolean;
   /** true when an arbiter manually overrode the generated pairing. */
   manual?: boolean;

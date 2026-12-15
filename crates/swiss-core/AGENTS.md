@@ -6,7 +6,7 @@ SQLite store. No binary of its own.
 ## Structure
 
 - `src/types.rs` — `Format`, `Acceleration`, `Player` (chess metadata and
-  chess-results UID), `TournamentPlayer` (player + points + `GameRecord`s),
+  chess-results UID), `TournamentPlayer` (player + points + `GameRecord`s, including result kind and optional SAN movetext),
   `Standing`, `Pairing`, `Bracket`, `GameResultKind`
 - `src/schedule.rs` — `schedule(format, players, opts) -> Schedule`:
   `PlannedRound`s of `PlannedPair`s whose `Slot`s (`player` / `winner` /

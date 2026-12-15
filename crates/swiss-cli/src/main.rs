@@ -1,5 +1,7 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use std::io::Write;
+use std::process::{Command, Stdio};
 use swiss_core::db::Store;
 use swiss_core::import::parse_players;
 use swiss_core::report::{self, TournamentMeta};
@@ -138,6 +140,17 @@ enum Commands {
         #[arg(long)]
         transport_encoded: bool,
     },
+    /// Directly POST one round's results to chess-results.com (live server mutation)
+    UploadChessResults {
+        tournament: i64,
+        round: u32,
+        /// chess-results.com tournament/database number
+        #[arg(long)]
+        tournament_number: String,
+        /// 32-character chess-results.com security id
+        #[arg(long)]
+        security_id: String,
+    },
     /// Print a text, HTML, or Excel-compatible report to stdout
     Report {
         tournament: i64,
@@ -156,6 +169,9 @@ enum Commands {
         black: String,
         /// Score from White's perspective: 1, 0.5, 0, + (black forfeits), - (white forfeits), or D (double forfeit)
         score: String,
+        /// Optional SAN movetext for PGN export, without or with the final result token
+        #[arg(long)]
+        moves: Option<String>,
     },
     /// Standings with Buchholz / SB / average tiebreaks
     Standings { tournament: i64 },
@@ -163,6 +179,27 @@ enum Commands {
     Schedule { tournament: i64 },
     /// Export tournament as JSON
     Export { tournament: i64 },
+}
+
+fn post_with_curl(url: &str, body: &str) -> Result<String> {
+    let mut child = Command::new("curl")
+        .args(["-sS", "-f", "-X", "POST", "--data-binary", "@-", url])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("failed to start curl; install curl or use export-chess-results-xml --transport-encoded")?;
+    child
+        .stdin
+        .as_mut()
+        .context("failed to open curl stdin")?
+        .write_all(body.as_bytes())?;
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        anyhow::bail!("chess-results.com upload failed: {}", stderr.trim());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 fn parse_format(s: &str) -> Result<Format> {
@@ -379,12 +416,37 @@ fn main() -> Result<()> {
                 print!("{}", xml);
             }
         }
+        Commands::UploadChessResults {
+            tournament,
+            round,
+            tournament_number,
+            security_id,
+        } => {
+            let players = store.tournament_players(tournament)?;
+            let xml = report::chess_results_xml(&players, &tournament_number, &security_id, round);
+            let body = xml.replace('<', "{").replace('>', "}");
+            let response =
+                post_with_curl("https://chess-results.com/xml.aspx?key1=UpdResult", &body)?;
+            println!(
+                "uploaded round {} results for tournament {}",
+                round, tournament_number
+            );
+            if !response.is_empty() {
+                println!("{}", response);
+            }
+        }
         Commands::Report { tournament, format } => {
             let meta = store.tournament_meta(tournament)?;
+            let players = store.tournament_players(tournament)?;
             let standings = store.standings(tournament)?;
             match format.as_str() {
                 "text" | "txt" => print!("{}", report::text_report(&meta, &standings)),
-                "html" | "excel" | "xls" => print!("{}", report::html_report(&meta, &standings)),
+                "html" | "excel" | "xls" => {
+                    print!(
+                        "{}",
+                        report::html_report_detailed(&meta, &standings, &players)
+                    )
+                }
                 other => anyhow::bail!("unknown report format '{}' (use text, html, excel)", other),
             }
         }
@@ -412,9 +474,18 @@ fn main() -> Result<()> {
             white,
             black,
             score,
+            moves,
         } => {
             let (points, kind) = parse_result_score(&score)?;
-            store.record_result_with_kind(tournament, round, &white, &black, points, kind)?;
+            store.record_result_with_kind_and_moves(
+                tournament,
+                round,
+                &white,
+                &black,
+                points,
+                kind,
+                moves.as_deref(),
+            )?;
             println!(
                 "recorded {} - {} = {} in round {}",
                 white, black, score, round

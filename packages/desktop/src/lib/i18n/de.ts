@@ -1,6 +1,7 @@
-import type { I18nKey } from './en';
+import { en, type I18nKey } from './en';
 
 export const de: Record<I18nKey, string> = {
+  ...en,
   'app.name': 'OpenSwissManager',
 
   'nav.dashboard': 'Übersicht',
@@ -136,6 +137,9 @@ export const de: Record<I18nKey, string> = {
 
   'match.detail': 'Partie',
   'match.score': 'Ergebnis',
+  'match.movesPgn': 'Züge (PGN/SAN)',
+  'match.movesPgnHint':
+    'Optionaler Movetext für den PGN-Export; das Endresultat wird automatisch ergänzt.',
   'match.sets': 'Partien',
   'match.winner': 'Sieger',
   'match.walkoverFor': 'Wertung für',

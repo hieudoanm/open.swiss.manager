@@ -3,19 +3,52 @@ import type { Tiebreaker } from '@/types';
 import { useI18n, type I18nKey } from '@/lib/i18n';
 
 const ALL_TIEBREAKERS: Tiebreaker[] = [
+  'points',
   'buchholz',
+  'buchholz_cut1',
+  'buchholz_cut2',
+  'median_buchholz',
   'sonneborn-berger',
   'average',
   'progress',
-  'head-to-head',
+  'progressive_score',
+  'direct_encounter',
+  'wins',
+  'wins_with_black',
+  'games_with_black',
+  'rating',
+  'national_rating',
+  'average_opponent_rating',
+  'performance_rating',
+  'games_played',
+  'additional_points',
+  'rank_correction',
 ];
 
 const tbKeys: Record<Tiebreaker, I18nKey> = {
+  points: 'tb.points',
   buchholz: 'tb.buchholz',
+  buchholz_cut1: 'tb.buchholzCut1',
+  buchholz_cut2: 'tb.buchholzCut2',
+  median_buchholz: 'tb.medianBuchholz',
+  sonneborn_berger: 'tb.sonnebornBerger',
   'sonneborn-berger': 'tb.sonnebornBerger',
+  average_opponent_buchholz: 'tb.average',
   average: 'tb.average',
   progress: 'tb.progress',
+  progressive_score: 'tb.progressiveScore',
+  direct_encounter: 'tb.directEncounter',
   'head-to-head': 'tb.headToHead',
+  wins: 'tb.wins',
+  wins_with_black: 'tb.winsWithBlack',
+  games_with_black: 'tb.gamesWithBlack',
+  rating: 'tb.rating',
+  national_rating: 'tb.nationalRating',
+  average_opponent_rating: 'tb.averageOpponentRating',
+  performance_rating: 'tb.performanceRating',
+  games_played: 'tb.gamesPlayed',
+  additional_points: 'tb.additionalPoints',
+  rank_correction: 'tb.rankCorrection',
 };
 
 interface TiebreakerListProps {

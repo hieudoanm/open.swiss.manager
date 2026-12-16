@@ -3,7 +3,7 @@ use swiss_core::pairing;
 use swiss_core::report::{self, TournamentMeta};
 use swiss_core::schedule::{self, Ctx};
 use swiss_core::tiebreak;
-use swiss_core::types::{Acceleration, Format, Standing, TournamentPlayer};
+use swiss_core::types::{Acceleration, Format, Standing, TiebreakKey, TournamentPlayer};
 use wasm_bindgen::prelude::*;
 
 /// Deserialize players and recompute points from their game history —
@@ -18,49 +18,7 @@ fn load_players(json: &str) -> Result<Vec<TournamentPlayer>, JsValue> {
 }
 
 fn standings_of(players: &[TournamentPlayer]) -> Vec<Standing> {
-    let out: Vec<Standing> = players
-        .iter()
-        .map(|p| Standing {
-            player: p.player.clone(),
-            points: p.points,
-            buchholz: tiebreak::buchholz(p, players),
-            sonneborn_berger: tiebreak::sonneborn_berger(p, players),
-            average: tiebreak::average(p, players),
-            progress: tiebreak::progress(p),
-            played: p.games.len(),
-            won: p.won(),
-            drawn: p.drawn(),
-            lost: p.lost(),
-            rank: 0,
-        })
-        .collect();
-    let keys: Vec<_> = out
-        .iter()
-        .map(|s| {
-            (
-                s.points,
-                s.buchholz,
-                s.sonneborn_berger,
-                s.average,
-                s.progress,
-                s.player.rating.unwrap_or(0),
-            )
-        })
-        .collect();
-    let mut idx: Vec<usize> = (0..out.len()).collect();
-    idx.sort_by(|&a, &b| {
-        keys[b]
-            .partial_cmp(&keys[a])
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    idx.iter()
-        .enumerate()
-        .map(|(rank, &i)| {
-            let mut s = out[i].clone();
-            s.rank = rank + 1;
-            s
-        })
-        .collect()
+    tiebreak::ordered_standings(players, &swiss_core::types::default_tiebreaks())
 }
 
 fn to_json<T: serde::Serialize>(v: &T) -> Result<String, JsValue> {
@@ -117,6 +75,140 @@ pub fn round_robin_json(players_json: &str, rounds: u32) -> Result<String, JsVal
 pub fn standings_json(players_json: &str) -> Result<String, JsValue> {
     let players = load_players(players_json)?;
     to_json(&standings_of(&players))
+}
+
+/// Standings using a caller-selected tie-break sequence. `tiebreaks_json` is a
+/// JSON array of snake_case TiebreakKey strings; an empty array uses defaults.
+#[wasm_bindgen]
+pub fn standings_config_json(players_json: &str, tiebreaks_json: &str) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let order: Vec<TiebreakKey> = if tiebreaks_json.trim().is_empty() {
+        Vec::new()
+    } else {
+        serde_json::from_str(tiebreaks_json).map_err(|e| JsValue::from_str(&e.to_string()))?
+    };
+    to_json(&tiebreak::ordered_standings(&players, &order))
+}
+
+/// Render one of the local administration/print reports:
+/// alphabetical, starting-rank, pairings, results, cross-table,
+/// round-robin-cross-table, match-cards, category-prizes, money-prizes,
+/// pairing-checklist, team-composition, board-performance, team-validation,
+/// or title-norms.
+#[wasm_bindgen]
+pub fn admin_report_json(
+    kind: &str,
+    meta_json: &str,
+    players_json: &str,
+    round: u32,
+) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let meta: TournamentMeta =
+        serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    swiss_core::admin::report_by_kind(kind, &meta, &players, round)
+        .ok_or_else(|| JsValue::from_str("unknown administration report kind"))
+}
+
+/// Parse PGN into normalized game/tag JSON for offline import workflows.
+#[wasm_bindgen]
+pub fn pgn_parse_json(input: &str) -> Result<String, JsValue> {
+    to_json(&swiss_core::pgn::parse_pgn(input))
+}
+
+/// Adjust PGN metadata against a tournament and return normalized PGN text.
+#[wasm_bindgen]
+pub fn pgn_adjust_text(
+    meta_json: &str,
+    players_json: &str,
+    input: &str,
+    ignore_round: bool,
+) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let meta: TournamentMeta =
+        serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    Ok(swiss_core::pgn::adjust_pgn(
+        &meta,
+        &players,
+        input,
+        ignore_round,
+    ))
+}
+
+/// Encode a complete offline tournament-state package.
+#[wasm_bindgen]
+pub fn offline_package_json(meta_json: &str, players_json: &str) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let meta: TournamentMeta =
+        serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    swiss_core::offline::encode_package(&meta, &players)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Encode a complete offline tournament-state package including deterministic
+/// schedule creation options. `options_json` is an object with optional
+/// `groups`, `third_place`, and `legs` fields.
+#[wasm_bindgen]
+pub fn offline_package_with_options_json(
+    meta_json: &str,
+    players_json: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    #[derive(serde::Deserialize)]
+    struct Options {
+        groups: Option<usize>,
+        third_place: Option<bool>,
+        legs: Option<u32>,
+    }
+    let players = load_players(players_json)?;
+    let meta: TournamentMeta =
+        serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let options: Options =
+        serde_json::from_str(options_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    swiss_core::offline::encode_package_with_options(
+        &meta,
+        &players,
+        options.groups,
+        options.third_place,
+        options.legs,
+    )
+    .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Merge remote/offline player state into local state. Input is a JSON object
+/// `{ "local": [...], "remote": [...] }` and output is the merged player array.
+#[wasm_bindgen]
+pub fn offline_merge_json(input_json: &str) -> Result<String, JsValue> {
+    #[derive(serde::Deserialize)]
+    struct MergeInput {
+        local: Vec<TournamentPlayer>,
+        remote: Vec<TournamentPlayer>,
+    }
+    let input: MergeInput =
+        serde_json::from_str(input_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let mut local = input.local;
+    let mut remote = input.remote;
+    for players in [&mut local, &mut remote] {
+        for player in players.iter_mut() {
+            player.points = player.games.iter().map(|g| g.points).sum();
+        }
+    }
+    to_json(&swiss_core::offline::merge_players(&local, &remote))
+}
+
+/// Diff local/remote player histories. Input shape is the same as offline_merge_json.
+#[wasm_bindgen]
+pub fn offline_diff_json(input_json: &str) -> Result<String, JsValue> {
+    #[derive(serde::Deserialize)]
+    struct MergeInput {
+        local: Vec<TournamentPlayer>,
+        remote: Vec<TournamentPlayer>,
+    }
+    let input: MergeInput =
+        serde_json::from_str(input_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    to_json(&swiss_core::offline::diff_players(
+        &input.local,
+        &input.remote,
+    ))
 }
 
 /// Full planned schedule for any format.

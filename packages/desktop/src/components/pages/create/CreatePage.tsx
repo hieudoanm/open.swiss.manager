@@ -12,6 +12,8 @@ import { useI18n, type I18nKey } from '@/lib/i18n';
 import type {
   BestOf,
   MatchScoringRule,
+  MoneyPrize,
+  RatingCategory,
   SwissAcceleration,
   Tiebreaker,
   TournamentFormat,
@@ -26,6 +28,54 @@ const scoringRuleKeys: Record<MatchScoringRule, I18nKey> = {
 };
 
 const scoringRuleOptions: MatchScoringRule[] = ['standard', 'sets'];
+
+const listFromText = (input: string): string[] =>
+  input
+    .split(/[\n,]+/)
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+const optionalNumber = (value: string): number | undefined => {
+  const parsed = Number(value.trim());
+  return value.trim() && Number.isFinite(parsed) ? parsed : undefined;
+};
+
+const parseRatingCategories = (input: string): RatingCategory[] =>
+  input
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [name = '', min = '', max = '', types = '', lines = ''] = line
+        .split('|')
+        .map((part) => part.trim());
+      return {
+        name,
+        min_rating: optionalNumber(min),
+        max_rating: optionalNumber(max),
+        types: listFromText(types),
+        lines: optionalNumber(lines),
+      };
+    })
+    .filter((category) => category.name);
+
+const parseMoneyPrizes = (input: string): MoneyPrize[] =>
+  input
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [name = '', amount = '', category = '', place = '', ties = ''] =
+        line.split('|').map((part) => part.trim());
+      return {
+        name,
+        amount: optionalNumber(amount) ?? 0,
+        category: category || undefined,
+        place: optionalNumber(place),
+        ties: ties || undefined,
+      };
+    })
+    .filter((prize) => prize.name);
 
 export const CreatePage: FC = () => {
   const { t } = useI18n();
@@ -52,6 +102,24 @@ export const CreatePage: FC = () => {
   const [thirdPlacePlayoff, setThirdPlacePlayoff] = useState(false);
   const [tiebreakers, setTiebreakers] =
     useState<Tiebreaker[]>(DEFAULT_TIEBREAKERS);
+  const [remarks, setRemarks] = useState('');
+  const [sitesText, setSitesText] = useState('');
+  const [roundDatesText, setRoundDatesText] = useState('');
+  const [ageGroupsText, setAgeGroupsText] = useState('');
+  const [cutoffDate, setCutoffDate] = useState('');
+  const [byePoints, setByePoints] = useState('1');
+  const [teamByePoints, setTeamByePoints] = useState('2');
+  const [sorting, setSorting] = useState<'international' | 'national'>(
+    'international'
+  );
+  const [checkBoardOrder, setCheckBoardOrder] = useState(false);
+  const [teamPoints, setTeamPoints] = useState<'matchpoints' | 'gamepoints'>(
+    'matchpoints'
+  );
+  const [statusline, setStatusline] = useState('');
+  const [minGamesBoardList, setMinGamesBoardList] = useState('0');
+  const [ratingCategoriesText, setRatingCategoriesText] = useState('');
+  const [moneyPrizesText, setMoneyPrizesText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [templates, setTemplates] = useState<TournamentTemplate[]>([]);
 
@@ -62,6 +130,39 @@ export const CreatePage: FC = () => {
   useEffect(() => {
     reloadTemplates();
   }, [reloadTemplates]);
+
+  const siteList = listFromText(sitesText);
+  const roundDateList = listFromText(roundDatesText);
+  const ageGroupList = listFromText(ageGroupsText);
+  const ratingCategoryList = parseRatingCategories(ratingCategoriesText);
+  const moneyPrizeList = parseMoneyPrizes(moneyPrizesText);
+  const parsedByePoints = optionalNumber(byePoints);
+  const parsedTeamByePoints = optionalNumber(teamByePoints);
+  const parsedMinGamesBoardList = optionalNumber(minGamesBoardList);
+  const adminValues = {
+    ...(remarks.trim() ? { remarks: remarks.trim() } : {}),
+    ...(siteList.length ? { sites: siteList } : {}),
+    ...(roundDateList.length ? { roundDates: roundDateList } : {}),
+    ...(ageGroupList.length ? { ageGroups: ageGroupList } : {}),
+    ...(cutoffDate ? { cutoffDate } : {}),
+    ...(parsedByePoints !== undefined && parsedByePoints !== 1
+      ? { byePoints: parsedByePoints }
+      : {}),
+    ...(parsedTeamByePoints !== undefined && parsedTeamByePoints !== 2
+      ? { teamByePoints: parsedTeamByePoints }
+      : {}),
+    ...(sorting !== 'international' ? { sorting } : {}),
+    ...(checkBoardOrder ? { checkBoardOrder } : {}),
+    ...(teamPoints !== 'matchpoints' ? { teamPoints } : {}),
+    ...(statusline.trim() ? { statusline: statusline.trim() } : {}),
+    ...(parsedMinGamesBoardList !== undefined && parsedMinGamesBoardList !== 0
+      ? { minGamesBoardList: parsedMinGamesBoardList }
+      : {}),
+    ...(ratingCategoryList.length
+      ? { ratingCategories: ratingCategoryList }
+      : {}),
+    ...(moneyPrizeList.length ? { moneyPrizes: moneyPrizeList } : {}),
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,6 +190,7 @@ export const CreatePage: FC = () => {
       scoringRule,
       thirdPlacePlayoff,
       tiebreakers,
+      ...adminValues,
     });
     router.push('/');
   };
@@ -121,6 +223,7 @@ export const CreatePage: FC = () => {
       groups,
       legs,
       boardCount,
+      ...adminValues,
     });
     reloadTemplates();
   };
@@ -139,6 +242,44 @@ export const CreatePage: FC = () => {
     setGroups(template.groups ?? 4);
     setLegs(template.legs ?? 1);
     setBoardCount(template.boardCount ?? 4);
+    setRemarks(template.remarks ?? '');
+    setSitesText((template.sites ?? []).join('\n'));
+    setRoundDatesText((template.roundDates ?? []).join('\n'));
+    setAgeGroupsText((template.ageGroups ?? []).join('\n'));
+    setCutoffDate(template.cutoffDate ?? '');
+    setByePoints(String(template.byePoints ?? 1));
+    setTeamByePoints(String(template.teamByePoints ?? 2));
+    setSorting(template.sorting ?? 'international');
+    setCheckBoardOrder(template.checkBoardOrder ?? false);
+    setTeamPoints(template.teamPoints ?? 'matchpoints');
+    setStatusline(template.statusline ?? '');
+    setMinGamesBoardList(String(template.minGamesBoardList ?? 0));
+    setRatingCategoriesText(
+      (template.ratingCategories ?? [])
+        .map((category) =>
+          [
+            category.name,
+            category.min_rating ?? '',
+            category.max_rating ?? '',
+            (category.types ?? []).join(','),
+            category.lines ?? '',
+          ].join('|')
+        )
+        .join('\n')
+    );
+    setMoneyPrizesText(
+      (template.moneyPrizes ?? [])
+        .map((prize) =>
+          [
+            prize.name,
+            prize.amount,
+            prize.category ?? '',
+            prize.place ?? '',
+            prize.ties ?? '',
+          ].join('|')
+        )
+        .join('\n')
+    );
   };
 
   const handleDeleteTemplate = (id: string) => {
@@ -400,6 +541,193 @@ export const CreatePage: FC = () => {
                   onChange={(e) => setTimeControl(e.target.value)}
                   placeholder="90/40+30+30"
                   className="input input-bordered w-full"
+                />
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset className="border-base-content/20 rounded-xl border p-4">
+            <legend className="px-2 text-sm font-medium">
+              {t('create.administration')}
+            </legend>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.sorting')}
+                </label>
+                <select
+                  value={sorting}
+                  onChange={(e) =>
+                    setSorting(e.target.value as 'international' | 'national')
+                  }
+                  className="select select-bordered w-full">
+                  <option value="international">
+                    {t('create.sortingInternational')}
+                  </option>
+                  <option value="national">
+                    {t('create.sortingNational')}
+                  </option>
+                </select>
+              </div>
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.teamPoints')}
+                </label>
+                <select
+                  value={teamPoints}
+                  onChange={(e) =>
+                    setTeamPoints(
+                      e.target.value as 'matchpoints' | 'gamepoints'
+                    )
+                  }
+                  className="select select-bordered w-full">
+                  <option value="matchpoints">
+                    {t('create.teamMatchPoints')}
+                  </option>
+                  <option value="gamepoints">
+                    {t('create.teamGamePoints')}
+                  </option>
+                </select>
+              </div>
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.cutoffDate')}
+                </label>
+                <input
+                  type="date"
+                  value={cutoffDate}
+                  onChange={(e) => setCutoffDate(e.target.value)}
+                  className="input input-bordered w-full"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.byePoints')}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.5}
+                  value={byePoints}
+                  onChange={(e) => setByePoints(e.target.value)}
+                  className="input input-bordered w-full"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.teamByePoints')}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={0.5}
+                  value={teamByePoints}
+                  onChange={(e) => setTeamByePoints(e.target.value)}
+                  className="input input-bordered w-full"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.minGamesBoardList')}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={minGamesBoardList}
+                  onChange={(e) => setMinGamesBoardList(e.target.value)}
+                  className="input input-bordered w-full"
+                />
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 md:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={checkBoardOrder}
+                  onChange={(e) => setCheckBoardOrder(e.target.checked)}
+                  className="checkbox checkbox-sm"
+                />
+                <span className="text-sm">{t('create.checkBoardOrder')}</span>
+              </label>
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.statusline')}
+                </label>
+                <input
+                  type="text"
+                  value={statusline}
+                  onChange={(e) => setStatusline(e.target.value)}
+                  className="input input-bordered w-full"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.sites')}
+                </label>
+                <textarea
+                  value={sitesText}
+                  onChange={(e) => setSitesText(e.target.value)}
+                  placeholder={t('create.listHint')}
+                  className="textarea textarea-bordered w-full"
+                  rows={2}
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.roundDates')}
+                </label>
+                <textarea
+                  value={roundDatesText}
+                  onChange={(e) => setRoundDatesText(e.target.value)}
+                  placeholder={t('create.listHint')}
+                  className="textarea textarea-bordered w-full"
+                  rows={2}
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.ageGroups')}
+                </label>
+                <textarea
+                  value={ageGroupsText}
+                  onChange={(e) => setAgeGroupsText(e.target.value)}
+                  placeholder="U12, U20, S50"
+                  className="textarea textarea-bordered w-full"
+                  rows={2}
+                />
+              </div>
+              <div className="md:col-span-2 lg:col-span-3">
+                <label className="text-sm font-medium">
+                  {t('create.remarks')}
+                </label>
+                <textarea
+                  value={remarks}
+                  onChange={(e) => setRemarks(e.target.value)}
+                  className="textarea textarea-bordered w-full"
+                  rows={2}
+                />
+              </div>
+              <div className="md:col-span-2 lg:col-span-3">
+                <label className="text-sm font-medium">
+                  {t('create.ratingCategories')}
+                </label>
+                <textarea
+                  value={ratingCategoriesText}
+                  onChange={(e) => setRatingCategoriesText(e.target.value)}
+                  placeholder={t('create.ratingCategoriesHint')}
+                  className="textarea textarea-bordered w-full font-mono text-xs"
+                  rows={3}
+                />
+              </div>
+              <div className="md:col-span-2 lg:col-span-3">
+                <label className="text-sm font-medium">
+                  {t('create.moneyPrizes')}
+                </label>
+                <textarea
+                  value={moneyPrizesText}
+                  onChange={(e) => setMoneyPrizesText(e.target.value)}
+                  placeholder={t('create.moneyPrizesHint')}
+                  className="textarea textarea-bordered w-full font-mono text-xs"
+                  rows={3}
                 />
               </div>
             </div>

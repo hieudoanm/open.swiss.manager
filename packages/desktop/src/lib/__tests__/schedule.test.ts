@@ -95,6 +95,21 @@ describe('syncSchedule', () => {
     expect(final?.participant2Id).not.toBeNull();
   });
 
+  it('creates and links group-stage groups and members', async () => {
+    const t = { ...tournament('group-stage'), groups: 2 };
+    const ps = players(4);
+    const groups: Group[] = [];
+    await syncSchedule(t, ps, [], groups);
+
+    expect(groups).toHaveLength(2);
+    expect(groups[0].participantIds.length).toBeGreaterThan(0);
+    expect(groups[1].participantIds.length).toBeGreaterThan(0);
+    expect(ps.every((p) => p.groupId)).toBe(true);
+    const matches = await db.getMatches('t1');
+    expect(matches.length).toBeGreaterThan(0);
+    expect(matches.some((m) => m.round > 1)).toBe(true);
+  });
+
   it('does not pair withdrawn participants in Swiss events', async () => {
     const t = tournament('swiss');
     const ps = players(4).map((p, i) =>
@@ -140,6 +155,38 @@ describe('syncSchedule', () => {
     const all = await db.getMatches('t1');
     expect(all.filter((m) => m.round === 2)).toHaveLength(2);
   });
+
+  it('uses configured individual bye points for automatic byes', async () => {
+    const t = { ...tournament('swiss'), byePoints: 0.5 };
+    const ps = players(3);
+    const groups: Group[] = [];
+    await syncSchedule(t, ps, [], groups);
+    const matches = await db.getMatches('t1');
+    const bye = matches.find((m) => m.participant2Id == null);
+    expect(bye).toMatchObject({
+      participant1Score: 0.5,
+      participant2Score: 0,
+      status: 'completed',
+    });
+  });
+
+  it('uses configured team bye points for automatic team byes', async () => {
+    const t = {
+      ...tournament('team-swiss'),
+      teamByePoints: 3.5,
+      rounds: 1,
+    };
+    const ps = players(3);
+    const groups: Group[] = [];
+    await syncSchedule(t, ps, [], groups);
+    const matches = await db.getMatches('t1');
+    const bye = matches.find((m) => m.participant2Id == null);
+    expect(bye).toMatchObject({
+      participant1Score: 3.5,
+      participant2Score: 0,
+      status: 'completed',
+    });
+  });
 });
 
 describe('tournamentStandings', () => {
@@ -161,5 +208,44 @@ describe('tournamentStandings', () => {
     expect(standings).toHaveLength(4);
     expect(standings.some((s) => s.points === 1)).toBe(true);
     expect(new Set(standings.map((s) => s.position)).size).toBe(4);
+  });
+
+  it('uses match points or aggregate game points for team standings', async () => {
+    const ps = players(2);
+    const groups: Group[] = [];
+    const teamMatch: Match = {
+      id: 'tm1',
+      tournamentId: 't1',
+      round: 1,
+      participant1Id: 'p1',
+      participant2Id: 'p2',
+      participant1Score: 2.5,
+      participant2Score: 1.5,
+      winnerId: 'p1',
+      status: 'completed',
+    };
+
+    const matchPointStandings = await tournamentStandings(
+      tournament('team-swiss'),
+      ps,
+      [teamMatch],
+      groups
+    );
+    expect(
+      matchPointStandings.find((s) => s.participantId === 'p1')?.points
+    ).toBe(2);
+
+    const gamePointStandings = await tournamentStandings(
+      { ...tournament('team-swiss'), teamPoints: 'gamepoints' },
+      ps,
+      [teamMatch],
+      groups
+    );
+    expect(
+      gamePointStandings.find((s) => s.participantId === 'p1')?.points
+    ).toBe(2.5);
+    expect(
+      gamePointStandings.find((s) => s.participantId === 'p2')?.points
+    ).toBe(1.5);
   });
 });

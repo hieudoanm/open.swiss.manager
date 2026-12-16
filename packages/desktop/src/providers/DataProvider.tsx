@@ -73,6 +73,17 @@ const DataContext = createContext<DataContextValue | null>(null);
 
 const SAMPLE_SEED_VERSION = 8;
 const SEED_VERSION_KEY = 'swiss-manager.sample-seed-version';
+const DATA_CHANGE_CHANNEL = 'swiss-manager.data-change';
+
+let sharedDataChangeChannel: BroadcastChannel | null = null;
+
+const dataChangeChannel = (): BroadcastChannel | null => {
+  if (typeof window === 'undefined' || !('BroadcastChannel' in window)) {
+    return null;
+  }
+  sharedDataChangeChannel ??= new BroadcastChannel(DATA_CHANGE_CHANNEL);
+  return sharedDataChangeChannel;
+};
 
 const seedSamples = async (): Promise<void> => {
   for (const tournament of sampleTournaments) {
@@ -187,6 +198,26 @@ export const DataProvider: FC<{ children: ReactNode }> = ({ children }) => {
     refresh();
   }, [refresh]);
 
+  // Multiple arbiters often run several browser windows/tabs against the
+  // same desktop database. Broadcast mutations so those windows refresh
+  // instead of showing stale tournament state.
+  useEffect(() => {
+    const channel = dataChangeChannel();
+    if (!channel) return undefined;
+    const onMessage = (event: MessageEvent): void => {
+      if (event.data === 'changed') void refresh();
+    };
+    channel.addEventListener('message', onMessage);
+    return () => {
+      channel.removeEventListener('message', onMessage);
+    };
+  }, [refresh]);
+
+  const notifyDataChanged = useCallback((): void => {
+    const channel = dataChangeChannel();
+    channel?.postMessage('changed');
+  }, []);
+
   const createTournament = useCallback(
     async (
       data: Omit<Tournament, 'id' | 'createdAt' | 'updatedAt'>
@@ -200,9 +231,10 @@ export const DataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       };
       await db.createTournament(tournament);
       setTournaments((prev) => [...prev, tournament]);
+      notifyDataChanged();
       return tournament;
     },
-    []
+    [notifyDataChanged]
   );
 
   const updateTournament = useCallback(
@@ -212,27 +244,33 @@ export const DataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       setTournaments((prev) =>
         prev.map((t) => (t.id === updated.id ? updated : t))
       );
+      notifyDataChanged();
       return updated;
     },
-    []
+    [notifyDataChanged]
   );
 
-  const deleteTournament = useCallback(async (id: string): Promise<void> => {
-    await db.deleteTournament(id);
-    setTournaments((prev) => prev.filter((t) => t.id !== id));
-    setParticipants((prev) => prev.filter((p) => p.tournamentId !== id));
-    setMatches((prev) => prev.filter((m) => m.tournamentId !== id));
-    setGroups((prev) => prev.filter((g) => g.tournamentId !== id));
-  }, []);
+  const deleteTournament = useCallback(
+    async (id: string): Promise<void> => {
+      await db.deleteTournament(id);
+      setTournaments((prev) => prev.filter((t) => t.id !== id));
+      setParticipants((prev) => prev.filter((p) => p.tournamentId !== id));
+      setMatches((prev) => prev.filter((m) => m.tournamentId !== id));
+      setGroups((prev) => prev.filter((g) => g.tournamentId !== id));
+      notifyDataChanged();
+    },
+    [notifyDataChanged]
+  );
 
   const createParticipant = useCallback(
     async (data: Omit<Participant, 'id'>): Promise<Participant> => {
       const participant: Participant = { ...data, id: generateId() };
       await db.createParticipant(participant);
       setParticipants((prev) => [...prev, participant]);
+      notifyDataChanged();
       return participant;
     },
-    []
+    [notifyDataChanged]
   );
 
   const createParticipants = useCallback(
@@ -243,33 +281,40 @@ export const DataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       }));
       await db.createParticipants(participants);
       setParticipants((prev) => [...prev, ...participants]);
+      notifyDataChanged();
       return participants;
     },
-    []
+    [notifyDataChanged]
   );
 
   const updateParticipant = useCallback(
     async (data: Participant): Promise<Participant> => {
       await db.updateParticipant(data);
       setParticipants((prev) => prev.map((p) => (p.id === data.id ? data : p)));
+      notifyDataChanged();
       return data;
     },
-    []
+    [notifyDataChanged]
   );
 
-  const deleteParticipant = useCallback(async (id: string): Promise<void> => {
-    await db.deleteParticipant(id);
-    setParticipants((prev) => prev.filter((p) => p.id !== id));
-  }, []);
+  const deleteParticipant = useCallback(
+    async (id: string): Promise<void> => {
+      await db.deleteParticipant(id);
+      setParticipants((prev) => prev.filter((p) => p.id !== id));
+      notifyDataChanged();
+    },
+    [notifyDataChanged]
+  );
 
   const createMatch = useCallback(
     async (data: Omit<Match, 'id'>): Promise<Match> => {
       const match: Match = { ...data, id: generateId() };
       await db.createMatch(match);
       setMatches((prev) => [...prev, match]);
+      notifyDataChanged();
       return match;
     },
-    []
+    [notifyDataChanged]
   );
 
   const createMatches = useCallback(
@@ -280,42 +325,60 @@ export const DataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       }));
       await db.createMatches(matches);
       setMatches((prev) => [...prev, ...matches]);
+      notifyDataChanged();
       return matches;
     },
-    []
+    [notifyDataChanged]
   );
 
-  const updateMatch = useCallback(async (data: Match): Promise<Match> => {
-    await db.updateMatch(data);
-    setMatches((prev) => prev.map((m) => (m.id === data.id ? data : m)));
-    return data;
-  }, []);
+  const updateMatch = useCallback(
+    async (data: Match): Promise<Match> => {
+      await db.updateMatch(data);
+      setMatches((prev) => prev.map((m) => (m.id === data.id ? data : m)));
+      notifyDataChanged();
+      return data;
+    },
+    [notifyDataChanged]
+  );
 
-  const deleteMatch = useCallback(async (id: string): Promise<void> => {
-    await db.deleteMatch(id);
-    setMatches((prev) => prev.filter((m) => m.id !== id));
-  }, []);
+  const deleteMatch = useCallback(
+    async (id: string): Promise<void> => {
+      await db.deleteMatch(id);
+      setMatches((prev) => prev.filter((m) => m.id !== id));
+      notifyDataChanged();
+    },
+    [notifyDataChanged]
+  );
 
   const createGroup = useCallback(
     async (data: Omit<Group, 'id'>): Promise<Group> => {
       const group: Group = { ...data, id: generateId() };
       await db.createGroup(group);
       setGroups((prev) => [...prev, group]);
+      notifyDataChanged();
       return group;
     },
-    []
+    [notifyDataChanged]
   );
 
-  const updateGroup = useCallback(async (data: Group): Promise<Group> => {
-    await db.updateGroup(data);
-    setGroups((prev) => prev.map((g) => (g.id === data.id ? data : g)));
-    return data;
-  }, []);
+  const updateGroup = useCallback(
+    async (data: Group): Promise<Group> => {
+      await db.updateGroup(data);
+      setGroups((prev) => prev.map((g) => (g.id === data.id ? data : g)));
+      notifyDataChanged();
+      return data;
+    },
+    [notifyDataChanged]
+  );
 
-  const deleteGroup = useCallback(async (id: string): Promise<void> => {
-    await db.deleteGroup(id);
-    setGroups((prev) => prev.filter((g) => g.id !== id));
-  }, []);
+  const deleteGroup = useCallback(
+    async (id: string): Promise<void> => {
+      await db.deleteGroup(id);
+      setGroups((prev) => prev.filter((g) => g.id !== id));
+      notifyDataChanged();
+    },
+    [notifyDataChanged]
+  );
 
   const createSnapshot = useCallback(
     async (
@@ -332,15 +395,20 @@ export const DataProvider: FC<{ children: ReactNode }> = ({ children }) => {
       };
       await db.createSnapshot(snapshot);
       setSnapshots((prev) => [...prev, snapshot]);
+      notifyDataChanged();
       return snapshot;
     },
-    []
+    [notifyDataChanged]
   );
 
-  const deleteSnapshot = useCallback(async (id: string): Promise<void> => {
-    await db.deleteSnapshot(id);
-    setSnapshots((prev) => prev.filter((s) => s.id !== id));
-  }, []);
+  const deleteSnapshot = useCallback(
+    async (id: string): Promise<void> => {
+      await db.deleteSnapshot(id);
+      setSnapshots((prev) => prev.filter((s) => s.id !== id));
+      notifyDataChanged();
+    },
+    [notifyDataChanged]
+  );
 
   const cloneTournament = useCallback(
     async (id: string): Promise<Tournament | null> => {
@@ -375,9 +443,10 @@ export const DataProvider: FC<{ children: ReactNode }> = ({ children }) => {
         await db.createParticipants(clonedParticipants);
         setParticipants((prev) => [...prev, ...clonedParticipants]);
       }
+      notifyDataChanged();
       return cloned;
     },
-    [tournaments, participants]
+    [tournaments, participants, notifyDataChanged]
   );
 
   return (

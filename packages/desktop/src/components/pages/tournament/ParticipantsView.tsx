@@ -1,9 +1,17 @@
 import type { FC } from 'react';
-import { useState, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useData } from '@/providers/DataProvider';
 import { importParticipantsFromCSV, readFileAsText } from '@/lib/import';
 import { useI18n } from '@/lib/i18n';
 import { swissImportPlayers } from '@/lib/swiss';
+import {
+  getRatingEntries,
+  importRatingEntries,
+  ratingEntryParticipantPatch,
+  ratingEntryToParticipant,
+  searchRatingEntries,
+} from '@/lib/rating-library';
+import type { RatingLibraryEntry } from '@/types';
 
 interface ParticipantsViewProps {
   tournament: ReturnType<typeof useData>['tournaments'][number];
@@ -31,6 +39,21 @@ interface ParticipantDraft {
   club: string;
   nationalId: string;
   chessResultsUid: string;
+  familyName: string;
+  givenName: string;
+  shortName: string;
+  nationalRating: string;
+  kFactor: string;
+  playerType: string;
+  clubNumber: string;
+  clubName: string;
+  boardNumber: string;
+  teamNumber: string;
+  rankCorrection: string;
+  additionalPoints: string;
+  pairingOrder: string;
+  playerStatus: string;
+  source: string;
 }
 
 const draftFromParticipant = (
@@ -46,6 +69,21 @@ const draftFromParticipant = (
   club: participant.club ?? '',
   nationalId: participant.nationalId ?? '',
   chessResultsUid: participant.chessResultsUid?.toString() ?? '',
+  familyName: participant.familyName ?? '',
+  givenName: participant.givenName ?? '',
+  shortName: participant.shortName ?? '',
+  nationalRating: participant.nationalRating?.toString() ?? '',
+  kFactor: participant.kFactor?.toString() ?? '',
+  playerType: participant.playerType ?? '',
+  clubNumber: participant.clubNumber ?? '',
+  clubName: participant.clubName ?? '',
+  boardNumber: participant.boardNumber?.toString() ?? '',
+  teamNumber: participant.teamNumber?.toString() ?? '',
+  rankCorrection: participant.rankCorrection?.toString() ?? '',
+  additionalPoints: participant.additionalPoints?.toString() ?? '',
+  pairingOrder: participant.pairingOrder?.toString() ?? '',
+  playerStatus: participant.playerStatus ?? '',
+  source: participant.source ?? '',
 });
 
 const optionalNumber = (value: string): number | undefined => {
@@ -55,8 +93,74 @@ const optionalNumber = (value: string): number | undefined => {
     : undefined;
 };
 
+const optionalDecimal = (value: string): number | undefined => {
+  const parsed = Number(value);
+  return value.trim() && Number.isFinite(parsed) ? parsed : undefined;
+};
+
 const optionalText = (value: string): string | undefined =>
   value.trim() || undefined;
+
+const parseDateParts = (
+  input?: string
+): { year: number; month: number; day: number } | undefined => {
+  if (!input) return undefined;
+  const [year = '', month = '1', day = '1'] = input
+    .trim()
+    .replace(/[/.]+/g, '-')
+    .split('-');
+  const parsed = {
+    year: Number(year),
+    month: Number(month),
+    day: Number(day),
+  };
+  return Number.isFinite(parsed.year) && parsed.year > 0 ? parsed : undefined;
+};
+
+const inferPlayerType = (
+  birthDate: string | undefined,
+  cutoffDate: string | undefined,
+  ageGroups: string[] | undefined
+): string | undefined => {
+  const birth = parseDateParts(birthDate);
+  const cutoff = parseDateParts(cutoffDate);
+  if (!birth || !cutoff || !ageGroups?.length) return undefined;
+  let age = cutoff.year - birth.year;
+  if (
+    cutoff.month < birth.month ||
+    (cutoff.month === birth.month && cutoff.day < birth.day)
+  ) {
+    age -= 1;
+  }
+  for (const group of ageGroups) {
+    const label = group.trim();
+    const match = /^([US])(\d+)$/i.exec(label);
+    if (!match) continue;
+    const limit = Number(match[2]);
+    if (match[1].toUpperCase() === 'U' && age <= limit) return label;
+    if (match[1].toUpperCase() === 'S' && age >= limit) return label;
+  }
+  return undefined;
+};
+
+const withInferredPlayerType = <
+  T extends {
+    birthDate?: string;
+    playerType?: string;
+  },
+>(
+  participant: T,
+  tournament: { cutoffDate?: string; ageGroups?: string[] }
+): T => ({
+  ...participant,
+  playerType:
+    participant.playerType ??
+    inferPlayerType(
+      participant.birthDate,
+      tournament.cutoffDate,
+      tournament.ageGroups
+    ),
+});
 
 export const ParticipantsView: FC<ParticipantsViewProps> = ({
   tournament,
@@ -73,6 +177,7 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
   } = useData();
   const csvInputRef = useRef<HTMLInputElement>(null);
   const ratingInputRef = useRef<HTMLInputElement>(null);
+  const ratingLibraryInputRef = useRef<HTMLInputElement>(null);
 
   const [newName, setNewName] = useState('');
   const [batchText, setBatchText] = useState('');
@@ -89,6 +194,38 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
   const [detailsEditingId, setDetailsEditingId] = useState<string | null>(null);
   const [detailsDraft, setDetailsDraft] = useState<ParticipantDraft | null>(
     null
+  );
+  const [showRatingLibrary, setShowRatingLibrary] = useState(false);
+  const [ratingEntries, setRatingEntries] = useState<RatingLibraryEntry[]>([]);
+  const [ratingQuery, setRatingQuery] = useState('');
+  const [ratingMin, setRatingMin] = useState('');
+  const [ratingMax, setRatingMax] = useState('');
+  const [ratingFederation, setRatingFederation] = useState('');
+  const [ratingNotice, setRatingNotice] = useState('');
+
+  useEffect(() => {
+    void getRatingEntries()
+      .then(setRatingEntries)
+      .catch(() => undefined);
+  }, []);
+
+  const ratingFilters = useMemo(
+    () => ({
+      minRating: optionalNumber(ratingMin),
+      maxRating: optionalNumber(ratingMax),
+      federation: ratingFederation.trim() || undefined,
+    }),
+    [ratingMin, ratingMax, ratingFederation]
+  );
+  const ratingResults = useMemo(
+    () => searchRatingEntries(ratingEntries, ratingQuery, 25, ratingFilters),
+    [ratingEntries, ratingQuery, ratingFilters]
+  );
+  const hasRatingSearch = !!(
+    ratingQuery.trim() ||
+    ratingMin.trim() ||
+    ratingMax.trim() ||
+    ratingFederation.trim()
   );
 
   const handleAdd = async () => {
@@ -135,6 +272,95 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
     });
   };
 
+  const applyRatingEntry = async (entry: RatingLibraryEntry): Promise<void> => {
+    const existing =
+      (entry.fideId != null
+        ? participants.find((candidate) => candidate.fideId === entry.fideId)
+        : undefined) ??
+      (entry.chessResultsUid != null
+        ? participants.find(
+            (candidate) => candidate.chessResultsUid === entry.chessResultsUid
+          )
+        : undefined) ??
+      participants.find(
+        (candidate) => nameKey(candidate.name) === nameKey(entry.name)
+      );
+    if (existing) {
+      await updateParticipant({
+        ...existing,
+        ...ratingEntryParticipantPatch(entry),
+      });
+    } else {
+      await createParticipant(
+        withInferredPlayerType(
+          ratingEntryToParticipant(
+            entry,
+            tournament.id,
+            participants.length + 1
+          ),
+          tournament
+        )
+      );
+    }
+    setRatingNotice(t('players.ratingEntryApplied', { name: entry.name }));
+  };
+
+  const refreshParticipantsFromRatingLibrary = async (): Promise<void> => {
+    let updated = 0;
+    // Multiple immutable list versions can contain the same person. Refresh
+    // from the newest imported version unless no timestamp is available.
+    const newestFirst = [...ratingEntries].sort(
+      (a, b) => b.importedAt - a.importedAt
+    );
+    const indexNewest = <K,>(
+      keyOf: (entry: RatingLibraryEntry) => K | undefined
+    ): Map<K, RatingLibraryEntry> => {
+      const index = new Map<K, RatingLibraryEntry>();
+      for (const entry of newestFirst) {
+        const key = keyOf(entry);
+        if (key !== undefined && !index.has(key)) index.set(key, entry);
+      }
+      return index;
+    };
+    const byFide = indexNewest((entry) => entry.fideId);
+    const byNational = indexNewest((entry) => entry.nationalId);
+    const byName = indexNewest((entry) => nameKey(entry.name));
+    for (const participant of participants) {
+      const entry =
+        (participant.fideId != null
+          ? byFide.get(participant.fideId)
+          : undefined) ??
+        (participant.nationalId
+          ? byNational.get(participant.nationalId)
+          : undefined) ??
+        byName.get(nameKey(participant.name));
+      if (!entry) continue;
+      await updateParticipant({
+        ...participant,
+        ...ratingEntryParticipantPatch(entry),
+        seed: participant.seed,
+      });
+      updated += 1;
+    }
+    setRatingNotice(t('players.ratingRefreshDone', { count: String(updated) }));
+  };
+
+  const handleImportIntoRatingLibrary = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ): Promise<void> => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await readFileAsText(file);
+    const imported = await swissImportPlayers(text);
+    const count = await importRatingEntries(imported, file.name);
+    const latest = await getRatingEntries();
+    setRatingEntries(latest);
+    setRatingNotice(
+      t('players.ratingLibraryImported', { count: String(count) })
+    );
+    if (ratingLibraryInputRef.current) ratingLibraryInputRef.current.value = '';
+  };
+
   const handleImportRatingList = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
@@ -170,6 +396,21 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
             club: p.club ?? existing.club,
             nationalId: p.national_id ?? existing.nationalId,
             chessResultsUid: p.chess_results_uid ?? existing.chessResultsUid,
+            familyName: p.family_name ?? existing.familyName,
+            givenName: p.given_name ?? existing.givenName,
+            shortName: p.short_name ?? existing.shortName,
+            nationalRating: p.national_rating ?? existing.nationalRating,
+            kFactor: p.k_factor ?? existing.kFactor,
+            playerType: p.player_type ?? existing.playerType,
+            clubNumber: p.club_number ?? existing.clubNumber,
+            clubName: p.club_name ?? existing.clubName,
+            boardNumber: p.board_number ?? existing.boardNumber,
+            teamNumber: p.team_number ?? existing.teamNumber,
+            rankCorrection: p.rank_correction ?? existing.rankCorrection,
+            additionalPoints: p.additional_points ?? existing.additionalPoints,
+            pairingOrder: p.pairing_order ?? existing.pairingOrder,
+            playerStatus: p.status ?? existing.playerStatus,
+            source: p.source ?? existing.source,
           });
           continue;
         }
@@ -186,6 +427,27 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
           club: p.club ?? undefined,
           nationalId: p.national_id ?? undefined,
           chessResultsUid: p.chess_results_uid ?? undefined,
+          familyName: p.family_name ?? undefined,
+          givenName: p.given_name ?? undefined,
+          shortName: p.short_name ?? undefined,
+          nationalRating: p.national_rating ?? undefined,
+          kFactor: p.k_factor ?? undefined,
+          playerType:
+            p.player_type ??
+            inferPlayerType(
+              p.birth_date ?? undefined,
+              tournament.cutoffDate,
+              tournament.ageGroups
+            ),
+          clubNumber: p.club_number ?? undefined,
+          clubName: p.club_name ?? undefined,
+          boardNumber: p.board_number ?? undefined,
+          teamNumber: p.team_number ?? undefined,
+          rankCorrection: p.rank_correction ?? undefined,
+          additionalPoints: p.additional_points ?? undefined,
+          pairingOrder: p.pairing_order ?? undefined,
+          playerStatus: p.status ?? undefined,
+          source: p.source ?? undefined,
         });
         nextSeed += 1;
       }
@@ -244,6 +506,27 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
       club: optionalText(detailsDraft.club),
       nationalId: optionalText(detailsDraft.nationalId),
       chessResultsUid: optionalNumber(detailsDraft.chessResultsUid),
+      familyName: optionalText(detailsDraft.familyName),
+      givenName: optionalText(detailsDraft.givenName),
+      shortName: optionalText(detailsDraft.shortName),
+      nationalRating: optionalNumber(detailsDraft.nationalRating),
+      kFactor: optionalNumber(detailsDraft.kFactor),
+      playerType:
+        optionalText(detailsDraft.playerType) ??
+        inferPlayerType(
+          optionalText(detailsDraft.birthDate),
+          tournament.cutoffDate,
+          tournament.ageGroups
+        ),
+      clubNumber: optionalText(detailsDraft.clubNumber),
+      clubName: optionalText(detailsDraft.clubName),
+      boardNumber: optionalNumber(detailsDraft.boardNumber),
+      teamNumber: optionalNumber(detailsDraft.teamNumber),
+      rankCorrection: optionalNumber(detailsDraft.rankCorrection),
+      additionalPoints: optionalDecimal(detailsDraft.additionalPoints),
+      pairingOrder: optionalNumber(detailsDraft.pairingOrder),
+      playerStatus: optionalText(detailsDraft.playerStatus),
+      source: optionalText(detailsDraft.source),
     });
     setDetailsEditingId(null);
     setDetailsDraft(null);
@@ -383,6 +666,33 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
       label: 'players.chessResultsUid',
       type: 'number',
     },
+    { field: 'familyName', label: 'players.familyName' },
+    { field: 'givenName', label: 'players.givenName' },
+    { field: 'shortName', label: 'players.shortName' },
+    {
+      field: 'nationalRating',
+      label: 'players.nationalRating',
+      type: 'number',
+    },
+    { field: 'kFactor', label: 'players.kFactor', type: 'number' },
+    { field: 'playerType', label: 'players.playerType' },
+    { field: 'clubNumber', label: 'players.clubNumber' },
+    { field: 'clubName', label: 'players.clubName' },
+    { field: 'boardNumber', label: 'players.boardNumber', type: 'number' },
+    { field: 'teamNumber', label: 'players.teamNumber', type: 'number' },
+    {
+      field: 'rankCorrection',
+      label: 'players.rankCorrection',
+      type: 'number',
+    },
+    {
+      field: 'additionalPoints',
+      label: 'players.additionalPoints',
+      type: 'number',
+    },
+    { field: 'pairingOrder', label: 'players.pairingOrder', type: 'number' },
+    { field: 'playerStatus', label: 'players.playerStatus' },
+    { field: 'source', label: 'players.source' },
   ];
 
   return (
@@ -436,6 +746,11 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
           className="hidden"
           aria-label="Import rating list"
         />
+        <button
+          onClick={() => setShowRatingLibrary(!showRatingLibrary)}
+          className="btn btn-ghost btn-sm">
+          {t('players.ratingLibrary')}
+        </button>
         {matches.length === 0 && participants.length >= 2 && (
           <button
             onClick={() => setShowSplit(!showSplit)}
@@ -444,6 +759,109 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
           </button>
         )}
       </div>
+
+      {showRatingLibrary && (
+        <div className="border-base-content/10 bg-base-200 flex flex-col gap-3 rounded-xl border p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={ratingQuery}
+              onChange={(event) => setRatingQuery(event.target.value)}
+              placeholder={t('players.ratingSearch')}
+              className="input input-bordered input-sm min-w-56 flex-1"
+            />
+            <input
+              type="number"
+              value={ratingMin}
+              onChange={(event) => setRatingMin(event.target.value)}
+              placeholder={t('players.ratingMin')}
+              aria-label={t('players.ratingMin')}
+              className="input input-bordered input-sm w-24"
+            />
+            <input
+              type="number"
+              value={ratingMax}
+              onChange={(event) => setRatingMax(event.target.value)}
+              placeholder={t('players.ratingMax')}
+              aria-label={t('players.ratingMax')}
+              className="input input-bordered input-sm w-24"
+            />
+            <input
+              type="text"
+              value={ratingFederation}
+              onChange={(event) => setRatingFederation(event.target.value)}
+              placeholder={t('players.ratingFederation')}
+              aria-label={t('players.ratingFederation')}
+              className="input input-bordered input-sm w-24"
+            />
+            <button
+              onClick={() => ratingLibraryInputRef.current?.click()}
+              className="btn btn-outline btn-sm">
+              {t('players.importIntoRatingLibrary')}
+            </button>
+            <input
+              ref={ratingLibraryInputRef}
+              type="file"
+              accept=".csv,.xml,.trf,.txt"
+              onChange={(event) => void handleImportIntoRatingLibrary(event)}
+              className="hidden"
+              aria-label={t('players.importIntoRatingLibrary')}
+            />
+            <button
+              onClick={() => void refreshParticipantsFromRatingLibrary()}
+              className="btn btn-neutral btn-sm"
+              disabled={
+                ratingEntries.length === 0 || participants.length === 0
+              }>
+              {t('players.refreshFromRatingLibrary')}
+            </button>
+          </div>
+          <p className="text-base-content/60 text-xs">
+            {t('players.ratingLibraryCount', {
+              count: String(ratingEntries.length),
+            })}
+          </p>
+          {ratingNotice && (
+            <p className="text-success text-xs" role="status">
+              {ratingNotice}
+            </p>
+          )}
+          {hasRatingSearch && (
+            <div className="border-base-content/10 divide-base-content/10 max-h-64 divide-y overflow-y-auto rounded-lg border">
+              {ratingResults.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{entry.name}</div>
+                    <div className="text-base-content/50 truncate text-xs">
+                      {[
+                        entry.title,
+                        entry.federation,
+                        entry.club,
+                        entry.listName,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}{' '}
+                      {entry.rating ?? entry.nationalRating ?? ''}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => void applyRatingEntry(entry)}
+                    className="btn btn-primary btn-xs">
+                    {t('players.useRatingEntry')}
+                  </button>
+                </div>
+              ))}
+              {ratingResults.length === 0 && (
+                <div className="text-base-content/50 px-3 py-2 text-sm">
+                  {t('players.ratingNoResults')}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {showSplit && (
         <div className="border-base-content/10 bg-base-200 flex flex-col gap-3 rounded-xl border p-3">

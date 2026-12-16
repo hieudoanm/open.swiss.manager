@@ -1,7 +1,7 @@
 import {
   resolveSwissSlot,
   swissSchedule,
-  swissStandings,
+  swissStandingsConfigured,
   type SwissFormat,
   type SwissScheduleOpts,
   type SwissSlot,
@@ -70,6 +70,7 @@ export const syncSchedule = async (
     third_place: tournament.thirdPlacePlayoff ?? false,
     legs: tournament.legs ?? (format === 'double_round_robin' ? 2 : 1),
     current_round: isSwiss ? completedRounds(matches) : 0,
+    team_points: tournament.teamPoints ?? 'matchpoints',
   };
   const groupName = (gid: string) => groups.find((g) => g.id === gid)?.name;
   const sched = await swissSchedule(
@@ -144,8 +145,15 @@ export const syncSchedule = async (
       const slotW = p1 ? undefined : JSON.stringify(pair.white);
       const slotB = p2 || pair.bye ? undefined : JSON.stringify(pair.black);
 
-      // bye pairs become an automatic completed win (chess convention)
+      // Bye pairs are completed immediately. Individual events normally use
+      // 0/0.5/1 points, while team events may configure arbitrary match or
+      // board points according to the tournament's scoring basis.
       const isByeWin = pair.bye && p1 != null;
+      const isTeam = format === 'team_swiss' || format === 'team_round_robin';
+      const byePoints = isTeam
+        ? (tournament.teamByePoints ?? 2)
+        : (tournament.byePoints ?? 1);
+      const byeWinner = byePoints > 0 ? p1 : null;
 
       const existing = byKey.get(key);
       if (existing) {
@@ -160,8 +168,10 @@ export const syncSchedule = async (
             participant1Id: p1,
             participant2Id: isByeWin ? null : p2,
             status: isByeWin ? 'completed' : existing.status,
-            winnerId: isByeWin ? p1 : existing.winnerId,
-            participant1Score: isByeWin ? 1 : existing.participant1Score,
+            winnerId: isByeWin ? byeWinner : existing.winnerId,
+            participant1Score: isByeWin
+              ? byePoints
+              : existing.participant1Score,
             participant2Score: isByeWin ? 0 : existing.participant2Score,
             slotIndex: i,
             slotW,
@@ -204,9 +214,9 @@ export const syncSchedule = async (
         bracket: pr.bracket ?? undefined,
         participant1Id: p1,
         participant2Id: isByeWin ? null : p2,
-        participant1Score: isByeWin ? 1 : null,
+        participant1Score: isByeWin ? byePoints : null,
         participant2Score: isByeWin ? 0 : null,
-        winnerId: isByeWin ? p1 : null,
+        winnerId: isByeWin ? byeWinner : null,
         status: isByeWin ? 'completed' : 'scheduled',
         slotIndex: i,
         slotW,
@@ -235,56 +245,6 @@ export const resyncAfterResult = async (
   await syncSchedule(tournament, participants, matches, groups);
 };
 
-const directResult = (
-  aId: string | undefined,
-  bId: string | undefined,
-  matches: Match[]
-): number => {
-  if (!aId || !bId) return 0;
-  for (const m of matches) {
-    if (m.status !== 'completed' && m.status !== 'walkover') continue;
-    const ab = m.participant1Id === aId && m.participant2Id === bId;
-    const ba = m.participant1Id === bId && m.participant2Id === aId;
-    if (!ab && !ba) continue;
-    if (m.winnerId === aId) return 1;
-    if (m.winnerId === bId) return -1;
-    const aScore = ab ? m.participant1Score : m.participant2Score;
-    const bScore = ab ? m.participant2Score : m.participant1Score;
-    if (aScore != null && bScore != null && aScore !== bScore) {
-      return aScore > bScore ? 1 : -1;
-    }
-    return 0;
-  }
-  return 0;
-};
-
-const compareStandings = (
-  a: import('./swiss-types').SwissStanding,
-  b: import('./swiss-types').SwissStanding,
-  tiebreakers: NonNullable<Tournament['tiebreakers']>,
-  participants: Participant[],
-  matches: Match[]
-): number => {
-  if (a.points !== b.points) return b.points - a.points;
-  for (const tb of tiebreakers) {
-    let diff = 0;
-    if (tb === 'buchholz') diff = b.buchholz - a.buchholz;
-    if (tb === 'sonneborn-berger')
-      diff = b.sonneborn_berger - a.sonneborn_berger;
-    if (tb === 'average') diff = b.average - a.average;
-    if (tb === 'progress') diff = b.progress - a.progress;
-    if (tb === 'head-to-head') {
-      diff = directResult(
-        participants[a.player.id - 1]?.id,
-        participants[b.player.id - 1]?.id,
-        matches
-      );
-    }
-    if (diff !== 0) return diff;
-  }
-  return (b.player.rating ?? 0) - (a.player.rating ?? 0);
-};
-
 /// swiss-core standings (points + Buchholz/S-B/avg tiebreaks) mapped onto
 /// the app's Standing shape. position = swiss-core rank.
 export const tournamentStandings = async (
@@ -293,28 +253,21 @@ export const tournamentStandings = async (
   matches: Match[],
   groups: Group[]
 ): Promise<Standing[]> => {
-  const table = await swissStandings(
+  const table = await swissStandingsConfigured(
     participants,
     matches,
+    tournament.tiebreakers?.length
+      ? tournament.tiebreakers
+      : ['points', 'buchholz', 'sonneborn-berger', 'average', 'progress'],
     (gid) => groups.find((g) => g.id === gid)?.name,
     tournament.format === 'team-swiss' ||
       tournament.format === 'team-round-robin'
+      ? (tournament.teamPoints ?? 'matchpoints')
+      : false
   );
-  // wasm player.id is the 1-based index into `participants`. Re-apply the
-  // arbiter-selected tiebreak priority here; the engine itself uses the FIDE
-  // conventional Buchholz → Sonneborn-Berger → average → progress ordering.
-  const ordered = [...table].sort((a, b) =>
-    compareStandings(
-      a,
-      b,
-      tournament.tiebreakers?.length
-        ? tournament.tiebreakers
-        : ['buchholz', 'sonneborn-berger', 'average', 'progress'],
-      participants,
-      matches
-    )
-  );
-  return ordered.map((s, index) => ({
+  // swiss-core applies the complete arbiter-selected tie-break sequence.
+  // wasm player.id is the 1-based index into `participants`.
+  return table.map((s, index) => ({
     participantId: participants[s.player.id - 1]?.id ?? '',
     tournamentId: tournament.id,
     played: s.played,
@@ -349,6 +302,7 @@ export const resolvePendingMatches = async (
     third_place: tournament.thirdPlacePlayoff ?? false,
     legs: tournament.legs ?? (format === 'double_round_robin' ? 2 : 1),
     current_round: 0,
+    team_points: tournament.teamPoints ?? 'matchpoints',
   };
   const groupName = (gid: string) => groups.find((g) => g.id === gid)?.name;
   let n = 0;

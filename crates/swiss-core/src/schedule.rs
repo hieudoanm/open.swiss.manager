@@ -878,6 +878,7 @@ mod tests {
                     club: None,
                     national_id: None,
                     chess_results_uid: None,
+                    ..Default::default()
                 },
                 points: 0.0,
                 games: vec![],

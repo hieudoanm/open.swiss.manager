@@ -8,6 +8,80 @@ export type SwissFormat =
   | 'group_stage'
   | 'double_round_robin';
 
+export type SwissTiebreakKey =
+  | 'points'
+  | 'buchholz'
+  | 'buchholz_cut1'
+  | 'buchholz_cut2'
+  | 'median_buchholz'
+  | 'sonneborn_berger'
+  | 'average_opponent_buchholz'
+  | 'progress'
+  | 'progressive_score'
+  | 'direct_encounter'
+  | 'wins'
+  | 'wins_with_black'
+  | 'games_with_black'
+  | 'rating'
+  | 'national_rating'
+  | 'average_opponent_rating'
+  | 'performance_rating'
+  | 'games_played'
+  | 'additional_points'
+  | 'rank_correction';
+
+export interface SwissPlayerAdmin {
+  family_name?: string | null;
+  given_name?: string | null;
+  short_name?: string | null;
+  national_rating?: number | null;
+  k_factor?: number | null;
+  player_type?: string | null;
+  club_number?: string | null;
+  club_name?: string | null;
+  board_number?: number | null;
+  team_number?: number | null;
+  rank_correction?: number | null;
+  additional_points?: number | null;
+  pairing_order?: number | null;
+  status?: string | null;
+  source?: string | null;
+}
+
+export interface SwissRatingCategory {
+  name: string;
+  min_rating?: number | null;
+  max_rating?: number | null;
+  types?: string[];
+  lines?: number;
+}
+
+export interface SwissMoneyPrize {
+  name: string;
+  amount: number;
+  category?: string | null;
+  place?: number | null;
+  ties?: string | null;
+}
+
+export interface SwissTournamentAdmin {
+  tiebreaks?: SwissTiebreakKey[];
+  remarks?: string | null;
+  sites?: string[];
+  round_dates?: string[];
+  age_groups?: string[];
+  cutoff_date?: string | null;
+  bye_points?: number;
+  team_bye_points?: number;
+  sorting?: string;
+  check_board_order?: boolean;
+  team_points?: string;
+  statusline?: string | null;
+  min_games_board_list?: number;
+  rating_categories?: SwissRatingCategory[];
+  money_prizes?: SwissMoneyPrize[];
+}
+
 export interface SwissPlayer {
   id: number;
   name: string;
@@ -24,6 +98,22 @@ export interface SwissPlayer {
   club?: string | null;
   national_id?: string | null;
   chess_results_uid?: number | null;
+  // Flattened PlayerAdmin fields used by swiss-core JSON.
+  family_name?: string | null;
+  given_name?: string | null;
+  short_name?: string | null;
+  national_rating?: number | null;
+  k_factor?: number | null;
+  player_type?: string | null;
+  club_number?: string | null;
+  club_name?: string | null;
+  board_number?: number | null;
+  team_number?: number | null;
+  rank_correction?: number | null;
+  additional_points?: number | null;
+  pairing_order?: number | null;
+  status?: string | null;
+  source?: string | null;
 }
 
 export type SwissGameResultKind =
@@ -35,7 +125,8 @@ export interface SwissGame {
   opponent_name: string;
   color: 'White' | 'Black';
   points: number;
-  kind?: SwissGameResultKind;
+  kind?: SwissGameResultKind | 'pending';
+  moves?: string | null;
 }
 
 export interface SwissTournamentPlayer {
@@ -83,6 +174,8 @@ export interface SwissScheduleOpts {
   third_place?: boolean;
   legs?: number;
   current_round?: number;
+  /** Desktop-only conversion hint for team schedules; not sent to core. */
+  team_points?: 'matchpoints' | 'gamepoints';
 }
 
 export interface SwissStanding {
@@ -97,6 +190,7 @@ export interface SwissStanding {
   drawn: number;
   lost: number;
   rank: number;
+  tiebreak_values?: number[];
 }
 
 export interface SwissTournamentMeta {
@@ -111,6 +205,22 @@ export interface SwissTournamentMeta {
   rounds?: number;
   format?: SwissFormat | null;
   acceleration?: SwissAcceleration;
+  // Flattened TournamentAdmin fields used by swiss-core JSON.
+  tiebreaks?: SwissTiebreakKey[];
+  remarks?: string | null;
+  sites?: string[];
+  round_dates?: string[];
+  age_groups?: string[];
+  cutoff_date?: string | null;
+  bye_points?: number;
+  team_bye_points?: number;
+  sorting?: string;
+  check_board_order?: boolean;
+  team_points?: string;
+  statusline?: string | null;
+  min_games_board_list?: number;
+  rating_categories?: SwissRatingCategory[];
+  money_prizes?: SwissMoneyPrize[];
 }
 
 export interface SwissDownloadedResult {
@@ -139,4 +249,20 @@ export interface SwissImportedPlayer {
   club?: string | null;
   national_id?: string | null;
   chess_results_uid?: number | null;
+  // Flattened PlayerAdmin fields used by swiss-core JSON.
+  family_name?: string | null;
+  given_name?: string | null;
+  short_name?: string | null;
+  national_rating?: number | null;
+  k_factor?: number | null;
+  player_type?: string | null;
+  club_number?: string | null;
+  club_name?: string | null;
+  board_number?: number | null;
+  team_number?: number | null;
+  rank_correction?: number | null;
+  additional_points?: number | null;
+  pairing_order?: number | null;
+  status?: string | null;
+  source?: string | null;
 }

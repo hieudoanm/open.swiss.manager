@@ -8,7 +8,11 @@ SQLite store. No binary of its own.
 - `src/types.rs` — `Format`, `Acceleration`, `Player` (chess metadata,
   national rating ID, and chess-results UID), `TournamentPlayer` (player +
   points + `GameRecord`s, including result kind and optional SAN movetext),
-  `Standing`, `Pairing`, `Bracket`, `GameResultKind`
+  `Standing`, `Pairing`, `Bracket`, `GameResultKind`, prizes/categories
+- `src/admin.rs` — administrative/print lists, prizes, team validation,
+  board-performance reports, and indicative title-norm calculations
+- `src/offline.rs` / `src/pgn.rs` — offline state packages/merges and PGN
+  parse/import/adjustment utilities
 - `src/schedule.rs` — `schedule(format, players, opts) -> Schedule`:
   `PlannedRound`s of `PlannedPair`s whose `Slot`s (`player` / `winner` /
   `loser` / `group_top`) resolve via `Ctx::resolve` against recorded games.
@@ -18,7 +22,9 @@ SQLite store. No binary of its own.
   groups, transpositions, downfloats, colour allocation, optional Baku
   acceleration) + circle-method round-robin; exact FIDE Dutch pairing is
   delegated through `external_pairing.rs` to bbpPairings/JaVaFo
-- `src/tiebreak.rs` — Buchholz, Sonneborn-Berger, average, progress
+- `src/tiebreak.rs` — configurable Buchholz family, Sonneborn-Berger,
+  direct-encounter/progress/black-game/rating tiebreaks; team scores are
+  classified scale-independently using reciprocal game records
 - `src/db.rs` — `Store` (rusqlite, `cfg(not(wasm32))`): tournaments, players,
   games, schedule-driven `pair_round`, `record_result`, `standings`, `export`
 
@@ -26,8 +32,10 @@ SQLite store. No binary of its own.
 
 - Everything is index-based: `Slot::Player.index` and `GroupPlan.members`
   refer to the `players` slice order passed to `schedule()`.
-- Scores are `f64` points (1 / 0.5 / 0); elimination formats treat draws as
-  unresolved (no winner).
+- Individual scores are traditionally `f64` points (1 / 0.5 / 0). Team events
+  may use 2/1/0 match points or arbitrary aggregate game points, so result
+  classification must use reciprocal game records rather than hard-coded
+  equality with `1.0`/`0.5`; elimination formats treat draws as unresolved.
 - `rusqlite` must stay behind `cfg(not(target_arch = "wasm32"))` —
   `swiss-wasm` builds this crate for wasm32.
 - Keep it dependency-light; serde/serde_json/anyhow only.

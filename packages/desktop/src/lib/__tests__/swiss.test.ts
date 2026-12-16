@@ -6,6 +6,14 @@ import {
   swissTournamentMeta,
   toWasmPlayers,
   swissTrf16,
+  normalizeTiebreakers,
+  swissAdjustPgn,
+  swissAdminReport,
+  swissOfflineDiff,
+  swissOfflineMerge,
+  swissOfflinePackage,
+  swissParsePgn,
+  swissPrintLayout,
 } from '@/lib/swiss';
 import type { Match, Participant, Tournament } from '@/types';
 
@@ -137,6 +145,51 @@ describe('swiss import/report wrappers', () => {
     expect(players[0].games[0].kind).toBe('double_forfeit');
   });
 
+  it('serializes national and extended administrative participant metadata', () => {
+    const [player] = toWasmPlayers(
+      [
+        {
+          ...participants[0],
+          nationalId: 'NAT-42',
+          familyName: 'Family',
+          givenName: 'Given',
+          shortName: 'Short',
+          nationalRating: 2050,
+          kFactor: 20,
+          playerType: 'S50',
+          clubNumber: 'CN-7',
+          clubName: 'Club Name',
+          boardNumber: 2,
+          teamNumber: 4,
+          rankCorrection: -1,
+          additionalPoints: 0.5,
+          pairingOrder: 8,
+          playerStatus: '+',
+          source: 'manual',
+        },
+      ],
+      []
+    );
+    expect(player.player).toMatchObject({
+      national_id: 'NAT-42',
+      family_name: 'Family',
+      given_name: 'Given',
+      short_name: 'Short',
+      national_rating: 2050,
+      k_factor: 20,
+      player_type: 'S50',
+      club_number: 'CN-7',
+      club_name: 'Club Name',
+      board_number: 2,
+      team_number: 4,
+      rank_correction: -1,
+      additional_points: 0.5,
+      pairing_order: 8,
+      status: '+',
+      source: 'manual',
+    });
+  });
+
   it('uses 2/1/0 match points for team competitions', () => {
     const players = toWasmPlayers(
       participants.slice(0, 2),
@@ -146,6 +199,44 @@ describe('swiss import/report wrappers', () => {
     );
     expect(players[0].games[0].points).toBe(2);
     expect(players[1].games[0].points).toBe(0);
+  });
+
+  it('preserves aggregate board scores for game-point team competitions', () => {
+    const teamMatch: Match = {
+      ...matches[0],
+      participant1Score: 2.5,
+      participant2Score: 1.5,
+      winnerId: 'p1',
+      status: 'completed',
+    };
+    const players = toWasmPlayers(
+      participants.slice(0, 2),
+      [teamMatch],
+      undefined,
+      'gamepoints'
+    );
+    expect(players[0].games[0].points).toBe(2.5);
+    expect(players[1].games[0].points).toBe(1.5);
+    expect(players[0].points).toBe(2.5);
+  });
+
+  it('preserves configured half and zero bye points', () => {
+    const halfBye: Match = {
+      ...matches[1],
+      participant1Score: 0.5,
+      participant2Score: 0,
+      winnerId: null,
+      status: 'completed',
+    };
+    const zeroBye: Match = {
+      ...matches[1],
+      participant1Score: 0,
+      participant2Score: 0,
+      winnerId: null,
+      status: 'completed',
+    };
+    expect(toWasmPlayers(participants, [halfBye])[2].games[0].points).toBe(0.5);
+    expect(toWasmPlayers(participants, [zeroBye])[2].games[0].points).toBe(0);
   });
 
   it('builds report metadata with dates and falls back to venue', () => {
@@ -241,6 +332,187 @@ describe('swiss import/report wrappers', () => {
     );
     expect(xml).toContain('Uid="101"');
     expect(xml).toContain('Result="D"');
+  });
+
+  it('normalizes legacy and canonical tie-break keys with points first', () => {
+    expect(
+      normalizeTiebreakers([
+        'sonneborn-berger',
+        'head-to-head',
+        'average',
+        'buchholz',
+      ])
+    ).toEqual([
+      'points',
+      'sonneborn_berger',
+      'direct_encounter',
+      'average_opponent_buchholz',
+      'buchholz',
+    ]);
+    expect(normalizeTiebreakers(['points', 'rating'])).toEqual([
+      'points',
+      'rating',
+    ]);
+  });
+
+  it('generates administration reports for configured categories and teams', async () => {
+    const richTournament = tournament({
+      ageGroups: ['U20', 'S50'],
+      cutoffDate: '2026-01-01',
+      ratingCategories: [
+        {
+          name: 'U20',
+          types: ['U20'],
+          lines: 2,
+        },
+      ],
+      moneyPrizes: [
+        {
+          name: 'First',
+          amount: 100,
+          place: 1,
+        },
+      ],
+    });
+    const richParticipants = participants.map((participant, index) => ({
+      ...participant,
+      birthDate: index === 0 ? '2010-01-01' : participant.birthDate,
+      boardNumber: index + 1,
+      teamNumber: 1,
+    }));
+    for (const kind of [
+      'alphabetical',
+      'starting-rank',
+      'pairings',
+      'results',
+      'cross-table',
+      'round-robin-cross-table',
+      'match-cards',
+      'category-prizes',
+      'money-prizes',
+      'pairing-checklist',
+      'team-composition',
+      'board-performance',
+      'team-validation',
+      'title-norms',
+    ] as const) {
+      const html = await swissAdminReport(
+        richTournament,
+        'team_swiss',
+        richParticipants,
+        matches,
+        kind,
+        1
+      );
+      expect(html).toContain('<html');
+    }
+    const categories = await swissAdminReport(
+      richTournament,
+      'team_swiss',
+      richParticipants,
+      matches,
+      'category-prizes',
+      1
+    );
+    expect(categories).toContain('U20');
+  });
+
+  it('includes pending games in professional print layouts', async () => {
+    const pending: Match = {
+      ...matches[0],
+      id: 'pending',
+      round: 2,
+      participant1Score: null,
+      participant2Score: null,
+      winnerId: null,
+      status: 'scheduled',
+    };
+    const sheet = await swissPrintLayout(
+      tournament(),
+      'swiss',
+      participants,
+      [pending],
+      'pairing-sheet',
+      2
+    );
+    expect(sheet).toContain('Alice');
+    expect(sheet).toContain('Bob');
+    const slips = await swissPrintLayout(
+      tournament(),
+      'swiss',
+      participants,
+      [pending],
+      'result-slips',
+      2
+    );
+    expect(slips).toContain('result slips');
+  });
+
+  it('parses and adjusts external PGN files', async () => {
+    const input =
+      '[White "Alice"]\n[Black "Bob"]\n[Round "1"]\n\n1. e4 e5 1-0\n';
+    const parsed = (await swissParsePgn(input)) as Array<{
+      tags: Record<string, string>;
+      movetext: string;
+    }>;
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].tags.White).toBe('Alice');
+    expect(parsed[0].movetext).toContain('e4');
+
+    const adjusted = await swissAdjustPgn(
+      tournament(),
+      'swiss',
+      participants,
+      matches,
+      input,
+      true
+    );
+    expect(adjusted).toContain('[Event "Open Championship"]');
+    expect(adjusted).toContain('1. e4 e5');
+  });
+
+  it('exports, diffs, and merges implementation-neutral offline state', async () => {
+    const packaged = await swissOfflinePackage(
+      tournament(),
+      'swiss',
+      participants,
+      matches
+    );
+    const parsed = JSON.parse(packaged) as {
+      format: string;
+      players: import('@/lib/swiss-types').SwissTournamentPlayer[];
+    };
+    expect(parsed.format).toBe('openswissmanager-offline-tournament');
+    expect(parsed.players.length).toBe(participants.length);
+
+    const remote = JSON.parse(
+      JSON.stringify(parsed.players)
+    ) as typeof parsed.players;
+    remote[0].games = remote[0].games.map((game) => ({
+      ...game,
+      moves: '1. d4 d5',
+    }));
+    const remoteOnly = JSON.parse(
+      JSON.stringify(remote[0])
+    ) as (typeof remote)[number];
+    remoteOnly.player.seed = null;
+    remoteOnly.player.fide_id = null;
+    remoteOnly.player.national_id = null;
+    remoteOnly.player.name = 'Remote Only';
+    remoteOnly.games = [];
+    remote.push(remoteOnly);
+
+    const differences = await swissOfflineDiff({
+      local: parsed.players,
+      remote,
+    });
+    expect(differences.join('\n')).toContain('remote-only player: Remote Only');
+
+    const merged = await swissOfflineMerge({ local: parsed.players, remote });
+    expect(merged[0].games[0]?.moves).toBe('1. e4 e5 2. Nf3 Nc6');
+    expect(merged.some((player) => player.player.name === 'Remote Only')).toBe(
+      true
+    );
   });
 
   it('generates text and HTML/Excel reports', async () => {

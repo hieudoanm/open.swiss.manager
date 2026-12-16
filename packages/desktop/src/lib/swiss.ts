@@ -6,22 +6,31 @@ import type {
   SwissScheduleOpts,
   SwissSlot,
   SwissStanding,
+  SwissTiebreakKey,
   SwissTournamentMeta,
   SwissTournamentPlayer,
 } from './swiss-types';
 import type { Match as AppMatch, Participant as AppParticipant } from '@/types';
 import init, {
+  admin_report_json,
   chess_results_results_json,
   chess_results_xml_json,
   ecf_report_json,
   import_players_json,
   pair_round_json,
+  offline_diff_json,
+  offline_merge_json,
+  offline_package_json,
+  offline_package_with_options_json,
+  pgn_adjust_text,
   pgn_json,
+  pgn_parse_json,
   print_layout_json,
   resolve_slot_json,
   round_robin_json,
   report_json,
   schedule_json,
+  standings_config_json,
   standings_json,
   swiss_manager_xml_json,
   trf16_json,
@@ -79,18 +88,41 @@ interface WasmPlayer {
   games: WasmGame[];
 }
 
+export type SwissTeamPointScoring = boolean | 'matchpoints' | 'gamepoints';
+
+const isTeamFormat = (format: SwissFormat): boolean =>
+  format === 'team_swiss' || format === 'team_round_robin';
+
+/// Resolve the scoring serialization for team tournaments. `true` is kept
+/// for backwards compatibility and means traditional 2/1/0 match points;
+/// `gamepoints` preserves the entered board-score aggregate instead.
+export const teamPointScoring = (
+  format: SwissFormat,
+  basis: 'matchpoints' | 'gamepoints' = 'matchpoints'
+): SwissTeamPointScoring => (isTeamFormat(format) ? basis : false);
+
+const normalizeTeamPointScoring = (
+  scoring: SwissTeamPointScoring
+): 'matchpoints' | 'gamepoints' | null => {
+  if (scoring === true) return 'matchpoints';
+  if (scoring === false) return null;
+  return scoring;
+};
+
 /// Map the app's Participant/Match model onto swiss-core's TournamentPlayer.
-/// participant1 is treated as White; a completed match with equal scores or
-/// no winner is a draw (0.5 each), otherwise winner 1 / loser 0.
+/// participant1 is treated as White. Team events either use 2/1/0 match
+/// points or preserve the board-score aggregate according to `teamPoints`.
 /// `groupName` resolves a participant's groupId to the Group record name.
 export const toWasmPlayers = (
   participants: AppParticipant[],
   matches: AppMatch[],
   groupName?: (groupId: string) => string | undefined,
-  teamMatchPoints = false
+  teamMatchPoints: SwissTeamPointScoring = false
 ): WasmPlayer[] => {
-  const winPoints = teamMatchPoints ? 2 : 1;
-  const drawPoints = teamMatchPoints ? 1 : 0.5;
+  const teamBasis = normalizeTeamPointScoring(teamMatchPoints);
+  const winPoints = teamBasis === 'matchpoints' ? 2 : 1;
+  const drawPoints = teamBasis === 'matchpoints' ? 1 : 0.5;
+  const preserveGamePoints = teamBasis === 'gamepoints';
   const index = new Map(participants.map((p, i) => [p.id, i + 1]));
   const name = new Map(participants.map((p, i) => [i + 1, p.name]));
   const games = new Map<number, WasmGame[]>();
@@ -99,9 +131,19 @@ export const toWasmPlayers = (
     if (m.status !== 'completed' && m.status !== 'walkover') continue;
     const w = index.get(m.participant1Id!);
     if (w === undefined) continue;
-    // bye / walkover-by-null: automatic win, phantom opponent -1
+    // bye / walkover-by-null: phantom opponent -1. Explicit scores carry
+    // configurable zero/half/full byes; legacy rows without a score keep the
+    // traditional automatic win.
     if (m.participant2Id == null) {
-      if (m.winnerId === m.participant1Id || m.status === 'walkover') {
+      const explicitScore =
+        typeof m.participant1Score === 'number' &&
+        Number.isFinite(m.participant1Score)
+          ? m.participant1Score
+          : null;
+      const automaticWin =
+        m.winnerId === m.participant1Id || m.status === 'walkover';
+      const byePoints = explicitScore ?? (automaticWin ? winPoints : null);
+      if (byePoints != null) {
         games.set(w, [
           ...(games.get(w) ?? []),
           {
@@ -109,7 +151,7 @@ export const toWasmPlayers = (
             opponent_id: -1,
             opponent_name: 'BYE',
             color: 'White',
-            points: winPoints,
+            points: byePoints,
           },
         ]);
       }
@@ -128,7 +170,7 @@ export const toWasmPlayers = (
             ? 'white_forfeit_win'
             : 'black_forfeit_win'
         : 'played';
-    const p1Points = doubleForfeit
+    const fallbackP1Points = doubleForfeit
       ? 0
       : draw
         ? drawPoints
@@ -136,11 +178,26 @@ export const toWasmPlayers = (
           ? winPoints
           : 0;
     if (b === undefined) continue;
-    const p2Points = doubleForfeit
+    const fallbackP2Points = doubleForfeit
       ? 0
       : draw
         ? drawPoints
-        : winPoints - p1Points;
+        : winPoints - fallbackP1Points;
+    const hasP1Score =
+      typeof m.participant1Score === 'number' &&
+      Number.isFinite(m.participant1Score);
+    const hasP2Score =
+      typeof m.participant2Score === 'number' &&
+      Number.isFinite(m.participant2Score);
+    const useEnteredGamePoints = preserveGamePoints && kind === 'played';
+    const p1Points =
+      useEnteredGamePoints && hasP1Score
+        ? (m.participant1Score as number)
+        : fallbackP1Points;
+    const p2Points =
+      useEnteredGamePoints && hasP2Score
+        ? (m.participant2Score as number)
+        : fallbackP2Points;
     games.set(w, [
       ...(games.get(w) ?? []),
       {
@@ -185,7 +242,23 @@ export const toWasmPlayers = (
         sex: p.sex ?? null,
         birth_date: p.birthDate ?? null,
         club: p.club ?? null,
+        national_id: p.nationalId ?? null,
         chess_results_uid: p.chessResultsUid ?? null,
+        family_name: p.familyName ?? null,
+        given_name: p.givenName ?? null,
+        short_name: p.shortName ?? null,
+        national_rating: p.nationalRating ?? null,
+        k_factor: p.kFactor ?? null,
+        player_type: p.playerType ?? null,
+        club_number: p.clubNumber ?? null,
+        club_name: p.clubName ?? null,
+        board_number: p.boardNumber ?? null,
+        team_number: p.teamNumber ?? null,
+        rank_correction: p.rankCorrection ?? null,
+        additional_points: p.additionalPoints ?? null,
+        pairing_order: p.pairingOrder ?? null,
+        status: p.playerStatus ?? null,
+        source: p.source ?? null,
       },
       points: gs.reduce((s, g) => s + g.points, 0),
       games: gs,
@@ -197,7 +270,7 @@ const toWasmPlayersWithPending = (
   participants: AppParticipant[],
   matches: AppMatch[],
   groupName?: (groupId: string) => string | undefined,
-  teamMatchPoints = false
+  teamMatchPoints: SwissTeamPointScoring = false
 ): WasmPlayer[] => {
   const players = toWasmPlayers(
     participants,
@@ -249,14 +322,11 @@ export const playersJson = (
   participants: AppParticipant[],
   matches: AppMatch[],
   groupName?: (groupId: string) => string | undefined,
-  teamMatchPoints = false
+  teamMatchPoints: SwissTeamPointScoring = false
 ): string =>
   JSON.stringify(
     toWasmPlayers(participants, matches, groupName, teamMatchPoints)
   );
-
-const isTeamFormat = (format: SwissFormat): boolean =>
-  format === 'team_swiss' || format === 'team_round_robin';
 
 const parseOpts = (opts?: SwissScheduleOpts): string =>
   JSON.stringify({
@@ -277,11 +347,33 @@ export interface SwissPairing {
   group?: string | null;
 }
 
+export const normalizeTiebreakKey = (
+  key: import('@/types').Tiebreaker
+): SwissTiebreakKey => {
+  switch (key) {
+    case 'sonneborn-berger':
+      return 'sonneborn_berger';
+    case 'average':
+      return 'average_opponent_buchholz';
+    case 'head-to-head':
+      return 'direct_encounter';
+    default:
+      return key as SwissTiebreakKey;
+  }
+};
+
+export const normalizeTiebreakers = (
+  keys?: import('@/types').Tiebreaker[]
+): SwissTiebreakKey[] => {
+  const normalized = (keys ?? []).map(normalizeTiebreakKey);
+  return normalized.includes('points') ? normalized : ['points', ...normalized];
+};
+
 export const swissStandings = async (
   participants: AppParticipant[],
   matches: AppMatch[],
   groupName?: (groupId: string) => string | undefined,
-  teamMatchPoints = false
+  teamMatchPoints: SwissTeamPointScoring = false
 ): Promise<SwissStanding[]> => {
   await ensureWasm();
   return JSON.parse(
@@ -291,12 +383,30 @@ export const swissStandings = async (
   ) as SwissStanding[];
 };
 
+/// Standings ordered entirely inside swiss-core using the tournament's
+/// configured tie-break sequence.
+export const swissStandingsConfigured = async (
+  participants: AppParticipant[],
+  matches: AppMatch[],
+  tiebreakers: import('@/types').Tiebreaker[] | undefined,
+  groupName?: (groupId: string) => string | undefined,
+  teamMatchPoints: SwissTeamPointScoring = false
+): Promise<SwissStanding[]> => {
+  await ensureWasm();
+  return JSON.parse(
+    standings_config_json(
+      playersJson(participants, matches, groupName, teamMatchPoints),
+      JSON.stringify(normalizeTiebreakers(tiebreakers))
+    )
+  ) as SwissStanding[];
+};
+
 export const swissPairRound = async (
   participants: AppParticipant[],
   matches: AppMatch[],
   round: number,
   groupName?: (groupId: string) => string | undefined,
-  teamMatchPoints = false
+  teamMatchPoints: SwissTeamPointScoring = false
 ): Promise<SwissPairing[]> => {
   await ensureWasm();
   return JSON.parse(
@@ -330,7 +440,7 @@ export const swissSchedule = async (
     participants,
     matches,
     groupName,
-    isTeamFormat(format)
+    teamPointScoring(format, opts?.team_points)
   );
   return JSON.parse(
     schedule_json(format, pj, parseOpts(opts))
@@ -351,7 +461,7 @@ export const resolveSwissSlot = async (
     participants,
     matches,
     groupName,
-    isTeamFormat(format)
+    teamPointScoring(format, opts?.team_points)
   );
   const out = resolve_slot_json(
     JSON.stringify(slot),
@@ -386,6 +496,21 @@ export const swissTournamentMeta = (
   rounds: tournament.rounds ?? 0,
   format,
   acceleration: tournament.acceleration ?? 'none',
+  tiebreaks: normalizeTiebreakers(tournament.tiebreakers),
+  remarks: tournament.remarks ?? null,
+  sites: tournament.sites ?? [],
+  round_dates: tournament.roundDates ?? [],
+  age_groups: tournament.ageGroups ?? [],
+  cutoff_date: tournament.cutoffDate ?? null,
+  bye_points: tournament.byePoints ?? 1,
+  team_bye_points: tournament.teamByePoints ?? 2,
+  sorting: tournament.sorting ?? 'international',
+  check_board_order: tournament.checkBoardOrder ?? false,
+  team_points: tournament.teamPoints ?? 'matchpoints',
+  statusline: tournament.statusline ?? null,
+  min_games_board_list: tournament.minGamesBoardList ?? 0,
+  rating_categories: tournament.ratingCategories ?? [],
+  money_prizes: tournament.moneyPrizes ?? [],
 });
 
 /// chess-results.com result-upload XML for one round. Players without a
@@ -401,9 +526,13 @@ export const swissChessResultsXml = async (
   groupName?: (groupId: string) => string | undefined
 ): Promise<string> => {
   await ensureWasm();
-  void tournament;
   return chess_results_xml_json(
-    playersJson(participants, matches, groupName, isTeamFormat(format)),
+    playersJson(
+      participants,
+      matches,
+      groupName,
+      teamPointScoring(format, tournament.teamPoints)
+    ),
     tournamentNumber,
     securityId,
     round
@@ -416,11 +545,17 @@ export const swissManagerXml = async (
   participants: AppParticipant[],
   matches: AppMatch[],
   kind: 'players' | 'results',
-  groupName?: (groupId: string) => string | undefined
+  groupName?: (groupId: string) => string | undefined,
+  teamPoints: 'matchpoints' | 'gamepoints' = 'matchpoints'
 ): Promise<string> => {
   await ensureWasm();
   return swiss_manager_xml_json(
-    playersJson(participants, matches, groupName, isTeamFormat(format)),
+    playersJson(
+      participants,
+      matches,
+      groupName,
+      teamPointScoring(format, teamPoints)
+    ),
     kind
   );
 };
@@ -436,7 +571,12 @@ export const swissTrf16 = async (
   await ensureWasm();
   return trf16_json(
     JSON.stringify(swissTournamentMeta(tournament, format)),
-    playersJson(participants, matches, groupName, isTeamFormat(format))
+    playersJson(
+      participants,
+      matches,
+      groupName,
+      teamPointScoring(format, tournament.teamPoints)
+    )
   );
 };
 
@@ -473,7 +613,12 @@ export const swissEcfReport = async (
   await ensureWasm();
   return ecf_report_json(
     JSON.stringify(swissTournamentMeta(tournament, format)),
-    playersJson(participants, matches, groupName, isTeamFormat(format)),
+    playersJson(
+      participants,
+      matches,
+      groupName,
+      teamPointScoring(format, tournament.teamPoints)
+    ),
     JSON.stringify(options)
   );
 };
@@ -489,7 +634,12 @@ export const swissPgn = async (
   await ensureWasm();
   return pgn_json(
     JSON.stringify(swissTournamentMeta(tournament, format)),
-    playersJson(participants, matches, groupName, isTeamFormat(format))
+    playersJson(
+      participants,
+      matches,
+      groupName,
+      teamPointScoring(format, tournament.teamPoints)
+    )
   );
 };
 
@@ -512,7 +662,7 @@ export const swissPrintLayout = async (
         participants,
         matches,
         groupName,
-        isTeamFormat(format)
+        teamPointScoring(format, tournament.teamPoints)
       )
     ),
     kind,
@@ -532,7 +682,133 @@ export const swissReport = async (
   await ensureWasm();
   return report_json(
     JSON.stringify(swissTournamentMeta(tournament, format)),
-    playersJson(participants, matches, groupName, isTeamFormat(format)),
+    playersJson(
+      participants,
+      matches,
+      groupName,
+      teamPointScoring(format, tournament.teamPoints)
+    ),
     kind
   );
+};
+
+export type SwissAdminReportKind =
+  | 'alphabetical'
+  | 'starting-rank'
+  | 'pairings'
+  | 'results'
+  | 'cross-table'
+  | 'round-robin-cross-table'
+  | 'match-cards'
+  | 'category-prizes'
+  | 'money-prizes'
+  | 'pairing-checklist'
+  | 'team-composition'
+  | 'board-performance'
+  | 'team-validation'
+  | 'title-norms';
+
+/// Local administration/print report generated by swiss-core.
+export const swissAdminReport = async (
+  tournament: import('@/types').Tournament,
+  format: SwissFormat,
+  participants: AppParticipant[],
+  matches: AppMatch[],
+  kind: SwissAdminReportKind,
+  round = 1,
+  groupName?: (groupId: string) => string | undefined
+): Promise<string> => {
+  await ensureWasm();
+  return admin_report_json(
+    kind,
+    JSON.stringify(swissTournamentMeta(tournament, format)),
+    playersJson(
+      participants,
+      matches,
+      groupName,
+      teamPointScoring(format, tournament.teamPoints)
+    ),
+    round
+  );
+};
+
+/// Parse PGN into normalized JSON games for inspection/import workflows.
+export const swissParsePgn = async (input: string): Promise<unknown[]> => {
+  await ensureWasm();
+  return JSON.parse(pgn_parse_json(input)) as unknown[];
+};
+
+/// Adjust external PGN metadata against the current tournament.
+export const swissAdjustPgn = async (
+  tournament: import('@/types').Tournament,
+  format: SwissFormat,
+  participants: AppParticipant[],
+  matches: AppMatch[],
+  input: string,
+  ignoreRound = false,
+  groupName?: (groupId: string) => string | undefined
+): Promise<string> => {
+  await ensureWasm();
+  return pgn_adjust_text(
+    JSON.stringify(swissTournamentMeta(tournament, format)),
+    playersJson(
+      participants,
+      matches,
+      groupName,
+      teamPointScoring(format, tournament.teamPoints)
+    ),
+    input,
+    ignoreRound
+  );
+};
+
+/// Export complete offline tournament state as implementation-neutral JSON.
+export const swissOfflinePackage = async (
+  tournament: import('@/types').Tournament,
+  format: SwissFormat,
+  participants: AppParticipant[],
+  matches: AppMatch[],
+  groupName?: (groupId: string) => string | undefined
+): Promise<string> => {
+  await ensureWasm();
+  const players = playersJson(
+    participants,
+    matches,
+    groupName,
+    teamPointScoring(format, tournament.teamPoints)
+  );
+  const meta = JSON.stringify(swissTournamentMeta(tournament, format));
+  const options = JSON.stringify({
+    groups: tournament.groups,
+    third_place: tournament.thirdPlacePlayoff,
+    legs: tournament.legs,
+  });
+  // Older generated WASM packages do not expose the schedule-options wrapper;
+  // retain compatibility while writing complete packages whenever available.
+  return typeof offline_package_with_options_json === 'function'
+    ? offline_package_with_options_json(meta, players, options)
+    : offline_package_json(meta, players);
+};
+
+interface OfflineMergeInput {
+  local: SwissTournamentPlayer[];
+  remote: SwissTournamentPlayer[];
+}
+
+/// Diff two serializations in the shape used by an offline-state package.
+export const swissOfflineDiff = async (
+  input: OfflineMergeInput
+): Promise<string[]> => {
+  await ensureWasm();
+  return JSON.parse(offline_diff_json(JSON.stringify(input))) as string[];
+};
+
+/// Merge remote offline player state into local player state.
+export const swissOfflineMerge = async (
+  input: OfflineMergeInput
+): Promise<SwissTournamentPlayer[]> => {
+  await ensureWasm();
+  return JSON.parse(
+    offline_merge_json(JSON.stringify(input))
+  ) as SwissTournamentPlayer[];
 };

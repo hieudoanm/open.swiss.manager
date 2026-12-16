@@ -66,6 +66,24 @@ describe('TournamentList', () => {
     expect(document.querySelector('.loading-spinner')).toBeInTheDocument();
   });
 
+  it('renders list rows with present and missing participant counts', () => {
+    mockData.tournaments = [
+      tournament(),
+      tournament({ id: 't2', name: 'Open', maxParticipants: 16 }),
+    ];
+    render(
+      <TournamentList
+        loading={false}
+        tournaments={mockData.tournaments}
+        participantCounts={{ t1: 3 }}
+        view="list"
+      />
+    );
+    expect(screen.getByText('3/8')).toBeInTheDocument();
+    expect(screen.getByText('0/16')).toBeInTheDocument();
+    expect(screen.getByText('Open')).toBeInTheDocument();
+  });
+
   it('shows the empty state when there are no tournaments', () => {
     render(
       <TournamentList loading={false} tournaments={[]} participantCounts={{}} />

@@ -47,6 +47,13 @@ jest.mock('next/navigation', () => ({
   useRouter: () => mockRouter,
 }));
 
+const adminControl = (label: string): HTMLElement => {
+  const container = screen.getByText(label).closest('div');
+  const control = container?.querySelector('input, select, textarea');
+  if (!control) throw new Error(`No control found for ${label}`);
+  return control as HTMLElement;
+};
+
 describe('CreatePage', () => {
   beforeEach(() => {
     mockRouter.push.mockClear();
@@ -152,6 +159,117 @@ describe('CreatePage', () => {
           scoringRule: 'standard',
           thirdPlacePlayoff: false,
           tiebreakers: ['buchholz', 'sonneborn-berger', 'average', 'progress'],
+        })
+      )
+    );
+  });
+
+  it('creates a tournament with complete Swiss administration configuration', async () => {
+    render(<CreatePage />);
+    fireEvent.change(screen.getByPlaceholderText('Tournament name'), {
+      target: { value: 'Configured Open' },
+    });
+    fireEvent.change(adminControl('Initial rating sorting'), {
+      target: { value: 'national' },
+    });
+    fireEvent.change(adminControl('Team point basis'), {
+      target: { value: 'gamepoints' },
+    });
+    fireEvent.change(adminControl('Age cutoff date'), {
+      target: { value: '2026-01-01' },
+    });
+    fireEvent.change(adminControl('Bye points'), {
+      target: { value: '0.5' },
+    });
+    fireEvent.change(adminControl('Team bye points'), {
+      target: { value: '0' },
+    });
+    fireEvent.change(adminControl('Min. games for board list'), {
+      target: { value: '4' },
+    });
+    fireEvent.click(screen.getByLabelText('Validate continuous board order'));
+    fireEvent.change(adminControl('Report status line'), {
+      target: { value: 'Chief arbiter decisions are final' },
+    });
+    fireEvent.change(adminControl('Playing sites'), {
+      target: { value: 'Hall A\nHall B' },
+    });
+    fireEvent.change(adminControl('Round dates/times'), {
+      target: { value: '2026-01-02 10:00\n2026-01-02 15:00' },
+    });
+    fireEvent.change(adminControl('Age groups'), {
+      target: { value: 'U12, U20, S50' },
+    });
+    fireEvent.change(adminControl('Private remarks'), {
+      target: { value: 'Use accelerated registration' },
+    });
+    fireEvent.change(adminControl('Rating categories'), {
+      target: {
+        value: 'U20|||U20|2\nAmateur|0|1800||3\nInvalid|\n|bad|ignored|',
+      },
+    });
+    fireEvent.change(adminControl('Money prizes'), {
+      target: {
+        value: 'First|500||1|shared\nBest U20|100|U20|1|split\n',
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() =>
+      expect(mockData.createTournament).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Configured Open',
+          sorting: 'national',
+          teamPoints: 'gamepoints',
+          cutoffDate: '2026-01-01',
+          byePoints: 0.5,
+          teamByePoints: 0,
+          minGamesBoardList: 4,
+          checkBoardOrder: true,
+          statusline: 'Chief arbiter decisions are final',
+          sites: ['Hall A', 'Hall B'],
+          roundDates: ['2026-01-02 10:00', '2026-01-02 15:00'],
+          ageGroups: ['U12', 'U20', 'S50'],
+          remarks: 'Use accelerated registration',
+          ratingCategories: [
+            {
+              name: 'U20',
+              min_rating: undefined,
+              max_rating: undefined,
+              types: ['U20'],
+              lines: 2,
+            },
+            {
+              name: 'Amateur',
+              min_rating: 0,
+              max_rating: 1800,
+              types: [],
+              lines: 3,
+            },
+            {
+              name: 'Invalid',
+              min_rating: undefined,
+              max_rating: undefined,
+              types: [],
+              lines: undefined,
+            },
+          ],
+          moneyPrizes: [
+            {
+              name: 'First',
+              amount: 500,
+              category: undefined,
+              place: 1,
+              ties: 'shared',
+            },
+            {
+              name: 'Best U20',
+              amount: 100,
+              category: 'U20',
+              place: 1,
+              ties: 'split',
+            },
+          ],
         })
       )
     );

@@ -6,8 +6,13 @@ import { downloadFile } from '@/lib/export';
 import { readFileAsText } from '@/lib/import';
 import { toSwissFormat } from '@/lib/schedule';
 import {
+  swissAdminReport,
+  swissAdjustPgn,
   swissChessResultsDownloaded,
   swissChessResultsXml,
+  swissOfflineMerge,
+  swissOfflinePackage,
+  swissParsePgn,
   swissEcfReport,
   swissManagerXml,
   swissPgn,
@@ -33,6 +38,31 @@ const safeName = (name: string): string =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '') || 'tournament';
 
+interface ParsedPgnGame {
+  tags: Record<string, string>;
+  movetext: string;
+  result: string;
+}
+
+interface OfflinePackageFile {
+  format: string;
+  players: import('@/lib/swiss-types').SwissTournamentPlayer[];
+}
+
+const normalizedName = (input: string): string =>
+  input
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .sort()
+    .join(' ');
+
+const bodyOfHtml = (html: string): string => {
+  const match = /<body[^>]*>([\s\S]*)<\/body>/i.exec(html);
+  return match?.[1] ?? html;
+};
+
 export const ReportsView: FC<ReportsViewProps> = ({
   tournament,
   participants,
@@ -40,8 +70,11 @@ export const ReportsView: FC<ReportsViewProps> = ({
   groups,
 }) => {
   const { t } = useI18n();
-  const { updateMatch } = useData();
+  const { updateMatch, updateParticipant, createParticipant, createMatch } =
+    useData();
   const chessResultsHtmlInputRef = useRef<HTMLInputElement>(null);
+  const pgnInputRef = useRef<HTMLInputElement>(null);
+  const offlineInputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -52,6 +85,8 @@ export const ReportsView: FC<ReportsViewProps> = ({
     String(latestRound)
   );
   const [printRound, setPrintRound] = useState(String(latestRound));
+  const [adminKind, setAdminKind] =
+    useState<import('@/lib/swiss').SwissAdminReportKind>('cross-table');
   const [ecfEventCode, setEcfEventCode] = useState('');
   const [ecfResultsOfficer, setEcfResultsOfficer] = useState(
     tournament.chiefArbiter ?? ''
@@ -239,7 +274,8 @@ export const ReportsView: FC<ReportsViewProps> = ({
         participants,
         matches,
         kind,
-        groupName
+        groupName,
+        tournament.teamPoints ?? 'matchpoints'
       );
       downloadFile(
         xml,
@@ -366,6 +402,436 @@ export const ReportsView: FC<ReportsViewProps> = ({
       chessResultsHtmlInputRef.current.value = '';
   };
 
+  const adminReportHtml = async (
+    kind: import('@/lib/swiss').SwissAdminReportKind
+  ): Promise<string> =>
+    swissAdminReport(
+      tournament,
+      format,
+      participants,
+      matches,
+      kind,
+      printRoundNumber(),
+      groupName
+    );
+
+  const downloadAdminReport = (): Promise<void> =>
+    run('admin-report', async () => {
+      const html = await adminReportHtml(adminKind);
+      downloadFile(
+        html,
+        `${base}-${adminKind}.html`,
+        'text/html;charset=utf-8'
+      );
+    });
+
+  const printAdminReport = (): Promise<void> =>
+    run('print-admin-report', async () => {
+      openPrintable(await adminReportHtml(adminKind));
+    });
+
+  const printBatchReports = (): Promise<void> =>
+    run('print-batch', async () => {
+      const kinds: import('@/lib/swiss').SwissAdminReportKind[] = [
+        'alphabetical',
+        'starting-rank',
+        'pairings',
+        'results',
+        'cross-table',
+        'round-robin-cross-table',
+        'match-cards',
+        'category-prizes',
+        'money-prizes',
+        'pairing-checklist',
+        'team-composition',
+        'board-performance',
+        'team-validation',
+        'title-norms',
+      ];
+      const reports: string[] = [];
+      for (const kind of kinds) {
+        reports.push(bodyOfHtml(await adminReportHtml(kind)));
+      }
+      openPrintable(
+        `<!doctype html><html><head><meta charset="utf-8"><title>${base} batch reports</title><style>body{font-family:system-ui,sans-serif;margin:10mm}table{border-collapse:collapse;width:100%;margin:8px 0 18px}th,td{border:1px solid #999;padding:4px 6px;font-size:11px}th{background:#e9eef5}.batch-page{page-break-before:always}.card{display:inline-block;vertical-align:top;width:48%;min-width:300px;border:1px solid #333;margin:5px;padding:10px;page-break-inside:avoid}@media print{@page{size:A4 landscape;margin:9mm}thead{display:table-header-group}tr,.card{page-break-inside:avoid}}</style></head><body>${reports
+          .map((body, index) =>
+            index === 0 ? body : `<div class="batch-page">${body}</div>`
+          )
+          .join('')}</body></html>`
+      );
+    });
+
+  const importPgn = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ): Promise<void> => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    await run('pgn-import', async () => {
+      const input = await readFileAsText(file);
+      const games = (await swissParsePgn(input)) as ParsedPgnGame[];
+      let merged = 0;
+      for (const game of games) {
+        const white = participants.find(
+          (participant) =>
+            normalizedName(participant.name) ===
+            normalizedName(game.tags.White ?? '')
+        );
+        const black = participants.find(
+          (participant) =>
+            normalizedName(participant.name) ===
+            normalizedName(game.tags.Black ?? '')
+        );
+        if (!white || !black) continue;
+        const round = Number.parseInt(game.tags.Round ?? '', 10);
+        const match = matches.find(
+          (candidate) =>
+            (!Number.isFinite(round) || candidate.round === round) &&
+            candidate.participant1Id === white.id &&
+            candidate.participant2Id === black.id
+        );
+        if (!match || !game.movetext.trim()) continue;
+        await updateMatch({ ...match, movesPgn: game.movetext });
+        merged += 1;
+      }
+      const adjusted = await swissAdjustPgn(
+        tournament,
+        format,
+        participants,
+        matches,
+        input,
+        false,
+        groupName
+      );
+      downloadFile(
+        adjusted,
+        `${base}-adjusted.pgn`,
+        'application/x-chess-pgn;charset=utf-8'
+      );
+      setNotice(
+        t('tournament.pgnImportDone', {
+          count: String(merged),
+          games: String(games.length),
+        })
+      );
+    });
+    if (pgnInputRef.current) pgnInputRef.current.value = '';
+  };
+
+  const exportOfflinePackage = (): Promise<void> =>
+    run('offline-export', async () => {
+      const pkg = await swissOfflinePackage(
+        tournament,
+        format,
+        participants,
+        matches,
+        groupName
+      );
+      downloadFile(
+        pkg,
+        `${base}-offline-state.json`,
+        'application/json;charset=utf-8'
+      );
+    });
+
+  const importOfflinePackage = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ): Promise<void> => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    await run('offline-import', async () => {
+      const remote = JSON.parse(
+        await readFileAsText(file)
+      ) as OfflinePackageFile;
+      if (remote.format !== 'openswissmanager-offline-tournament') {
+        throw new Error('Not an OpenSwissManager offline tournament package');
+      }
+      const local = JSON.parse(
+        await swissOfflinePackage(
+          tournament,
+          format,
+          participants,
+          matches,
+          groupName
+        )
+      ) as OfflinePackageFile;
+      const mergedPlayers = await swissOfflineMerge({
+        local: local.players,
+        remote: remote.players,
+      });
+      let updatedGames = 0;
+      let updatedPlayers = 0;
+      // swiss-core merge output uses 1-based positional player ids. Build a
+      // position map first (instead of mutating the React props array) so
+      // newly created remote players can reference each other in either order.
+      const participantByPosition = new Map<number, Participant>();
+      participants.forEach((participant, index) => {
+        participantByPosition.set(index + 1, participant);
+      });
+
+      for (const mergedPlayer of mergedPlayers) {
+        let participant = participantByPosition.get(mergedPlayer.player.id);
+        if (!participant) {
+          participant = await createParticipant({
+            tournamentId: tournament.id,
+            name: mergedPlayer.player.name,
+            seed: mergedPlayer.player.seed ?? participants.length + 1,
+            title: mergedPlayer.player.title ?? undefined,
+            rating: mergedPlayer.player.rating ?? undefined,
+            fideId: mergedPlayer.player.fide_id ?? undefined,
+            federation: mergedPlayer.player.federation ?? undefined,
+            sex: mergedPlayer.player.sex ?? undefined,
+            birthDate: mergedPlayer.player.birth_date ?? undefined,
+            club: mergedPlayer.player.club ?? undefined,
+            nationalId: mergedPlayer.player.national_id ?? undefined,
+            chessResultsUid: mergedPlayer.player.chess_results_uid ?? undefined,
+            familyName: mergedPlayer.player.family_name ?? undefined,
+            givenName: mergedPlayer.player.given_name ?? undefined,
+            shortName: mergedPlayer.player.short_name ?? undefined,
+            nationalRating: mergedPlayer.player.national_rating ?? undefined,
+            kFactor: mergedPlayer.player.k_factor ?? undefined,
+            playerType: mergedPlayer.player.player_type ?? undefined,
+            clubNumber: mergedPlayer.player.club_number ?? undefined,
+            clubName: mergedPlayer.player.club_name ?? undefined,
+            boardNumber: mergedPlayer.player.board_number ?? undefined,
+            teamNumber: mergedPlayer.player.team_number ?? undefined,
+            rankCorrection: mergedPlayer.player.rank_correction ?? undefined,
+            additionalPoints:
+              mergedPlayer.player.additional_points ?? undefined,
+            pairingOrder: mergedPlayer.player.pairing_order ?? undefined,
+            playerStatus: mergedPlayer.player.status ?? undefined,
+            source: mergedPlayer.player.source ?? 'offline-package',
+          });
+          participantByPosition.set(mergedPlayer.player.id, participant);
+          updatedPlayers += 1;
+          continue;
+        }
+        const existingParticipant = participant;
+        // Offline copies are synchronized conservatively: existing local
+        // values win, while metadata absent locally is filled from the remote
+        // package. This mirrors swiss-core's merge_players semantics.
+        const patch: Partial<Participant> = {
+          title:
+            existingParticipant.title ?? mergedPlayer.player.title ?? undefined,
+          rating:
+            existingParticipant.rating ??
+            mergedPlayer.player.rating ??
+            undefined,
+          fideId:
+            existingParticipant.fideId ??
+            mergedPlayer.player.fide_id ??
+            undefined,
+          federation:
+            existingParticipant.federation ??
+            mergedPlayer.player.federation ??
+            undefined,
+          sex: existingParticipant.sex ?? mergedPlayer.player.sex ?? undefined,
+          birthDate:
+            existingParticipant.birthDate ??
+            mergedPlayer.player.birth_date ??
+            undefined,
+          club:
+            existingParticipant.club ?? mergedPlayer.player.club ?? undefined,
+          nationalId:
+            existingParticipant.nationalId ??
+            mergedPlayer.player.national_id ??
+            undefined,
+          chessResultsUid:
+            existingParticipant.chessResultsUid ??
+            mergedPlayer.player.chess_results_uid ??
+            undefined,
+          familyName:
+            existingParticipant.familyName ??
+            mergedPlayer.player.family_name ??
+            undefined,
+          givenName:
+            existingParticipant.givenName ??
+            mergedPlayer.player.given_name ??
+            undefined,
+          shortName:
+            existingParticipant.shortName ??
+            mergedPlayer.player.short_name ??
+            undefined,
+          nationalRating:
+            existingParticipant.nationalRating ??
+            mergedPlayer.player.national_rating ??
+            undefined,
+          kFactor:
+            existingParticipant.kFactor ??
+            mergedPlayer.player.k_factor ??
+            undefined,
+          playerType:
+            existingParticipant.playerType ??
+            mergedPlayer.player.player_type ??
+            undefined,
+          clubNumber:
+            existingParticipant.clubNumber ??
+            mergedPlayer.player.club_number ??
+            undefined,
+          clubName:
+            existingParticipant.clubName ??
+            mergedPlayer.player.club_name ??
+            undefined,
+          boardNumber:
+            existingParticipant.boardNumber ??
+            mergedPlayer.player.board_number ??
+            undefined,
+          teamNumber:
+            existingParticipant.teamNumber ??
+            mergedPlayer.player.team_number ??
+            undefined,
+          rankCorrection:
+            existingParticipant.rankCorrection ??
+            mergedPlayer.player.rank_correction ??
+            undefined,
+          additionalPoints:
+            existingParticipant.additionalPoints ??
+            mergedPlayer.player.additional_points ??
+            undefined,
+          pairingOrder:
+            existingParticipant.pairingOrder ??
+            mergedPlayer.player.pairing_order ??
+            undefined,
+          playerStatus:
+            existingParticipant.playerStatus ??
+            mergedPlayer.player.status ??
+            undefined,
+          source:
+            existingParticipant.source ??
+            mergedPlayer.player.source ??
+            undefined,
+        };
+        const changed = Object.entries(patch).some(([key, value]) => {
+          const current = existingParticipant[key as keyof Participant];
+          return value !== undefined && current == null;
+        });
+        if (changed) {
+          participant = await updateParticipant({
+            ...existingParticipant,
+            ...patch,
+          });
+          participantByPosition.set(mergedPlayer.player.id, participant);
+          updatedPlayers += 1;
+        }
+      }
+
+      const isTeam =
+        tournament.format === 'team-swiss' ||
+        tournament.format === 'team-round-robin';
+      const teamMatchPoints = isTeam && tournament.teamPoints !== 'gamepoints';
+      const matchPointWin = teamMatchPoints ? 2 : 1;
+      const fallbackDrawPoints = teamMatchPoints ? 1 : 0.5;
+      const localMatches = [...matches];
+      const mergedById = new Map(
+        mergedPlayers.map((player) => [player.player.id, player])
+      );
+
+      for (const mergedPlayer of mergedPlayers) {
+        const participant = participantByPosition.get(mergedPlayer.player.id);
+        if (!participant) continue;
+        for (const game of mergedPlayer.games) {
+          // Game records are symmetric. Processing only White records avoids
+          // double-entry while still covering both ordinary pairings and byes
+          // (which are stored as a White record with opponent -1).
+          if (game.color !== 'White') continue;
+          const black =
+            game.opponent_id >= 0
+              ? participantByPosition.get(game.opponent_id)
+              : undefined;
+          if (game.opponent_id >= 0 && !black) continue;
+          let match = localMatches.find(
+            (candidate) =>
+              candidate.round === game.round &&
+              candidate.participant1Id === participant.id &&
+              candidate.participant2Id === (black?.id ?? null)
+          );
+          if (!match) {
+            // A synchronizing arbiter may have paired a round on another
+            // computer before copying the package. Recreate pairings missing
+            // locally instead of silently dropping their results.
+            match = await createMatch({
+              tournamentId: tournament.id,
+              round: game.round,
+              participant1Id: participant.id,
+              participant2Id: black?.id ?? null,
+              participant1Score: null,
+              participant2Score: null,
+              winnerId: null,
+              status: 'scheduled',
+            });
+            localMatches.push(match);
+          }
+          // Read the opponent's corresponding record so game-point team
+          // matches keep their real board-score aggregate instead of guessing
+          // a 1/0 result.
+          const opponentPlayer =
+            game.opponent_id >= 0
+              ? mergedById.get(game.opponent_id)
+              : undefined;
+          const opponentGame = opponentPlayer?.games.find(
+            (candidate) =>
+              candidate.round === game.round &&
+              candidate.opponent_id === mergedPlayer.player.id
+          );
+          const opponentPoints =
+            game.opponent_id >= 0 ? opponentGame?.points : null;
+          const draw =
+            game.kind === 'double_forfeit' ||
+            (opponentPoints != null
+              ? Math.abs(game.points - opponentPoints) < 0.001
+              : game.points === fallbackDrawPoints);
+          const blackWins =
+            opponentPoints != null
+              ? game.points < opponentPoints
+              : game.points === 0 && game.opponent_id >= 0;
+          const fallbackOpponentPoints = draw
+            ? game.points
+            : blackWins
+              ? matchPointWin
+              : 0;
+          const isResult = game.kind !== 'pending';
+          const unplayed =
+            game.kind === 'white_forfeit_win' ||
+            game.kind === 'black_forfeit_win' ||
+            game.kind === 'double_forfeit';
+          const updated = await updateMatch({
+            ...match,
+            movesPgn: match.movesPgn ?? game.moves ?? undefined,
+            participant1Score: isResult ? game.points : match.participant1Score,
+            participant2Score: isResult
+              ? game.opponent_id >= 0
+                ? (opponentPoints ?? fallbackOpponentPoints)
+                : 0
+              : match.participant2Score,
+            winnerId: !isResult
+              ? match.winnerId
+              : draw || game.kind === 'double_forfeit'
+                ? null
+                : blackWins
+                  ? (black?.id ?? null)
+                  : participant.id,
+            status: isResult
+              ? unplayed
+                ? 'walkover'
+                : 'completed'
+              : match.status,
+          });
+          const existingIndex = localMatches.findIndex(
+            (m) => m.id === updated.id
+          );
+          if (existingIndex >= 0) localMatches[existingIndex] = updated;
+          updatedGames += 1;
+        }
+      }
+      setNotice(
+        t('tournament.offlineImportDone', {
+          games: String(updatedGames),
+          players: String(updatedPlayers),
+        })
+      );
+    });
+    if (offlineInputRef.current) offlineInputRef.current.value = '';
+  };
+
   const printReport = (): Promise<void> =>
     run('print', async () => {
       const report = await swissReport(
@@ -384,6 +850,29 @@ export const ReportsView: FC<ReportsViewProps> = ({
       win.focus();
       win.print();
     });
+
+  const adminKinds: {
+    kind: import('@/lib/swiss').SwissAdminReportKind;
+    label: Parameters<typeof t>[0];
+  }[] = [
+    { kind: 'alphabetical', label: 'tournament.report.alphabetical' },
+    { kind: 'starting-rank', label: 'tournament.report.starting-rank' },
+    { kind: 'pairings', label: 'tournament.report.pairings' },
+    { kind: 'results', label: 'tournament.report.results' },
+    { kind: 'cross-table', label: 'tournament.report.cross-table' },
+    {
+      kind: 'round-robin-cross-table',
+      label: 'tournament.report.round-robin-cross-table',
+    },
+    { kind: 'match-cards', label: 'tournament.report.match-cards' },
+    { kind: 'category-prizes', label: 'tournament.report.category-prizes' },
+    { kind: 'money-prizes', label: 'tournament.report.money-prizes' },
+    { kind: 'pairing-checklist', label: 'tournament.report.pairing-checklist' },
+    { kind: 'team-composition', label: 'tournament.report.team-composition' },
+    { kind: 'board-performance', label: 'tournament.report.board-performance' },
+    { kind: 'team-validation', label: 'tournament.report.team-validation' },
+    { kind: 'title-norms', label: 'tournament.report.title-norms' },
+  ];
 
   const buttons: {
     key: string;
@@ -505,6 +994,64 @@ export const ReportsView: FC<ReportsViewProps> = ({
             {t('tournament.exportEcf')}
           </button>
         </details>
+      </div>
+
+      <div className="border-base-content/10 bg-base-200 rounded-2xl border p-4">
+        <h3 className="mb-2 font-semibold">{t('tournament.adminReports')}</h3>
+        <p className="text-base-content/60 mb-4 text-sm">
+          {t('tournament.adminReportsHelp')}
+        </p>
+        <div className="mb-3 grid gap-3 md:grid-cols-2">
+          <label className="form-control">
+            <span className="label-text mb-1">
+              {t('tournament.reportKind')}
+            </span>
+            <select
+              className="select select-bordered select-sm"
+              value={adminKind}
+              onChange={(event) =>
+                setAdminKind(
+                  event.target
+                    .value as import('@/lib/swiss').SwissAdminReportKind
+                )
+              }>
+              {adminKinds.map(({ kind, label }) => (
+                <option key={kind} value={kind}>
+                  {t(label)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => void downloadAdminReport()}
+            disabled={busy !== null || participants.length === 0}
+            className="btn btn-outline btn-sm">
+            {busy === 'admin-report' ? (
+              <span className="loading loading-spinner loading-xs" />
+            ) : null}
+            {t('tournament.downloadAdminReport')}
+          </button>
+          <button
+            onClick={() => void printAdminReport()}
+            disabled={busy !== null || participants.length === 0}
+            className="btn btn-neutral btn-sm">
+            {busy === 'print-admin-report' ? (
+              <span className="loading loading-spinner loading-xs" />
+            ) : null}
+            {t('tournament.printAdminReport')}
+          </button>
+          <button
+            onClick={() => void printBatchReports()}
+            disabled={busy !== null || participants.length === 0}
+            className="btn btn-primary btn-sm">
+            {busy === 'print-batch' ? (
+              <span className="loading loading-spinner loading-xs" />
+            ) : null}
+            {t('tournament.printBatch')}
+          </button>
+        </div>
       </div>
 
       <div className="border-base-content/10 bg-base-200 rounded-2xl border p-4">
@@ -669,6 +1216,66 @@ export const ReportsView: FC<ReportsViewProps> = ({
             {t('tournament.importChessResultsHtml')}
           </button>
           {notice && <p className="text-success mt-3 text-sm">{notice}</p>}
+        </div>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="border-base-content/10 bg-base-200 rounded-2xl border p-4">
+          <h3 className="mb-2 font-semibold">{t('tournament.pgnWorkflow')}</h3>
+          <p className="text-base-content/60 mb-4 text-sm">
+            {t('tournament.pgnWorkflowHelp')}
+          </p>
+          <input
+            ref={pgnInputRef}
+            type="file"
+            accept=".pgn,text/plain,application/x-chess-pgn"
+            className="hidden"
+            aria-label={t('tournament.importPgn')}
+            onChange={(event) => void importPgn(event)}
+          />
+          <button
+            onClick={() => pgnInputRef.current?.click()}
+            disabled={busy !== null || participants.length === 0}
+            className="btn btn-outline btn-sm">
+            {busy === 'pgn-import' ? (
+              <span className="loading loading-spinner loading-xs" />
+            ) : null}
+            {t('tournament.importPgn')}
+          </button>
+        </div>
+
+        <div className="border-base-content/10 bg-base-200 rounded-2xl border p-4">
+          <h3 className="mb-2 font-semibold">{t('tournament.offlineState')}</h3>
+          <p className="text-base-content/60 mb-4 text-sm">
+            {t('tournament.offlineStateHelp')}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => void exportOfflinePackage()}
+              disabled={busy !== null || participants.length === 0}
+              className="btn btn-neutral btn-sm">
+              {busy === 'offline-export' ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : null}
+              {t('tournament.exportOffline')}
+            </button>
+            <input
+              ref={offlineInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              aria-label={t('tournament.importOffline')}
+              onChange={(event) => void importOfflinePackage(event)}
+            />
+            <button
+              onClick={() => offlineInputRef.current?.click()}
+              disabled={busy !== null || participants.length === 0}
+              className="btn btn-outline btn-sm">
+              {busy === 'offline-import' ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : null}
+              {t('tournament.importOffline')}
+            </button>
+          </div>
         </div>
       </div>
     </div>

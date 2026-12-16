@@ -1,6 +1,15 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const admin_report_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number
+) => [number, number, number, number];
 export const chess_results_results_json: (
   a: number,
   b: number,
@@ -27,6 +36,28 @@ export const import_players_json: (
   a: number,
   b: number
 ) => [number, number, number, number];
+export const offline_diff_json: (
+  a: number,
+  b: number
+) => [number, number, number, number];
+export const offline_merge_json: (
+  a: number,
+  b: number
+) => [number, number, number, number];
+export const offline_package_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number
+) => [number, number, number, number];
+export const offline_package_with_options_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number
+) => [number, number, number, number];
 export const pair_round_json: (
   a: number,
   b: number,
@@ -40,11 +71,24 @@ export const pair_round_options_json: (
   e: number,
   f: number
 ) => [number, number, number, number];
+export const pgn_adjust_text: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number
+) => [number, number, number, number];
 export const pgn_json: (
   a: number,
   b: number,
   c: number,
   d: number
+) => [number, number, number, number];
+export const pgn_parse_json: (
+  a: number,
+  b: number
 ) => [number, number, number, number];
 export const print_layout_json: (
   a: number,
@@ -85,6 +129,12 @@ export const schedule_json: (
   d: number,
   e: number,
   f: number
+) => [number, number, number, number];
+export const standings_config_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number
 ) => [number, number, number, number];
 export const standings_json: (
   a: number,

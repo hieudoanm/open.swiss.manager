@@ -4,8 +4,8 @@ use crate::report::TournamentMeta;
 use crate::schedule::{self, Ctx, ScheduleOpts};
 use crate::tiebreak;
 use crate::types::{
-    Acceleration, Color, Format, GameRecord, GameResultKind, Pairing, Player, Standing,
-    TournamentPlayer,
+    Acceleration, Color, Format, GameRecord, GameResultKind, Pairing, Player, RatingListEntry,
+    Standing, TournamentPlayer,
 };
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
@@ -17,10 +17,21 @@ pub struct Store {
 /// (id, name, format, rounds, current_round)
 pub type TournamentInfo = (i64, String, Format, u32, u32);
 
+/// Locally installed rating-list version summary.
+pub type RatingListSummary = (i64, String, Option<String>, usize, String);
+
 /// (white name, black name or None for bye, result or None if pending)
 pub type RoundRow = (String, Option<String>, Option<String>);
 
-type StoredGameRow = (u32, i64, Option<i64>, Option<String>, Option<String>);
+type StoredGameRow = (
+    u32,
+    i64,
+    Option<i64>,
+    Option<String>,
+    Option<String>,
+    Option<f64>,
+    Option<f64>,
+);
 
 /// Stored pairing options for schedule-driven formats.
 #[derive(Clone, Copy)]
@@ -86,8 +97,21 @@ impl Store {
                id INTEGER PRIMARY KEY, tournament_id INTEGER NOT NULL,
                round INTEGER NOT NULL, white_id INTEGER NOT NULL,
                black_id INTEGER, result TEXT, moves TEXT,
+               white_points REAL, black_points REAL,
                bracket TEXT, grp TEXT,
-               UNIQUE(tournament_id, round, white_id));",
+               UNIQUE(tournament_id, round, white_id));
+             CREATE TABLE IF NOT EXISTS rating_lists(
+               id INTEGER PRIMARY KEY, name TEXT NOT NULL, source TEXT,
+               imported_at TEXT NOT NULL DEFAULT (datetime('now')));
+             CREATE TABLE IF NOT EXISTS rating_entries(
+               id INTEGER PRIMARY KEY, list_id INTEGER NOT NULL,
+               name TEXT NOT NULL, title TEXT, rating INTEGER, fide_id INTEGER,
+               federation TEXT, sex TEXT, birth_date TEXT, club TEXT,
+               national_id TEXT, admin_json TEXT,
+               FOREIGN KEY(list_id) REFERENCES rating_lists(id));
+             CREATE INDEX IF NOT EXISTS idx_rating_entries_name ON rating_entries(name);
+             CREATE INDEX IF NOT EXISTS idx_rating_entries_fide ON rating_entries(fide_id);
+             CREATE INDEX IF NOT EXISTS idx_rating_entries_national ON rating_entries(national_id)",
         )?;
         // v1 → v2 migration for existing databases
         ensure_column(&conn, "players", "seed", "seed INTEGER")?;
@@ -132,7 +156,11 @@ impl Store {
             "acceleration",
             "acceleration TEXT NOT NULL DEFAULT 'none'",
         )?;
+        ensure_column(&conn, "players", "admin_json", "admin_json TEXT")?;
+        ensure_column(&conn, "tournaments", "admin_json", "admin_json TEXT")?;
         ensure_column(&conn, "games", "moves", "moves TEXT")?;
+        ensure_column(&conn, "games", "white_points", "white_points REAL")?;
+        ensure_column(&conn, "games", "black_points", "black_points REAL")?;
         ensure_column(&conn, "games", "bracket", "bracket TEXT")?;
         ensure_column(&conn, "games", "grp", "grp TEXT")?;
         ensure_column(
@@ -187,7 +215,7 @@ impl Store {
         legs: u32,
     ) -> Result<i64> {
         self.conn.execute(
-            "INSERT INTO tournaments(name, format, rounds, acceleration, groups_n, third_place, legs, city, federation, start_date, end_date, chief_arbiter, deputy_arbiter, time_control) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+            "INSERT INTO tournaments(name, format, rounds, acceleration, groups_n, third_place, legs, city, federation, start_date, end_date, chief_arbiter, deputy_arbiter, time_control, admin_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
             params![
                 meta.name,
                 format.as_str(),
@@ -202,7 +230,8 @@ impl Store {
                 meta.end_date,
                 meta.chief_arbiter,
                 meta.deputy_arbiter,
-                meta.time_control
+                meta.time_control,
+                serde_json::to_string(&meta.admin).ok()
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
@@ -245,7 +274,7 @@ impl Store {
     pub fn tournament_meta(&self, tid: i64) -> Result<TournamentMeta> {
         self.conn
             .query_row(
-                "SELECT name, city, federation, start_date, end_date, chief_arbiter, deputy_arbiter, time_control, rounds, format, acceleration FROM tournaments WHERE id=?1",
+                "SELECT name, city, federation, start_date, end_date, chief_arbiter, deputy_arbiter, time_control, rounds, format, acceleration, admin_json FROM tournaments WHERE id=?1",
                 params![tid],
                 |r| {
                     let format = Format::parse(&r.get::<_, String>(9)?).unwrap_or(Format::Swiss);
@@ -262,10 +291,21 @@ impl Store {
                         format: Some(format),
                         acceleration: Acceleration::parse(&r.get::<_, String>(10)?)
                             .unwrap_or(Acceleration::None),
+                        admin: r
+                            .get::<_, Option<String>>(11)?
+                            .and_then(|json| serde_json::from_str(&json).ok())
+                            .unwrap_or_default(),
                     })
                 },
             )
             .with_context(|| format!("tournament {} not found", tid))
+    }
+
+    /// Format creation options needed to reproduce deterministic schedules in
+    /// offline-state packages: group count, third-place playoff, and RR legs.
+    pub fn schedule_options(&self, tid: i64) -> Result<(usize, bool, u32)> {
+        let opts = self.opts(tid)?;
+        Ok((opts.groups, opts.third_place, opts.legs))
     }
 
     fn opts(&self, tid: i64) -> Result<Opts> {
@@ -328,11 +368,97 @@ impl Store {
         national_id: Option<&str>,
         chess_results_uid: Option<i64>,
     ) -> Result<i64> {
+        let player = Player {
+            name: name.to_string(),
+            title: title.map(str::to_string),
+            rating,
+            fide_id,
+            seed,
+            group: group.map(str::to_string),
+            federation: federation.map(str::to_string),
+            sex: sex.map(str::to_string),
+            birth_date: birth_date.map(str::to_string),
+            club: club.map(str::to_string),
+            national_id: national_id.map(str::to_string),
+            chess_results_uid,
+            ..Default::default()
+        };
+        self.add_player_record(tid, &player)
+    }
+
+    /// Add a complete player record, preserving flattened administrative
+    /// metadata in a JSON column for forward-compatible evolution.
+    pub fn add_player_record(&self, tid: i64, player: &Player) -> Result<i64> {
         self.conn.execute(
-            "INSERT INTO players(tournament_id, name, title, rating, fide_id, seed, grp, federation, sex, birth_date, club, national_id, chess_results_uid) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-            params![tid, name, title, rating, fide_id, seed, group, federation, sex, birth_date, club, national_id, chess_results_uid],
+            "INSERT INTO players(tournament_id, name, title, rating, fide_id, seed, grp, federation, sex, birth_date, club, national_id, chess_results_uid, admin_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+            params![
+                tid,
+                player.name,
+                player.title,
+                player.rating,
+                player.fide_id,
+                player.seed,
+                player.group,
+                player.federation,
+                player.sex,
+                player.birth_date,
+                player.club,
+                player.national_id,
+                player.chess_results_uid,
+                serde_json::to_string(&player.admin).ok()
+            ],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Replace a player's mutable administrative/identity metadata by database id.
+    pub fn update_player_record(&self, player: &Player) -> Result<()> {
+        self.conn.execute(
+            "UPDATE players SET name=?2,title=?3,rating=?4,fide_id=?5,seed=?6,grp=?7,federation=?8,sex=?9,birth_date=?10,club=?11,national_id=?12,chess_results_uid=?13,admin_json=?14 WHERE id=?1",
+            params![
+                player.id,
+                player.name,
+                player.title,
+                player.rating,
+                player.fide_id,
+                player.seed,
+                player.group,
+                player.federation,
+                player.sex,
+                player.birth_date,
+                player.club,
+                player.national_id,
+                player.chess_results_uid,
+                serde_json::to_string(&player.admin).ok()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Merge a JSON object into a tournament's structured admin metadata. Keys
+    /// use the serialized TournamentAdmin field names.
+    pub fn update_tournament_admin_json(&self, tid: i64, json: &str) -> Result<()> {
+        let mut admin: crate::types::TournamentAdmin = serde_json::from_str(json)
+            .with_context(|| "tournament admin JSON must use TournamentAdmin field names")?;
+        if admin.tiebreaks.is_empty() {
+            admin.tiebreaks = crate::types::default_tiebreaks();
+        }
+        self.conn.execute(
+            "UPDATE tournaments SET admin_json=?2 WHERE id=?1",
+            params![tid, serde_json::to_string(&admin)?],
+        )?;
+        Ok(())
+    }
+
+    /// Merge a JSON object into a player's structured admin metadata.
+    pub fn update_player_admin_json(&self, player_id: i64, json: &str) -> Result<()> {
+        let admin: crate::types::PlayerAdmin = serde_json::from_str(json)
+            .with_context(|| "player admin JSON must use PlayerAdmin field names")?;
+        self.conn.execute(
+            "UPDATE players SET admin_json=?2 WHERE id=?1",
+            params![player_id, serde_json::to_string(&admin)?],
+        )?;
+        Ok(())
     }
 
     /// Attach a chess-results.com `Uid` to an already registered player.
@@ -365,7 +491,7 @@ impl Store {
 
     pub fn players(&self, tid: i64) -> Result<Vec<Player>> {
         let mut st = self.conn.prepare(
-            "SELECT id, name, title, rating, fide_id, seed, grp, active, withdrawn_round, federation, sex, birth_date, club, national_id, chess_results_uid FROM players WHERE tournament_id=?1 ORDER BY id",
+            "SELECT id, name, title, rating, fide_id, seed, grp, active, withdrawn_round, federation, sex, birth_date, club, national_id, chess_results_uid, admin_json FROM players WHERE tournament_id=?1 ORDER BY id",
         )?;
         let rows = st.query_map(params![tid], |r| {
             Ok(Player {
@@ -384,6 +510,10 @@ impl Store {
                 club: r.get(12)?,
                 national_id: r.get(13)?,
                 chess_results_uid: r.get(14)?,
+                admin: r
+                    .get::<_, Option<String>>(15)?
+                    .and_then(|json| serde_json::from_str(&json).ok())
+                    .unwrap_or_default(),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -392,9 +522,19 @@ impl Store {
     /// Players with points and per-player game history.
     pub fn tournament_players(&self, tid: i64) -> Result<Vec<TournamentPlayer>> {
         let players = self.players(tid)?;
-        // (round, white_id, black_id, result, moves)
+        let (_, format, _, _) = self.tournament(tid)?;
+        let admin = self.tournament_meta(tid)?.admin;
+        let team_match_points = format.is_team() && admin.team_points != "gamepoints";
+        let scale = move |points: f64| {
+            if team_match_points {
+                points * 2.0
+            } else {
+                points
+            }
+        };
+        // (round, white_id, black_id, result, moves, explicit white/black points)
         let mut st = self.conn.prepare(
-            "SELECT round, white_id, black_id, result, moves FROM games WHERE tournament_id=?1 ORDER BY round, id",
+            "SELECT round, white_id, black_id, result, moves, white_points, black_points FROM games WHERE tournament_id=?1 ORDER BY round, id",
         )?;
         let rows: Vec<StoredGameRow> = st
             .query_map(params![tid], |r| {
@@ -404,6 +544,8 @@ impl Store {
                     r.get(2)?,
                     r.get(3)?,
                     r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
                 ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -424,7 +566,7 @@ impl Store {
             .map(|(i, p)| (p.player.id, i))
             .collect();
 
-        for (round, w, b, result, moves) in rows {
+        for (round, w, b, result, moves, white_points, black_points) in rows {
             if let Some(&wi) = idx.get(&w) {
                 let tp = &mut out[wi];
                 match b {
@@ -433,7 +575,8 @@ impl Store {
                         // Pairing-allocated byes default to one point. Manually
                         // assigned byes reuse the stored result string to carry
                         // full (1-0), half (1/2-1/2), or zero (0-1) points.
-                        let pts = points_for(&result, true).unwrap_or(1.0);
+                        let pts = white_points
+                            .unwrap_or_else(|| scale(points_for(&result, true).unwrap_or(1.0)));
                         tp.points += pts;
                         tp.games.push(GameRecord {
                             round,
@@ -449,7 +592,9 @@ impl Store {
                         });
                     }
                     Some(bid) => {
-                        if let Some(res) = points_for(&result, true) {
+                        if let Some(res) =
+                            white_points.or_else(|| points_for(&result, true).map(scale))
+                        {
                             tp.points += res;
                             tp.games.push(GameRecord {
                                 round,
@@ -470,7 +615,9 @@ impl Store {
             if let Some(bid) = b {
                 if let Some(&bi) = idx.get(&bid) {
                     let tp = &mut out[bi];
-                    if let Some(res) = points_for(&result, false) {
+                    if let Some(res) =
+                        black_points.or_else(|| points_for(&result, false).map(scale))
+                    {
                         tp.points += res;
                         tp.games.push(GameRecord {
                             round,
@@ -503,15 +650,46 @@ impl Store {
         bracket: Option<&str>,
         grp: Option<&str>,
     ) -> Result<()> {
+        self.insert_game_scored(tid, round, white, black, result, bracket, grp, None)
+    }
+
+    /// Insert one game row, optionally preserving exact side points when they
+    /// cannot be represented by the compact result string (for example a
+    /// two-match-point team bye or a configurable half-point bye).
+    #[allow(clippy::too_many_arguments)]
+    fn insert_game_scored(
+        &self,
+        tid: i64,
+        round: u32,
+        white: Option<i64>,
+        black: Option<i64>,
+        result: Option<&str>,
+        bracket: Option<&str>,
+        grp: Option<&str>,
+        points: Option<(Option<f64>, Option<f64>)>,
+    ) -> Result<()> {
         // games.white_id is NOT NULL in v1 schema; byes use white_id with
         // black NULL. For TBD slots (shouldn't happen post-resolution)
         // skip the row.
         let Some(w) = white else { return Ok(()) };
+        let (white_points, black_points) = points.unwrap_or((None, None));
         self.conn.execute(
-            "INSERT INTO games(tournament_id, round, white_id, black_id, result, bracket, grp) VALUES(?1,?2,?3,?4,?5,?6,?7)",
-            params![tid, round as i64, w, black, result, bracket, grp],
+            "INSERT INTO games(tournament_id, round, white_id, black_id, result, white_points, black_points, bracket, grp) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![tid, round as i64, w, black, result, white_points, black_points, bracket, grp],
         )?;
         Ok(())
+    }
+
+    fn stored_result_for_bye(points: f64) -> &'static str {
+        if points >= 1.0 {
+            "1-0"
+        } else if points > 0.0 {
+            "1/2-1/2"
+        } else {
+            // Keep a zero-point bye a played zero rather than marking the
+            // recipient as involved in a double forfeit.
+            "0-1"
+        }
     }
 
     /// Generate and store pairings for `round`, then advance current_round.
@@ -639,16 +817,33 @@ impl Store {
                 pairing::PairingOptions {
                     acceleration: self.opts(tid)?.acceleration,
                     total_rounds: rounds,
-                    win_points: if format.is_team() { 2.0 } else { 1.0 },
+                    win_points: if format.is_team()
+                        && self.tournament_meta(tid)?.admin.team_points != "gamepoints"
+                    {
+                        2.0
+                    } else {
+                        1.0
+                    },
                     ..Default::default()
                 },
             )
         };
+        let admin = self.tournament_meta(tid)?.admin;
+        let configured_bye_points = if format.is_team() {
+            admin.team_bye_points
+        } else {
+            admin.bye_points
+        };
         // Keep output stable for arbiters: real games first, bye last.
         pairs.sort_by_key(|p| p.bye);
         for p in &pairs {
-            let result = if p.bye { Some("1-0") } else { None };
-            self.insert_game(tid, round, p.white_id, p.black_id, result, None, None)?;
+            let result = p
+                .bye
+                .then_some(Self::stored_result_for_bye(configured_bye_points));
+            let points = p.bye.then_some((Some(configured_bye_points), None));
+            self.insert_game_scored(
+                tid, round, p.white_id, p.black_id, result, None, None, points,
+            )?;
         }
         self.set_round(tid, round)?;
         Ok(pairs)
@@ -688,14 +883,21 @@ impl Store {
                 // RR bye: record as an automatic win (chess convention)
                 if let Some(wi) = w {
                     let wid = players[wi].player.id;
-                    self.insert_game(
+                    let admin = self.tournament_meta(tid)?.admin;
+                    let bye_points = if format.is_team() {
+                        admin.team_bye_points
+                    } else {
+                        admin.bye_points
+                    };
+                    self.insert_game_scored(
                         tid,
                         round,
                         Some(wid),
                         None,
-                        Some("1-0"),
+                        Some(Self::stored_result_for_bye(bye_points)),
                         None,
                         pair.group.as_deref(),
+                        Some((Some(bye_points), None)),
                     )?;
                     out.push(Pairing {
                         round,
@@ -778,19 +980,28 @@ impl Store {
     /// Manually assign a full-point (1.0), half-point (0.5), or zero-point
     /// (0.0) bye before automatic pairing fills the rest of the round.
     pub fn assign_bye(&self, tid: i64, round: u32, player: &str, points: f64) -> Result<()> {
-        if ![0.0, 0.5, 1.0].contains(&points) {
-            bail!("bye points must be 0, 0.5, or 1");
+        let (_, format, _, _) = self.tournament(tid)?;
+        if !points.is_finite() || points < 0.0 {
+            bail!("bye points must be a non-negative number");
+        }
+        if !format.is_team() && ![0.0, 0.5, 1.0].contains(&points) {
+            bail!("individual bye points must be 0, 0.5, or 1");
         }
         let pid = self.player_id(tid, player)?;
         if self.pairing_count_for(tid, round, pid)? > 0 {
             bail!("player already has a pairing in round {}", round);
         }
-        let result = match points {
-            1.0 => "1-0",
-            0.5 => "1/2-1/2",
-            _ => "0-1",
-        };
-        self.insert_game(tid, round, Some(pid), None, Some(result), None, None)
+        let result = Self::stored_result_for_bye(points);
+        self.insert_game_scored(
+            tid,
+            round,
+            Some(pid),
+            None,
+            Some(result),
+            None,
+            None,
+            Some((Some(points), None)),
+        )
     }
 
     /// Exclude/withdraw a player from future pairings while preserving their
@@ -854,6 +1065,27 @@ impl Store {
         kind: GameResultKind,
         moves: Option<&str>,
     ) -> Result<()> {
+        self.record_result_with_kind_moves_and_points(
+            tid, round, white, black, score, kind, moves, None,
+        )
+    }
+
+    /// Record a result while optionally preserving exact aggregate side
+    /// points. Team events scored by game points commonly need totals such as
+    /// 4.5-3.5 which cannot be represented by the compact PGN/TRF result
+    /// string alone; individual events normally omit this override.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_result_with_kind_moves_and_points(
+        &self,
+        tid: i64,
+        round: u32,
+        white: &str,
+        black: &str,
+        score: f64,
+        kind: GameResultKind,
+        moves: Option<&str>,
+        explicit_points: Option<(f64, f64)>,
+    ) -> Result<()> {
         let (_, format, _, _) = self.tournament(tid)?;
         if decisive_only(format) && (score == 0.5 || kind == GameResultKind::DoubleForfeit) {
             bail!(
@@ -892,9 +1124,26 @@ impl Store {
             let normalized = m.split_whitespace().collect::<Vec<_>>().join(" ");
             (!normalized.is_empty()).then_some(normalized)
         });
+        if explicit_points.is_some() && kind != GameResultKind::Played {
+            bail!("custom aggregate points are only valid for played results");
+        }
+        if let Some((white_points, black_points)) = explicit_points {
+            if !white_points.is_finite()
+                || !black_points.is_finite()
+                || white_points < 0.0
+                || black_points < 0.0
+            {
+                bail!("custom aggregate points must be finite non-negative numbers");
+            }
+        }
+        let team_match_points =
+            format.is_team() && self.tournament_meta(tid)?.admin.team_points != "gamepoints";
+        let multiplier = if team_match_points { 2.0 } else { 1.0 };
+        let (white_points, black_points) =
+            explicit_points.unwrap_or((score * multiplier, (1.0 - score) * multiplier));
         let n = self.conn.execute(
-            "UPDATE games SET result=?4, moves=?6 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?5",
-            params![tid, round as i64, wid, result, bid, moves],
+            "UPDATE games SET result=?4, moves=?6, white_points=?7, black_points=?8 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?5",
+            params![tid, round as i64, wid, result, bid, moves, white_points, black_points],
         )?;
         if n == 0 {
             bail!("no pairing for {} vs {} in round {}", white, black, round);
@@ -1041,52 +1290,327 @@ impl Store {
 
     pub fn standings(&self, tid: i64) -> Result<Vec<Standing>> {
         let players = self.tournament_players(tid)?;
-        let out: Vec<Standing> = players
+        let meta = self.tournament_meta(tid)?;
+        Ok(tiebreak::ordered_standings(&players, &meta.admin.tiebreaks))
+    }
+
+    /// Store or replace SAN movetext for an existing pairing row.
+    pub fn update_game_moves(
+        &self,
+        tid: i64,
+        round: u32,
+        white_id: i64,
+        black_id: i64,
+        moves: &str,
+    ) -> Result<bool> {
+        let rows = self.conn.execute(
+            "UPDATE games SET moves=?5 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?4",
+            params![tid, round as i64, white_id, black_id, moves],
+        )?;
+        Ok(rows > 0)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_historical_game(
+        &self,
+        tid: i64,
+        round: u32,
+        white_id: i64,
+        black_id: Option<i64>,
+        result: Option<&str>,
+        moves: Option<&str>,
+        white_points: Option<f64>,
+        black_points: Option<f64>,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO games(tournament_id,round,white_id,black_id,result,moves,white_points,black_points) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![
+                tid,
+                round as i64,
+                white_id,
+                black_id,
+                result,
+                moves,
+                white_points,
+                black_points
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Import an offline tournament-state package as a new tournament. Player
+    /// ids are remapped; game histories are reconstructed from white-side
+    /// records (including byes) without treating them as newly entered results.
+    pub fn import_offline_package(
+        &self,
+        package: &crate::offline::OfflineTournamentPackage,
+    ) -> Result<i64> {
+        let meta = &package.tournament;
+        let format = meta.format.unwrap_or(Format::Swiss);
+        let tid = self.create_tournament_with_meta(
+            meta,
+            format,
+            meta.rounds,
+            package.groups.unwrap_or(4),
+            package.third_place.unwrap_or(false),
+            package.legs.unwrap_or(2),
+        )?;
+        let mut id_map = std::collections::HashMap::new();
+        for player in &package.players {
+            let new_id = self.add_player_record(tid, &player.player)?;
+            id_map.insert(player.player.id, new_id);
+            if !player.player.active {
+                if let Some(round) = player.player.withdrawn_round {
+                    self.conn.execute(
+                        "UPDATE players SET active=0,withdrawn_round=?3 WHERE tournament_id=?1 AND id=?2",
+                        params![tid, new_id, round as i64],
+                    )?;
+                }
+            }
+        }
+        let mut inserted = std::collections::BTreeSet::new();
+        for player in &package.players {
+            let Some(&white_id) = id_map.get(&player.player.id) else {
+                continue;
+            };
+            for game in &player.games {
+                if game.color != Color::White {
+                    continue;
+                }
+                let black_id = if game.opponent_id >= 0 {
+                    id_map.get(&game.opponent_id).copied()
+                } else {
+                    None
+                };
+                let key = (game.round, white_id, black_id);
+                if !inserted.insert(key) {
+                    continue;
+                }
+                let result = match game.kind {
+                    GameResultKind::Pending => None,
+                    kind => Some(kind.stored_result(game.points)),
+                };
+                // Team game-point matches are not complements of one (for
+                // example 2.5-1.5), so preserve the reciprocal serialized
+                // score explicitly instead of reconstructing it from the
+                // compact result token.
+                let black_points = if game.opponent_id >= 0 {
+                    package
+                        .players
+                        .iter()
+                        .find(|opponent| opponent.player.id == game.opponent_id)
+                        .and_then(|opponent| {
+                            opponent
+                                .games
+                                .iter()
+                                .find(|reciprocal| {
+                                    reciprocal.round == game.round
+                                        && reciprocal.opponent_id == player.player.id
+                                })
+                                .map(|reciprocal| reciprocal.points)
+                        })
+                } else {
+                    None
+                };
+                let completed = game.kind != GameResultKind::Pending;
+                self.insert_historical_game(
+                    tid,
+                    game.round,
+                    white_id,
+                    black_id,
+                    result,
+                    game.moves.as_deref(),
+                    completed.then_some(game.points),
+                    black_points.filter(|_| completed),
+                )?;
+            }
+        }
+        let max_round = package
+            .players
             .iter()
-            .map(|p| Standing {
-                player: p.player.clone(),
-                points: p.points,
-                buchholz: tiebreak::buchholz(p, &players),
-                sonneborn_berger: tiebreak::sonneborn_berger(p, &players),
-                average: tiebreak::average(p, &players),
-                progress: tiebreak::progress(p),
-                played: p.games.len(),
-                won: p.won(),
-                drawn: p.drawn(),
-                lost: p.lost(),
-                rank: 0,
-            })
-            .collect();
-        // sort: points, buchholz, SB, average, progress, rating
-        let keys: Vec<_> = out
-            .iter()
-            .map(|s| {
-                (
-                    s.points,
-                    s.buchholz,
-                    s.sonneborn_berger,
-                    s.average,
-                    s.progress,
-                    s.player.rating.unwrap_or(0),
-                )
-            })
-            .collect();
-        let mut idx: Vec<usize> = (0..out.len()).collect();
-        idx.sort_by(|&a, &b| {
-            keys[b]
-                .partial_cmp(&keys[a])
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        let sorted: Vec<Standing> = idx
-            .iter()
-            .enumerate()
-            .map(|(rank, &i)| {
-                let mut s = out[i].clone();
-                s.rank = rank + 1;
-                s
-            })
-            .collect();
-        Ok(sorted)
+            .flat_map(|p| p.games.iter().map(|g| g.round))
+            .max()
+            .unwrap_or(0);
+        self.set_round(tid, max_round)?;
+        Ok(tid)
+    }
+
+    /// Create a locally managed rating-list version and insert its entries.
+    /// Lists are immutable versions; importing a newer list creates a new id,
+    /// matching the tournament-arbiter workflow of keeping the old list for
+    /// already-started events.
+    pub fn create_rating_list(
+        &self,
+        name: &str,
+        source: Option<&str>,
+        entries: &[RatingListEntry],
+    ) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO rating_lists(name,source) VALUES(?1,?2)",
+            params![name, source],
+        )?;
+        let list_id = self.conn.last_insert_rowid();
+        for entry in entries {
+            self.conn.execute(
+                "INSERT INTO rating_entries(list_id,name,title,rating,fide_id,federation,sex,birth_date,club,national_id,admin_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                params![
+                    list_id,
+                    entry.name,
+                    entry.title,
+                    entry.rating,
+                    entry.fide_id,
+                    entry.federation,
+                    entry.sex,
+                    entry.birth_date,
+                    entry.club,
+                    entry.national_id,
+                    serde_json::to_string(&entry.admin).ok()
+                ],
+            )?;
+        }
+        Ok(list_id)
+    }
+
+    /// List installed rating-list versions as (id, name, source, entry count, imported_at).
+    pub fn rating_lists(&self) -> Result<Vec<RatingListSummary>> {
+        let mut st = self.conn.prepare(
+            "SELECT l.id,l.name,l.source,COUNT(e.id),l.imported_at FROM rating_lists l LEFT JOIN rating_entries e ON e.list_id=l.id GROUP BY l.id ORDER BY l.id DESC",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get::<_, i64>(3)? as usize,
+                r.get(4)?,
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    fn rating_entry_from_row(&self, r: &rusqlite::Row<'_>) -> rusqlite::Result<RatingListEntry> {
+        Ok(RatingListEntry {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            title: r.get(2)?,
+            rating: r.get(3)?,
+            fide_id: r.get(4)?,
+            federation: r.get(5)?,
+            sex: r.get(6)?,
+            birth_date: r.get(7)?,
+            club: r.get(8)?,
+            national_id: r.get(9)?,
+            admin: r
+                .get::<_, Option<String>>(10)?
+                .and_then(|json| serde_json::from_str(&json).ok())
+                .unwrap_or_default(),
+        })
+    }
+
+    /// All entries in one locally installed rating-list version.
+    pub fn rating_list_entries(&self, list_id: i64) -> Result<Vec<RatingListEntry>> {
+        let mut st = self.conn.prepare(
+            "SELECT id,name,title,rating,fide_id,federation,sex,birth_date,club,national_id,admin_json FROM rating_entries WHERE list_id=?1 ORDER BY name",
+        )?;
+        let rows = st.query_map(params![list_id], |r| self.rating_entry_from_row(r))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Search installed rating entries by partial name, exact FIDE id, exact
+    /// national id, federation prefix, or a `f<id>` FIDE-id shorthand.
+    pub fn search_rating_entries(
+        &self,
+        query: &str,
+        list_id: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<RatingListEntry>> {
+        self.search_rating_entries_filtered(query, list_id, None, None, limit)
+    }
+
+    /// Search installed rating entries with optional inclusive international
+    /// rating bounds. An empty query combined with rating bounds searches the
+    /// whole selected list/version set, matching rating-list workstation
+    /// filtering behaviour.
+    pub fn search_rating_entries_filtered(
+        &self,
+        query: &str,
+        list_id: Option<i64>,
+        min_rating: Option<i64>,
+        max_rating: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<RatingListEntry>> {
+        let q = query.trim();
+        // Swiss-Manager operators commonly type F<id> for a FIDE-id lookup.
+        // Treat that shorthand as the numeric id while retaining ordinary
+        // text behaviour for every other query.
+        let q = q
+            .strip_prefix(['f', 'F'])
+            .filter(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
+            .unwrap_or(q);
+        let sql = format!(
+            "SELECT id,name,title,rating,fide_id,federation,sex,birth_date,club,national_id,admin_json              FROM rating_entries              WHERE (?1='' OR lower(name) LIKE '%'||lower(?1)||'%' OR CAST(COALESCE(fide_id,0) AS TEXT)=?1 OR COALESCE(national_id,'')=?1 OR lower(federation)=lower(?1))              AND (?2 IS NULL OR list_id=?2)              AND (?3 IS NULL OR (rating IS NOT NULL AND rating>=?3))              AND (?4 IS NULL OR (rating IS NOT NULL AND rating<=?4))              ORDER BY rating IS NULL, rating DESC, name LIMIT {}",
+            limit.max(1)
+        );
+        let mut st = self.conn.prepare(&sql)?;
+        let entries = st
+            .query_map(params![q, list_id, min_rating, max_rating], |r| {
+                self.rating_entry_from_row(r)
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(entries)
+    }
+
+    /// Refresh tournament player metadata from a rating-list version. FIDE id
+    /// is preferred, then national id, then exact case-insensitive name. Only
+    /// fields present in the rating list overwrite existing values.
+    pub fn update_players_from_rating_list(&self, tid: i64, list_id: i64) -> Result<usize> {
+        let entries = self.rating_list_entries(list_id)?;
+        let players = self.players(tid)?;
+        let mut updated = 0usize;
+        for mut player in players {
+            let entry = entries
+                .iter()
+                .find(|e| e.fide_id.is_some() && e.fide_id == player.fide_id)
+                .or_else(|| {
+                    entries
+                        .iter()
+                        .find(|e| e.national_id.is_some() && e.national_id == player.national_id)
+                })
+                .or_else(|| {
+                    entries
+                        .iter()
+                        .find(|e| e.name.eq_ignore_ascii_case(&player.name))
+                });
+            let Some(entry) = entry else { continue };
+            if entry.rating.is_some() {
+                player.rating = entry.rating;
+            }
+            if entry.title.is_some() {
+                player.title = entry.title.clone();
+            }
+            if entry.fide_id.is_some() {
+                player.fide_id = entry.fide_id;
+            }
+            if entry.federation.is_some() {
+                player.federation = entry.federation.clone();
+            }
+            if entry.sex.is_some() {
+                player.sex = entry.sex.clone();
+            }
+            if entry.birth_date.is_some() {
+                player.birth_date = entry.birth_date.clone();
+            }
+            if entry.club.is_some() {
+                player.club = entry.club.clone();
+            }
+            if entry.national_id.is_some() {
+                player.national_id = entry.national_id.clone();
+            }
+            player.admin = entry.admin.clone();
+            self.update_player_record(&player)?;
+            updated += 1;
+        }
+        Ok(updated)
     }
 
     pub fn export(&self, tid: i64) -> Result<serde_json::Value> {

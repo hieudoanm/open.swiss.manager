@@ -4,10 +4,11 @@ import type {
   Match,
   Group,
   StandingSnapshot,
+  RatingLibraryEntry,
 } from '@/types';
 
 const DB_NAME = 'open-swiss-manager';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const STORES = {
   tournaments: 'tournaments',
@@ -15,6 +16,7 @@ const STORES = {
   matches: 'matches',
   groups: 'groups',
   snapshots: 'snapshots',
+  ratingEntries: 'ratingEntries',
 } as const;
 
 type StoreName = (typeof STORES)[keyof typeof STORES];
@@ -150,6 +152,10 @@ const openDB = (): Promise<IDBDatabase> => {
       if (!db.objectStoreNames.contains(STORES.snapshots)) {
         const store = db.createObjectStore(STORES.snapshots, { keyPath: 'id' });
         store.createIndex('tournamentId', 'tournamentId', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains(STORES.ratingEntries)) {
+        db.createObjectStore(STORES.ratingEntries, { keyPath: 'id' });
       }
     };
 
@@ -303,6 +309,20 @@ export const db = {
     backend().then((b) => b.create(STORES.snapshots, data)),
   deleteSnapshot: (id: string) =>
     backend().then((b) => b.remove(STORES.snapshots, id)),
+
+  getRatingEntries: () =>
+    backend().then((b) => b.all<RatingLibraryEntry>(STORES.ratingEntries)),
+  upsertRatingEntry: (data: RatingLibraryEntry) =>
+    backend().then((b) => b.update(STORES.ratingEntries, data)),
+  upsertRatingEntries: async (items: RatingLibraryEntry[]) => {
+    const b = await backend();
+    for (const item of items) await b.update(STORES.ratingEntries, item);
+    return items;
+  },
+  deleteRatingEntry: (id: string) =>
+    backend().then((b) => b.remove(STORES.ratingEntries, id)),
+  clearRatingEntries: () =>
+    backend().then((b) => b.clear(STORES.ratingEntries)),
 };
 
 export const clearAll = async (): Promise<void> => {
@@ -315,15 +335,18 @@ export const exportAll = async (): Promise<{
   participants: Participant[];
   matches: Match[];
   groups: Group[];
+  ratingEntries: RatingLibraryEntry[];
 }> => {
   const b = await backend();
-  const [tournaments, participants, matches, groups] = await Promise.all([
-    b.all<Tournament>(STORES.tournaments),
-    b.all<Participant>(STORES.participants),
-    b.all<Match>(STORES.matches),
-    b.all<Group>(STORES.groups),
-  ]);
-  return { tournaments, participants, matches, groups };
+  const [tournaments, participants, matches, groups, ratingEntries] =
+    await Promise.all([
+      b.all<Tournament>(STORES.tournaments),
+      b.all<Participant>(STORES.participants),
+      b.all<Match>(STORES.matches),
+      b.all<Group>(STORES.groups),
+      b.all<RatingLibraryEntry>(STORES.ratingEntries),
+    ]);
+  return { tournaments, participants, matches, groups, ratingEntries };
 };
 
 export const importAll = async (data: {
@@ -331,6 +354,7 @@ export const importAll = async (data: {
   participants: Participant[];
   matches: Match[];
   groups: Group[];
+  ratingEntries?: RatingLibraryEntry[];
 }): Promise<void> => {
   await clearAll();
   const b = await backend();
@@ -340,4 +364,9 @@ export const importAll = async (data: {
     b.createBatch(STORES.matches, data.matches),
     b.createBatch(STORES.groups, data.groups),
   ]);
+  if (data.ratingEntries?.length) {
+    for (const item of data.ratingEntries) {
+      await b.update(STORES.ratingEntries, item);
+    }
+  }
 };

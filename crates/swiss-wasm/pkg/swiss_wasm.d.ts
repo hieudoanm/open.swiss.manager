@@ -2,6 +2,20 @@
 /* eslint-disable */
 
 /**
+ * Render one of the local administration/print reports:
+ * alphabetical, starting-rank, pairings, results, cross-table,
+ * round-robin-cross-table, match-cards, category-prizes, money-prizes,
+ * pairing-checklist, team-composition, board-performance, team-validation,
+ * or title-norms.
+ */
+export function admin_report_json(
+  kind: string,
+  meta_json: string,
+  players_json: string,
+  round: number
+): string;
+
+/**
  * Parse publicly visible chess-results.com pairing/result HTML for one round.
  * Returns JSON rows keyed by the displayed starting numbers so callers can
  * merge online-entered results back into local pairings.
@@ -38,6 +52,36 @@ export function ecf_report_json(
 export function import_players_json(input: string): string;
 
 /**
+ * Diff local/remote player histories. Input shape is the same as offline_merge_json.
+ */
+export function offline_diff_json(input_json: string): string;
+
+/**
+ * Merge remote/offline player state into local state. Input is a JSON object
+ * `{ "local": [...], "remote": [...] }` and output is the merged player array.
+ */
+export function offline_merge_json(input_json: string): string;
+
+/**
+ * Encode a complete offline tournament-state package.
+ */
+export function offline_package_json(
+  meta_json: string,
+  players_json: string
+): string;
+
+/**
+ * Encode a complete offline tournament-state package including deterministic
+ * schedule creation options. `options_json` is an object with optional
+ * `groups`, `third_place`, and `legs` fields.
+ */
+export function offline_package_with_options_json(
+  meta_json: string,
+  players_json: string,
+  options_json: string
+): string;
+
+/**
  * Pair the next Swiss round.
  * Input: JSON array of TournamentPlayer { player, points, games }.
  * Output: JSON array of Pairing { round, white_id, black_id, bye }.
@@ -56,9 +100,24 @@ export function pair_round_options_json(
 ): string;
 
 /**
+ * Adjust PGN metadata against a tournament and return normalized PGN text.
+ */
+export function pgn_adjust_text(
+  meta_json: string,
+  players_json: string,
+  input: string,
+  ignore_round: boolean
+): string;
+
+/**
  * Serialize completed games as result-only PGN.
  */
 export function pgn_json(meta_json: string, players_json: string): string;
+
+/**
+ * Parse PGN into normalized game/tag JSON for offline import workflows.
+ */
+export function pgn_parse_json(input: string): string;
 
 /**
  * Generate round-specific professional print layouts.
@@ -116,6 +175,15 @@ export function schedule_json(
 ): string;
 
 /**
+ * Standings using a caller-selected tie-break sequence. `tiebreaks_json` is a
+ * JSON array of snake_case TiebreakKey strings; an empty array uses defaults.
+ */
+export function standings_config_json(
+  players_json: string,
+  tiebreaks_json: string
+): string;
+
+/**
  * Standings with Buchholz / Sonneborn-Berger / average / progress tiebreaks
  * plus played/won/drawn/lost. Output: JSON array of Standing sorted by rank.
  */
@@ -140,6 +208,15 @@ export type InitInput =
 
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
+  readonly admin_report_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number
+  ) => [number, number, number, number];
   readonly chess_results_results_json: (
     a: number,
     b: number,
@@ -166,6 +243,28 @@ export interface InitOutput {
     a: number,
     b: number
   ) => [number, number, number, number];
+  readonly offline_diff_json: (
+    a: number,
+    b: number
+  ) => [number, number, number, number];
+  readonly offline_merge_json: (
+    a: number,
+    b: number
+  ) => [number, number, number, number];
+  readonly offline_package_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number
+  ) => [number, number, number, number];
+  readonly offline_package_with_options_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number
+  ) => [number, number, number, number];
   readonly pair_round_json: (
     a: number,
     b: number,
@@ -179,11 +278,24 @@ export interface InitOutput {
     e: number,
     f: number
   ) => [number, number, number, number];
+  readonly pgn_adjust_text: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number
+  ) => [number, number, number, number];
   readonly pgn_json: (
     a: number,
     b: number,
     c: number,
     d: number
+  ) => [number, number, number, number];
+  readonly pgn_parse_json: (
+    a: number,
+    b: number
   ) => [number, number, number, number];
   readonly print_layout_json: (
     a: number,
@@ -224,6 +336,12 @@ export interface InitOutput {
     d: number,
     e: number,
     f: number
+  ) => [number, number, number, number];
+  readonly standings_config_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number
   ) => [number, number, number, number];
   readonly standings_json: (
     a: number,

@@ -21,11 +21,29 @@ export const scoringRuleLabel: Record<MatchScoringRule, string> = {
 };
 
 export const tiebreakerLabel: Record<Tiebreaker, string> = {
+  points: 'Points',
   buchholz: 'Buchholz',
+  buchholz_cut1: 'Buchholz cut 1',
+  buchholz_cut2: 'Buchholz cut 2',
+  median_buchholz: 'Median Buchholz',
+  sonneborn_berger: 'Sonneborn-Berger',
   'sonneborn-berger': 'Sonneborn-Berger',
-  average: 'Average opponent score',
+  average_opponent_buchholz: 'Average opponent Buchholz',
+  average: 'Average opponent Buchholz',
   progress: 'Progress',
+  progressive_score: 'Progressive score',
+  direct_encounter: 'Direct encounter',
   'head-to-head': 'Head-to-head',
+  wins: 'Wins',
+  wins_with_black: 'Wins with Black',
+  games_with_black: 'Games with Black',
+  rating: 'Rating',
+  national_rating: 'National rating',
+  average_opponent_rating: 'Average opponent rating',
+  performance_rating: 'Performance rating',
+  games_played: 'Games played',
+  additional_points: 'Additional points',
+  rank_correction: 'Rank correction',
 };
 
 export const neededSetWins = (bestOf: BestOf): number => Math.ceil(bestOf / 2);

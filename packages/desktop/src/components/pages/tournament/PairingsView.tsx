@@ -119,13 +119,19 @@ export const PairingsView: FC<PairingsViewProps> = ({
   const saveEdit = async (m: Match): Promise<void> => {
     if (!draftP1) return;
     const bye = draftP2 === '';
+    const isTeam =
+      tournament.format === 'team-swiss' ||
+      tournament.format === 'team-round-robin';
+    const byePoints = isTeam
+      ? (tournament.teamByePoints ?? 2)
+      : (tournament.byePoints ?? 1);
     await persist({
       ...m,
       participant1Id: draftP1,
       participant2Id: bye ? null : draftP2,
-      participant1Score: bye ? 1 : null,
+      participant1Score: bye ? byePoints : null,
       participant2Score: bye ? 0 : null,
-      winnerId: bye ? draftP1 : null,
+      winnerId: bye && byePoints > 0 ? draftP1 : null,
       status: bye ? 'completed' : 'scheduled',
       sets: undefined,
       manual: true,

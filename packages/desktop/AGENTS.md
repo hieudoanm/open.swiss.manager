@@ -63,7 +63,10 @@ by hand.
 ## Validation
 
 `pnpm run format` + `pnpm lint`/`typecheck` before commit; exercise the Tauri
-shell for `src-tauri/` changes.
+shell for `src-tauri/` changes. For engine/reporting changes also run
+`pnpm jest --runInBand` and `pnpm build`. `crates/swiss-wasm/pkg` is generated
+but committed: rebuild it with `make -C crates/swiss-wasm build-wasm` after Rust
+engine changes before running the desktop tests.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

@@ -466,6 +466,7 @@ mod tests {
                 club: None,
                 national_id: None,
                 chess_results_uid: None,
+                ..Default::default()
             },
             points,
             games: Vec::new(),

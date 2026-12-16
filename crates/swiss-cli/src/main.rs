@@ -7,7 +7,9 @@ use swiss_core::db::Store;
 use swiss_core::external_pairing::ExternalPairingEngine;
 use swiss_core::import::parse_players;
 use swiss_core::report::{self, EcfReportOptions, TournamentMeta};
-use swiss_core::types::{Acceleration, Format, GameResultKind};
+use swiss_core::types::{
+    Acceleration, Format, GameResultKind, Player, PlayerAdmin, RatingListEntry, TiebreakKey,
+};
 
 #[derive(Parser)]
 #[command(
@@ -24,6 +26,7 @@ struct Cli {
     cmd: Commands,
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum Commands {
     /// Create a tournament
@@ -68,6 +71,12 @@ enum Commands {
         /// Time control description
         #[arg(long)]
         time_control: Option<String>,
+        /// Comma-separated configurable tie-break order (points,buchholz,sonneborn_berger,...)
+        #[arg(long)]
+        tiebreaks: Option<String>,
+        /// Full tournament administration JSON (sites, prizes, categories, dates, tie-breaks, ...)
+        #[arg(long)]
+        admin_json: Option<String>,
     },
     /// List tournaments
     List,
@@ -101,6 +110,40 @@ enum Commands {
         /// chess-results.com unique player id (Uid, not starting rank)
         #[arg(long)]
         chess_results_uid: Option<i64>,
+        #[arg(long)]
+        family_name: Option<String>,
+        #[arg(long)]
+        given_name: Option<String>,
+        #[arg(long)]
+        short_name: Option<String>,
+        #[arg(long)]
+        national_rating: Option<i64>,
+        #[arg(long)]
+        k_factor: Option<i64>,
+        /// Age/sex/category type such as U12, U20, S50
+        #[arg(long)]
+        player_type: Option<String>,
+        #[arg(long)]
+        club_number: Option<String>,
+        #[arg(long)]
+        club_name: Option<String>,
+        #[arg(long)]
+        board_number: Option<u32>,
+        #[arg(long)]
+        team_number: Option<u32>,
+        #[arg(long)]
+        rank_correction: Option<i64>,
+        #[arg(long)]
+        additional_points: Option<f64>,
+        #[arg(long)]
+        pairing_order: Option<i64>,
+        #[arg(long)]
+        status: Option<String>,
+        #[arg(long)]
+        source: Option<String>,
+        /// Full player administration JSON; explicit flags win when both are supplied
+        #[arg(long)]
+        admin_json: Option<String>,
     },
     /// Import players from CSV, FIDE-style XML, or TRF16 player records
     ImportPlayers { tournament: i64, path: String },
@@ -120,7 +163,7 @@ enum Commands {
         white: String,
         black: String,
     },
-    /// Manually assign a bye: 1, 0.5, or 0 points
+    /// Manually assign a configurable-score bye (for example 1, 0.5, 0, or team bye points)
     AssignBye {
         tournament: i64,
         round: u32,
@@ -232,13 +275,78 @@ enum Commands {
         /// Optional SAN movetext for PGN export, without or with the final result token
         #[arg(long)]
         moves: Option<String>,
+        /// Exact aggregate white/team points, for example 4.5 in a game-points team match
+        #[arg(long, requires = "black_points")]
+        white_points: Option<f64>,
+        /// Exact aggregate black/team points, for example 3.5 in a game-points team match
+        #[arg(long, requires = "white_points")]
+        black_points: Option<f64>,
     },
-    /// Standings with Buchholz / SB / average tiebreaks
+    /// Standings using the tournament's configured tie-break sequence
     Standings { tournament: i64 },
     /// Show the planned schedule (slots may be unresolved)
     Schedule { tournament: i64 },
     /// Export tournament as JSON
     Export { tournament: i64 },
+    /// Set complete tournament administration metadata from JSON text or a JSON file
+    SetTournamentAdmin {
+        tournament: i64,
+        /// Inline TournamentAdmin JSON
+        #[arg(long)]
+        json: Option<String>,
+        /// Path to TournamentAdmin JSON
+        #[arg(long)]
+        file: Option<String>,
+    },
+    /// Set complete player administration metadata from JSON text or a JSON file
+    SetPlayerAdmin {
+        tournament: i64,
+        player: String,
+        #[arg(long)]
+        json: Option<String>,
+        #[arg(long)]
+        file: Option<String>,
+    },
+    /// Import a local/offline rating-list file as a managed immutable list version
+    RatingListImport {
+        name: String,
+        path: String,
+        #[arg(long)]
+        source: Option<String>,
+    },
+    /// List locally installed rating-list versions
+    RatingLists,
+    /// Print entries of a locally installed rating-list version as JSON
+    RatingListEntries { list: i64 },
+    /// Search locally installed rating-list entries by name, FIDE id, national id, or federation
+    RatingListSearch {
+        query: String,
+        #[arg(long)]
+        list: Option<i64>,
+        #[arg(long)]
+        min_rating: Option<i64>,
+        #[arg(long)]
+        max_rating: Option<i64>,
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
+    },
+    /// Refresh tournament player metadata from a local rating-list version
+    RatingListUpdate { tournament: i64, list: i64 },
+    /// Export the complete offline tournament-state package
+    ExportState { tournament: i64 },
+    /// Import an offline tournament-state package as a new tournament
+    ImportState { path: String },
+    /// Compare local tournament state with an offline package without changing data
+    DiffState { tournament: i64, path: String },
+    /// Import SAN movetext from a PGN file into matching existing pairings
+    ImportPgn { tournament: i64, path: String },
+    /// Adjust PGN metadata against this tournament and print the corrected PGN
+    AdjustPgn {
+        tournament: i64,
+        path: String,
+        #[arg(long)]
+        ignore_round: bool,
+    },
 }
 
 fn post_with_curl(url: &str, body: &str) -> Result<String> {
@@ -603,6 +711,76 @@ fn parse_result_score(input: &str) -> Result<(f64, GameResultKind)> {
     })
 }
 
+fn json_input(json: Option<String>, file: Option<String>) -> Result<String> {
+    match (json, file) {
+        (Some(json), None) => Ok(json),
+        (None, Some(file)) => std::fs::read_to_string(&file)
+            .with_context(|| format!("could not read JSON file {}", file)),
+        (None, None) => anyhow::bail!("pass either --json or --file"),
+        _ => anyhow::bail!("pass only one of --json or --file"),
+    }
+}
+
+fn parse_tiebreak_order(input: &str) -> Result<Vec<TiebreakKey>> {
+    input
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            TiebreakKey::parse(part).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "unknown tie-break '{}' (examples: points,buchholz,sonneborn_berger,rating,direct_encounter)",
+                    part
+                )
+            })
+        })
+        .collect()
+}
+
+fn rating_entry_from_imported(player: &swiss_core::import::ImportedPlayer) -> RatingListEntry {
+    RatingListEntry {
+        name: player.name.clone(),
+        title: player.title.clone(),
+        rating: player.rating,
+        fide_id: player.fide_id,
+        federation: player.federation.clone(),
+        sex: player.sex.clone(),
+        birth_date: player.birth_date.clone(),
+        club: player.club.clone(),
+        national_id: player.national_id.clone(),
+        admin: player.admin.clone(),
+        ..Default::default()
+    }
+}
+
+fn player_from_imported(player: &swiss_core::import::ImportedPlayer, fallback_seed: i64) -> Player {
+    Player {
+        name: player.name.clone(),
+        title: player.title.clone(),
+        rating: player.rating,
+        fide_id: player.fide_id,
+        seed: player.seed.or(Some(fallback_seed)),
+        group: player.group.clone(),
+        federation: player.federation.clone(),
+        sex: player.sex.clone(),
+        birth_date: player.birth_date.clone(),
+        club: player.club.clone(),
+        national_id: player.national_id.clone(),
+        chess_results_uid: player.chess_results_uid,
+        admin: player.admin.clone(),
+        ..Default::default()
+    }
+}
+
+fn find_player_id(store: &Store, tournament: i64, name: &str) -> Result<i64> {
+    store
+        .players(tournament)?
+        .into_iter()
+        .find(|player| player.name.eq_ignore_ascii_case(name))
+        .map(|player| player.id)
+        .ok_or_else(|| anyhow::anyhow!("player '{}' not found", name))
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let store = Store::open(&cli.db)?;
@@ -623,11 +801,21 @@ fn main() -> Result<()> {
             chief_arbiter,
             deputy_arbiter,
             time_control,
+            tiebreaks,
+            admin_json,
         } => {
             let fmt = parse_format(&format)?;
             let acceleration_method = Acceleration::parse(&acceleration).ok_or_else(|| {
                 anyhow::anyhow!("unknown acceleration '{}' (use none or baku)", acceleration)
             })?;
+            let mut admin = if let Some(json) = admin_json {
+                serde_json::from_str(&json).context("invalid tournament --admin-json")?
+            } else {
+                swiss_core::types::TournamentAdmin::default()
+            };
+            if let Some(order) = tiebreaks.as_deref() {
+                admin.tiebreaks = parse_tiebreak_order(order)?;
+            }
             let meta = TournamentMeta {
                 name: name.clone(),
                 city,
@@ -640,6 +828,7 @@ fn main() -> Result<()> {
                 rounds,
                 format: Some(fmt),
                 acceleration: acceleration_method,
+                admin,
             };
             let id =
                 store.create_tournament_with_meta(&meta, fmt, rounds, groups, third_place, legs)?;
@@ -681,22 +870,67 @@ fn main() -> Result<()> {
             club,
             national_id,
             chess_results_uid,
+            family_name,
+            given_name,
+            short_name,
+            national_rating,
+            k_factor,
+            player_type,
+            club_number,
+            club_name,
+            board_number,
+            team_number,
+            rank_correction,
+            additional_points,
+            pairing_order,
+            status,
+            source,
+            admin_json,
         } => {
-            let id = store.add_player_details(
-                tournament,
-                &name,
-                title.as_deref(),
+            let mut admin: PlayerAdmin = if let Some(json) = admin_json {
+                serde_json::from_str(&json).context("invalid player --admin-json")?
+            } else {
+                PlayerAdmin::default()
+            };
+            macro_rules! override_admin {
+                ($field:ident, $value:expr) => {
+                    if $value.is_some() {
+                        admin.$field = $value;
+                    }
+                };
+            }
+            override_admin!(family_name, family_name);
+            override_admin!(given_name, given_name);
+            override_admin!(short_name, short_name);
+            override_admin!(national_rating, national_rating);
+            override_admin!(k_factor, k_factor);
+            override_admin!(player_type, player_type);
+            override_admin!(club_number, club_number);
+            override_admin!(club_name, club_name);
+            override_admin!(board_number, board_number);
+            override_admin!(team_number, team_number);
+            override_admin!(rank_correction, rank_correction);
+            override_admin!(additional_points, additional_points);
+            override_admin!(pairing_order, pairing_order);
+            override_admin!(status, status);
+            override_admin!(source, source);
+            let player = Player {
+                name: name.clone(),
+                title,
                 rating,
                 fide_id,
                 seed,
-                group.as_deref(),
-                federation.as_deref(),
-                sex.as_deref(),
-                birth_date.as_deref(),
-                club.as_deref(),
-                national_id.as_deref(),
+                group,
+                federation,
+                sex,
+                birth_date,
+                club,
+                national_id,
                 chess_results_uid,
-            )?;
+                admin,
+                ..Default::default()
+            };
+            let id = store.add_player_record(tournament, &player)?;
             println!("added player {} ({})", id, name);
         }
         Commands::ImportPlayers { tournament, path } => {
@@ -724,21 +958,8 @@ fn main() -> Result<()> {
                         continue;
                     }
                 }
-                store.add_player_details(
-                    tournament,
-                    &player.name,
-                    player.title.as_deref(),
-                    player.rating,
-                    player.fide_id,
-                    player.seed.or(Some(existing + i as i64 + 1)),
-                    player.group.as_deref(),
-                    player.federation.as_deref(),
-                    player.sex.as_deref(),
-                    player.birth_date.as_deref(),
-                    player.club.as_deref(),
-                    player.national_id.as_deref(),
-                    player.chess_results_uid,
-                )?;
+                let record = player_from_imported(player, existing + i as i64 + 1);
+                store.add_player_record(tournament, &record)?;
                 imported += 1;
             }
             println!(
@@ -948,10 +1169,39 @@ fn main() -> Result<()> {
                     let round = round.unwrap_or(current.max(1));
                     print!("{}", report::html_result_slips(&meta, &players, round))
                 }
-                other => anyhow::bail!(
-                    "unknown report format '{}' (use text, html, excel, dwz, ecf, pairing-sheet, result-slips)",
-                    other
-                ),
+                "batch" => {
+                    let reports = [
+                        ("Starting rank", "starting-rank"),
+                        ("Standings cross table", "cross-table"),
+                        ("Pairing checklist", "pairing-checklist"),
+                        ("Category prizes", "category-prizes"),
+                        ("Money prizes", "money-prizes"),
+                        ("Team composition", "team-composition"),
+                        ("Board performance", "board-performance"),
+                        ("Title norms", "title-norms"),
+                    ]
+                    .into_iter()
+                    .filter_map(|(title, kind)| {
+                        swiss_core::admin::report_by_kind(kind, &meta, &players, round.unwrap_or(1))
+                            .map(|html| (title, html))
+                    })
+                    .collect::<Vec<_>>();
+                    print!("{}", swiss_core::admin::batch_print(&reports))
+                }
+                other => {
+                    let (_, _, _, current) = store.tournament(tournament)?;
+                    let round = round.unwrap_or(current.max(1));
+                    if let Some(html) =
+                        swiss_core::admin::report_by_kind(other, &meta, &players, round)
+                    {
+                        print!("{}", html)
+                    } else {
+                        anyhow::bail!(
+                            "unknown report format '{}' (use text, html, excel, dwz, ecf, pairing-sheet, result-slips, alphabetical, starting-rank, pairings, results, cross-table, round-robin-cross-table, match-cards, category-prizes, money-prizes, pairing-checklist, team-composition, board-performance, team-validation, title-norms, batch)",
+                            other
+                        )
+                    }
+                }
             }
         }
         Commands::Pair {
@@ -991,9 +1241,12 @@ fn main() -> Result<()> {
             black,
             score,
             moves,
+            white_points,
+            black_points,
         } => {
             let (points, kind) = parse_result_score(&score)?;
-            store.record_result_with_kind_and_moves(
+            let explicit_points = white_points.zip(black_points);
+            store.record_result_with_kind_moves_and_points(
                 tournament,
                 round,
                 &white,
@@ -1001,6 +1254,7 @@ fn main() -> Result<()> {
                 points,
                 kind,
                 moves.as_deref(),
+                explicit_points,
             )?;
             println!(
                 "recorded {} - {} = {} in round {}",
@@ -1038,6 +1292,181 @@ fn main() -> Result<()> {
             println!(
                 "{}",
                 serde_json::to_string_pretty(&store.export(tournament)?)?
+            );
+        }
+        Commands::SetTournamentAdmin {
+            tournament,
+            json,
+            file,
+        } => {
+            let input = json_input(json, file)?;
+            store.update_tournament_admin_json(tournament, &input)?;
+            println!("updated tournament {} administration metadata", tournament);
+        }
+        Commands::SetPlayerAdmin {
+            tournament,
+            player,
+            json,
+            file,
+        } => {
+            let input = json_input(json, file)?;
+            let player_id = find_player_id(&store, tournament, &player)?;
+            store.update_player_admin_json(player_id, &input)?;
+            println!("updated administration metadata for {}", player);
+        }
+        Commands::RatingListImport { name, path, source } => {
+            let text = std::fs::read_to_string(&path)
+                .with_context(|| format!("could not read rating list {}", path))?;
+            let players = parse_players(&text);
+            if players.is_empty() {
+                anyhow::bail!("no rating-list players found in {}", path);
+            }
+            let entries: Vec<RatingListEntry> =
+                players.iter().map(rating_entry_from_imported).collect();
+            let id = store.create_rating_list(&name, source.as_deref(), &entries)?;
+            println!("imported rating list {} with {} entries", id, entries.len());
+        }
+        Commands::RatingLists => {
+            for (id, name, source, count, imported_at) in store.rating_lists()? {
+                println!(
+                    "{}	{}	{} entries	{}	{}",
+                    id,
+                    name,
+                    count,
+                    imported_at,
+                    source.unwrap_or_default()
+                );
+            }
+        }
+        Commands::RatingListEntries { list } => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&store.rating_list_entries(list)?)?
+            );
+        }
+        Commands::RatingListSearch {
+            query,
+            list,
+            min_rating,
+            max_rating,
+            limit,
+        } => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&store.search_rating_entries_filtered(
+                    &query, list, min_rating, max_rating, limit
+                )?)?
+            );
+        }
+        Commands::RatingListUpdate { tournament, list } => {
+            let count = store.update_players_from_rating_list(tournament, list)?;
+            println!(
+                "updated {} tournament players from rating list {}",
+                count, list
+            );
+        }
+        Commands::ExportState { tournament } => {
+            let meta = store.tournament_meta(tournament)?;
+            let players = store.tournament_players(tournament)?;
+            let (groups, third_place, legs) = store.schedule_options(tournament)?;
+            print!(
+                "{}",
+                swiss_core::offline::encode_package_with_options(
+                    &meta,
+                    &players,
+                    Some(groups),
+                    Some(third_place),
+                    Some(legs)
+                )?
+            );
+        }
+        Commands::ImportState { path } => {
+            let input = std::fs::read_to_string(&path)
+                .with_context(|| format!("could not read offline package {}", path))?;
+            let package = swiss_core::offline::decode_package(&input)?;
+            let id = store.import_offline_package(&package)?;
+            println!("imported offline tournament state as tournament {}", id);
+        }
+        Commands::DiffState { tournament, path } => {
+            let input = std::fs::read_to_string(&path)
+                .with_context(|| format!("could not read offline package {}", path))?;
+            let package = swiss_core::offline::decode_package(&input)?;
+            let local = store.tournament_players(tournament)?;
+            let differences = swiss_core::offline::diff_players(&local, &package.players);
+            if differences.is_empty() {
+                println!("no player/history differences found");
+            } else {
+                for difference in differences {
+                    println!("{}", difference);
+                }
+            }
+        }
+        Commands::ImportPgn { tournament, path } => {
+            let input = std::fs::read_to_string(&path)
+                .with_context(|| format!("could not read PGN file {}", path))?;
+            let games = swiss_core::pgn::parse_pgn(&input);
+            if games.is_empty() {
+                anyhow::bail!("no PGN games found in {}", path);
+            }
+            let keys = swiss_core::pgn::game_keys(&games);
+            let players = store.players(tournament)?;
+            let histories = store.tournament_players(tournament)?;
+            let mut imported = 0usize;
+            let mut skipped = 0usize;
+            for (key, moves) in keys {
+                let Some(white) = players
+                    .iter()
+                    .find(|player| swiss_core::pgn::names_match(&player.name, &key.white))
+                else {
+                    skipped += 1;
+                    continue;
+                };
+                let Some(black) = players
+                    .iter()
+                    .find(|player| swiss_core::pgn::names_match(&player.name, &key.black))
+                else {
+                    skipped += 1;
+                    continue;
+                };
+                let inferred_round = key.round.or_else(|| {
+                    histories
+                        .iter()
+                        .find(|player| player.player.id == white.id)
+                        .and_then(|player| {
+                            player
+                                .games
+                                .iter()
+                                .find(|game| game.opponent_id == black.id)
+                                .map(|game| game.round)
+                        })
+                });
+                let Some(round) = inferred_round else {
+                    skipped += 1;
+                    continue;
+                };
+                if store.update_game_moves(tournament, round, white.id, black.id, &moves)? {
+                    imported += 1;
+                } else {
+                    skipped += 1;
+                }
+            }
+            println!(
+                "imported movetext for {} games ({} skipped)",
+                imported, skipped
+            );
+        }
+        Commands::AdjustPgn {
+            tournament,
+            path,
+            ignore_round,
+        } => {
+            let input = std::fs::read_to_string(&path)
+                .with_context(|| format!("could not read PGN file {}", path))?;
+            let meta = store.tournament_meta(tournament)?;
+            let players = store.tournament_players(tournament)?;
+            print!(
+                "{}",
+                swiss_core::pgn::adjust_pgn(&meta, &players, &input, ignore_round)
             );
         }
     }

@@ -1,5 +1,7 @@
 use crate::pairing::baku_group_a_size;
-use crate::types::{Acceleration, Color, Format, GameResultKind, Standing, TournamentPlayer};
+use crate::types::{
+    Acceleration, Color, Format, GameResultKind, Standing, TournamentAdmin, TournamentPlayer,
+};
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -29,6 +31,9 @@ pub struct TournamentMeta {
     /// Swiss acceleration method (currently none or the FIDE Baku method).
     #[serde(default)]
     pub acceleration: Acceleration,
+    /// Configurable administration/print/tie-break/prize metadata.
+    #[serde(default, flatten)]
+    pub admin: TournamentAdmin,
 }
 
 impl TournamentMeta {
@@ -45,6 +50,7 @@ impl TournamentMeta {
             rounds,
             format: Some(format),
             acceleration: Acceleration::None,
+            admin: TournamentAdmin::default(),
         }
     }
 }
@@ -99,10 +105,21 @@ fn start_numbers(players: &[TournamentPlayer]) -> HashMap<i64, usize> {
         .collect()
 }
 
-fn result_code(points: f64, kind: GameResultKind) -> char {
-    match kind {
-        GameResultKind::WhiteForfeitWin | GameResultKind::BlackForfeitWin => {
-            if points == 1.0 {
+fn result_code(
+    owner: &TournamentPlayer,
+    game: &crate::types::GameRecord,
+    all: &[TournamentPlayer],
+) -> char {
+    match game.kind {
+        GameResultKind::WhiteForfeitWin => {
+            if game.color == Color::White {
+                '+'
+            } else {
+                '-'
+            }
+        }
+        GameResultKind::BlackForfeitWin => {
+            if game.color == Color::Black {
                 '+'
             } else {
                 '-'
@@ -112,9 +129,10 @@ fn result_code(points: f64, kind: GameResultKind) -> char {
         // a forfeit loss marker rather than a played zero.
         GameResultKind::DoubleForfeit | GameResultKind::Pending => '-',
         GameResultKind::Played => {
-            if points == 1.0 {
+            let fraction = crate::tiebreak::result_fraction(owner, game, all);
+            if fraction == 1.0 {
                 '1'
-            } else if points == 0.5 {
+            } else if fraction == 0.5 {
                 '='
             } else {
                 '0'
@@ -123,34 +141,35 @@ fn result_code(points: f64, kind: GameResultKind) -> char {
     }
 }
 
-fn bye_code(points: f64) -> char {
-    if points == 1.0 {
-        'U'
-    } else if points == 0.5 {
-        'H'
-    } else {
+fn bye_code(points: f64, full_points: f64) -> char {
+    if points <= 0.0 {
         'Z'
+    } else if points + 0.001 >= full_points {
+        'U'
+    } else {
+        'H'
     }
 }
 
-fn round_block(game: Option<&crate::types::GameRecord>, starts: &HashMap<i64, usize>) -> String {
+fn round_block(
+    owner: &TournamentPlayer,
+    game: Option<&crate::types::GameRecord>,
+    starts: &HashMap<i64, usize>,
+    all: &[TournamentPlayer],
+    full_bye_points: f64,
+) -> String {
     let Some(g) = game else {
         return "          ".to_string();
     };
     if g.opponent_id == -1 {
-        return format!("  0000 - {}", bye_code(g.points));
+        return format!("  0000 - {}", bye_code(g.points, full_bye_points));
     }
     let opponent = starts.get(&g.opponent_id).copied().unwrap_or(0);
     let color = match g.color {
         Color::White => 'w',
         Color::Black => 'b',
     };
-    format!(
-        "  {:04} {} {}",
-        opponent,
-        color,
-        result_code(g.points, g.kind)
-    )
+    format!("  {:04} {} {}", opponent, color, result_code(owner, g, all))
 }
 
 fn push_header(lines: &mut Vec<String>, code: &str, value: Option<&str>) {
@@ -248,6 +267,11 @@ pub fn trf16(
         .unwrap_or(0)
         .max(meta.rounds);
 
+    let full_bye_points = if meta.format.is_some_and(|format| format.is_team()) {
+        meta.admin.team_bye_points
+    } else {
+        meta.admin.bye_points
+    };
     for (idx, p) in players.iter().enumerate() {
         let player = &p.player;
         let start = starts.get(&player.id).copied().unwrap_or(idx + 1);
@@ -289,7 +313,7 @@ pub fn trf16(
         line.push_str(&fit_right(&rank, 4));
         for round in 1..=max_round {
             let game = p.games.iter().find(|g| g.round == round);
-            line.push_str(&round_block(game, &starts));
+            line.push_str(&round_block(p, game, &starts, players, full_bye_points));
         }
         lines.push(line);
     }
@@ -348,20 +372,12 @@ pub fn text_report(meta: &TournamentMeta, standings: &[Standing]) -> String {
     out
 }
 
-fn player_result_marker(game: &crate::types::GameRecord, team_match_points: bool) -> &'static str {
+fn player_result_marker(game: &crate::types::GameRecord, fraction: f64) -> &'static str {
     match game.kind {
         GameResultKind::Played => {
-            if team_match_points {
-                if game.points == 2.0 {
-                    "1"
-                } else if game.points == 1.0 {
-                    "½"
-                } else {
-                    "0"
-                }
-            } else if game.points == 1.0 {
+            if fraction == 1.0 {
                 "1"
-            } else if game.points == 0.5 {
+            } else if fraction == 0.5 {
                 "½"
             } else {
                 "0"
@@ -504,7 +520,12 @@ pub fn html_report_detailed(
             let cell = match tp.games.iter().find(|g| g.round == round) {
                 None => String::new(),
                 Some(game) if game.opponent_id == -1 => {
-                    format!("bye {}", bye_code(game.points))
+                    let full_bye_points = if meta.format.is_some_and(|format| format.is_team()) {
+                        meta.admin.team_bye_points
+                    } else {
+                        meta.admin.bye_points
+                    };
+                    format!("bye {}", bye_code(game.points, full_bye_points))
                 }
                 Some(game) => {
                     let opponent = starts.get(&game.opponent_id).copied().unwrap_or(0);
@@ -518,7 +539,7 @@ pub fn html_report_detailed(
                         color,
                         player_result_marker(
                             game,
-                            meta.format.is_some_and(|format| format.is_team())
+                            crate::tiebreak::result_fraction(tp, game, players)
                         )
                     )
                 }
@@ -529,6 +550,57 @@ pub fn html_report_detailed(
     }
     matrix.push_str("</tbody></table><p class=\"legend\">Result symbols: 1 win, ½ draw, 0 loss, + unplayed win, - unplayed loss, D double forfeit; bye U/H/Z = full/half/zero-point bye.</p>");
     report_document(meta, standings, Some(&matrix))
+}
+
+fn reciprocal_points(
+    players: &[TournamentPlayer],
+    owner: &TournamentPlayer,
+    game: &crate::types::GameRecord,
+) -> Option<f64> {
+    players
+        .iter()
+        .find(|candidate| candidate.player.id == game.opponent_id)?
+        .games
+        .iter()
+        .find(|reciprocal| {
+            reciprocal.round == game.round && reciprocal.opponent_id == owner.player.id
+        })
+        .map(|reciprocal| reciprocal.points)
+}
+
+fn white_pair_score_text(
+    white: &TournamentPlayer,
+    game: &crate::types::GameRecord,
+    players: &[TournamentPlayer],
+) -> String {
+    if game.opponent_id == -1 {
+        return "bye".to_string();
+    }
+    if game.kind == GameResultKind::Pending {
+        return String::new();
+    }
+    if game.kind != GameResultKind::Played {
+        return match (game.kind, game.color) {
+            (GameResultKind::WhiteForfeitWin, Color::White)
+            | (GameResultKind::BlackForfeitWin, Color::Black) => "+:-".to_string(),
+            (GameResultKind::WhiteForfeitWin, Color::Black)
+            | (GameResultKind::BlackForfeitWin, Color::White) => "-:+".to_string(),
+            (GameResultKind::DoubleForfeit, _) => "-:-".to_string(),
+            _ => String::new(),
+        };
+    }
+    if let Some(black_points) = reciprocal_points(players, white, game) {
+        return format!(
+            "{} - {}",
+            one_decimal(game.points),
+            one_decimal(black_points)
+        );
+    }
+    match crate::tiebreak::result_fraction(white, game, players) {
+        1.0 => "1 - 0".to_string(),
+        0.5 => "½ - ½".to_string(),
+        _ => "0 - 1".to_string(),
+    }
 }
 
 fn white_game_entries(
@@ -567,17 +639,7 @@ pub fn html_pairing_sheet(
     let mut rows = String::new();
     for (board, (white, game)) in entries.iter().enumerate() {
         let black = players.iter().find(|p| p.player.id == game.opponent_id);
-        let result = if game.opponent_id == -1 {
-            "bye".to_string()
-        } else if game.kind == GameResultKind::Pending {
-            String::new()
-        } else if game.points == 1.0 {
-            "1 - 0".to_string()
-        } else if game.points == 0.5 {
-            "½ - ½".to_string()
-        } else {
-            "0 - 1".to_string()
-        };
+        let result = white_pair_score_text(white, game, players);
         rows.push_str(&format!(
             "<tr><td class=\"num\">{}</td><td>{}</td><td class=\"num\">{}</td><td class=\"resultbox\">{}</td><td>{}</td><td class=\"num\">{}</td></tr>",
             board + 1,
@@ -678,7 +740,10 @@ pub fn chess_results_xml(
                 xml_attr_escape(tournament_number),
                 round,
                 uid,
-                chess_results_result_code(game.points, game.kind)
+                chess_results_result_code(
+                    crate::tiebreak::result_fraction(player, game, players),
+                    game.kind
+                )
             ));
         }
     }
@@ -802,6 +867,9 @@ fn xml_text_escape(input: &str) -> String {
 /// games and byes are omitted because they are not DWZ-rated; played games are
 /// emitted once from White's perspective.
 pub fn dwz_xml(meta: &TournamentMeta, players: &[TournamentPlayer]) -> Result<String> {
+    if meta.format.is_some_and(|format| format.is_team()) {
+        bail!("DWZ XML export requires board-level individual game data; aggregate team matches are not rating games");
+    }
     if players.len() < 2 {
         bail!("DWZ XML export requires at least two players");
     }
@@ -1371,16 +1439,16 @@ pub fn swiss_manager_players_xml(players: &[TournamentPlayer]) -> String {
     out
 }
 
-fn swiss_manager_result_code(points: f64, kind: GameResultKind) -> &'static str {
+fn swiss_manager_result_code(fraction: f64, kind: GameResultKind) -> &'static str {
     match kind {
         GameResultKind::WhiteForfeitWin => "1-0F",
         GameResultKind::BlackForfeitWin => "0-1F",
         GameResultKind::DoubleForfeit => "0-0F",
         GameResultKind::Pending => "",
         GameResultKind::Played => {
-            if points == 1.0 {
+            if fraction == 1.0 {
                 "1-0"
-            } else if points == 0.5 {
+            } else if fraction == 0.5 {
                 "1/2"
             } else {
                 "0-1"
@@ -1409,7 +1477,10 @@ pub fn swiss_manager_results_xml(players: &[TournamentPlayer]) -> String {
             let Some(black_seed) = black.player.seed else {
                 continue;
             };
-            let result = swiss_manager_result_code(game.points, game.kind);
+            let result = swiss_manager_result_code(
+                crate::tiebreak::result_fraction(white, game, players),
+                game.kind,
+            );
             if result.is_empty() {
                 continue;
             }
@@ -1436,10 +1507,10 @@ fn pgn_tag(name: &str, value: &str) -> String {
     format!("[{} \"{}\"]", name, pgn_tag_escape(value))
 }
 
-fn pgn_result(points: f64) -> &'static str {
-    if points == 1.0 {
+fn pgn_result(fraction: f64) -> &'static str {
+    if fraction == 1.0 {
         "1-0"
-    } else if points == 0.5 {
+    } else if fraction == 0.5 {
         "1/2-1/2"
     } else {
         "0-1"
@@ -1518,7 +1589,7 @@ pub fn pgn_export(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String
     for (game, white_tp, black_tp) in games {
         let white = &white_tp.player;
         let black = &black_tp.player;
-        let result = pgn_result(game.points);
+        let result = pgn_result(crate::tiebreak::result_fraction(white_tp, game, players));
         let mut tags = vec![
             pgn_tag("Event", &meta.name),
             pgn_tag("Site", meta.city.as_deref().unwrap_or("?")),
@@ -1584,6 +1655,7 @@ mod tests {
                 club: None,
                 national_id: None,
                 chess_results_uid: Some(100 + id),
+                ..Default::default()
             },
             points: 0.0,
             games: vec![],
@@ -1699,6 +1771,7 @@ mod tests {
             drawn: 0,
             lost: 0,
             rank: 1,
+            tiebreak_values: Vec::new(),
         }];
         let html = html_report_detailed(
             &TournamentMeta::new("Test", Format::Swiss, 1),
@@ -1714,13 +1787,22 @@ mod tests {
     #[test]
     fn detailed_html_report_interprets_team_match_points() {
         let mut white = tp(1);
-        let black = tp(2);
+        let mut black = tp(2);
         white.games.push(crate::types::GameRecord {
             round: 1,
             opponent_id: 2,
             opponent_name: black.player.name.clone(),
             color: Color::White,
             points: 2.0,
+            kind: GameResultKind::Played,
+            moves: None,
+        });
+        black.games.push(crate::types::GameRecord {
+            round: 1,
+            opponent_id: 1,
+            opponent_name: white.player.name.clone(),
+            color: Color::Black,
+            points: 0.0,
             kind: GameResultKind::Played,
             moves: None,
         });
@@ -1737,6 +1819,7 @@ mod tests {
             drawn: 0,
             lost: 0,
             rank: 1,
+            tiebreak_values: Vec::new(),
         }];
         let html = html_report_detailed(
             &TournamentMeta::new("Teams", Format::TeamSwiss, 1),
@@ -1745,6 +1828,37 @@ mod tests {
         );
         assert!(html.contains("2w 1"));
         assert!(!html.contains("2w 0"));
+    }
+
+    #[test]
+    fn print_layouts_preserve_custom_team_gamepoint_scores() {
+        let mut white = tp(1);
+        let mut black = tp(2);
+        white.games.push(crate::types::GameRecord {
+            round: 1,
+            opponent_id: 2,
+            opponent_name: black.player.name.clone(),
+            color: Color::White,
+            points: 4.5,
+            kind: GameResultKind::Played,
+            moves: None,
+        });
+        black.games.push(crate::types::GameRecord {
+            round: 1,
+            opponent_id: 1,
+            opponent_name: white.player.name.clone(),
+            color: Color::Black,
+            points: 3.5,
+            kind: GameResultKind::Played,
+            moves: None,
+        });
+        let players = vec![white, black];
+        let html = html_pairing_sheet(
+            &TournamentMeta::new("Teams", Format::TeamSwiss, 1),
+            &players,
+            1,
+        );
+        assert!(html.contains("4.5 - 3.5"));
     }
 
     #[test]

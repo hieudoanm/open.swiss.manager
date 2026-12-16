@@ -418,4 +418,143 @@ describe('ParticipantsView', () => {
       })
     );
   });
+
+  it('saves complete participant administration metadata and infers age category', async () => {
+    const agedTournament = tournament({
+      cutoffDate: '2026-01-01',
+      ageGroups: ['U12', 'U20'],
+    });
+    render(
+      <ParticipantsView
+        tournament={agedTournament}
+        participants={[participant('p1', 'Alpha')]}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const changes: Array<[string, string]> = [
+      ['Participant name', 'Alpha Junior'],
+      ['Rating', '2100'],
+      ['Title', 'FM'],
+      ['FIDE ID', '123456'],
+      ['Federation', 'AUT'],
+      ['Birth date', '2010-06-01'],
+      ['Club', 'Wien'],
+      ['National ID', 'NAT1'],
+      ['chess-results Uid', '99'],
+      ['Family name', 'Junior'],
+      ['Given name', 'Alpha'],
+      ['Short name', 'Junior A'],
+      ['National rating', '2050'],
+      ['K-factor', '20'],
+      ['Club number', 'C10'],
+      ['Club name', 'Wien Club'],
+      ['Board number', '2'],
+      ['Team number', '3'],
+      ['Rank correction', '1'],
+      ['Additional points', '0.5'],
+      ['Pairing order', '7'],
+      ['Player status', 'active'],
+      ['Data source', 'manual'],
+    ];
+    for (const [label, value] of changes) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    fireEvent.change(screen.getByLabelText('Sex'), { target: { value: 'w' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(mockData.updateParticipant).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'p1',
+          name: 'Alpha Junior',
+          rating: 2100,
+          title: 'FM',
+          fideId: 123456,
+          federation: 'AUT',
+          sex: 'w',
+          birthDate: '2010-06-01',
+          club: 'Wien',
+          nationalId: 'NAT1',
+          chessResultsUid: 99,
+          familyName: 'Junior',
+          givenName: 'Alpha',
+          shortName: 'Junior A',
+          nationalRating: 2050,
+          kFactor: 20,
+          playerType: 'U20',
+          clubNumber: 'C10',
+          clubName: 'Wien Club',
+          boardNumber: 2,
+          teamNumber: 3,
+          rankCorrection: 1,
+          additionalPoints: 0.5,
+          pairingOrder: 7,
+          playerStatus: 'active',
+          source: 'manual',
+        })
+      )
+    );
+  });
+
+  it('keeps a manually entered player category instead of inferring one', async () => {
+    const agedTournament = tournament({
+      cutoffDate: '2026-01-01',
+      ageGroups: ['U12', 'U20'],
+    });
+    render(
+      <ParticipantsView
+        tournament={agedTournament}
+        participants={[participant('p1', 'Alpha')]}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Birth date'), {
+      target: { value: '2010-01-01' },
+    });
+    fireEvent.change(screen.getByLabelText('Player type/category'), {
+      target: { value: 'Manual' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mockData.updateParticipant).toHaveBeenCalledWith(
+        expect.objectContaining({ playerType: 'Manual' })
+      )
+    );
+  });
+
+  it('splits participants into snake-balanced sections', async () => {
+    const seeded = [1, 2, 3, 4].map((seed) => ({
+      ...participant(`p${seed}`, `P${seed}`),
+      seed,
+    }));
+    mockData.participants = seeded;
+    mockData.createTournament
+      .mockResolvedValueOnce({ ...tournament(), id: 'snake-a' })
+      .mockResolvedValueOnce({ ...tournament(), id: 'snake-b' });
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={seeded}
+      />
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Split into sections' })
+    );
+    fireEvent.change(screen.getByLabelText('Distribution'), {
+      target: { value: 'snake' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create sections' }));
+
+    await waitFor(() =>
+      expect(mockData.createTournament).toHaveBeenCalledTimes(2)
+    );
+    expect(mockData.createParticipants).toHaveBeenNthCalledWith(1, [
+      expect.objectContaining({ tournamentId: 'snake-a', name: 'P1' }),
+      expect.objectContaining({ tournamentId: 'snake-a', name: 'P4' }),
+    ]);
+    expect(mockData.createParticipants).toHaveBeenNthCalledWith(2, [
+      expect.objectContaining({ tournamentId: 'snake-b', name: 'P2' }),
+      expect.objectContaining({ tournamentId: 'snake-b', name: 'P3' }),
+    ]);
+  });
 });

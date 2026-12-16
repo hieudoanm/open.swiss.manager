@@ -1,3 +1,4 @@
+use crate::types::PlayerAdmin;
 use serde::{Deserialize, Serialize};
 
 /// Player data parsed from a rating list or tournament interchange file.
@@ -17,6 +18,10 @@ pub struct ImportedPlayer {
     pub national_id: Option<String>,
     /// chess-results.com unique player id (`Uid` in its XML export).
     pub chess_results_uid: Option<i64>,
+    /// Extended administrative metadata. Flattened so CSV/XML/JSON consumers
+    /// can use the same top-level names as tournament player records.
+    #[serde(default, flatten)]
+    pub admin: PlayerAdmin,
 }
 
 fn split_csv_line(line: &str, delimiter: char) -> Vec<String> {
@@ -103,17 +108,39 @@ pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
         "ecf_code",
     ]);
     let chess_results_uid_i = col(&["chess_results_uid", "uid", "cr_uid"]);
+    let family_i = col(&["family_name", "lastname", "last_name", "surname"]);
+    let given_i = col(&["given_name", "firstname", "first_name"]);
+    let short_i = col(&["short_name", "shortname"]);
+    let national_rating_i = col(&["national_rating", "nat_rating", "national_elo"]);
+    let kfactor_i = col(&["k_factor", "kfactor", "k"]);
+    let type_i = col(&["player_type", "type", "category"]);
+    let club_number_i = col(&["club_number", "club_no", "clubnumber"]);
+    let club_name_i = col(&["club_name", "clubname"]);
+    let board_i = col(&["board_number", "board", "bno"]);
+    let team_number_i = col(&["team_number", "team_no", "tno"]);
+    let rankcorr_i = col(&["rank_correction", "rankcorr"]);
+    let additional_i = col(&["additional_points", "points_added", "ptsadd"]);
+    let pairing_order_i = col(&["pairing_order", "bnopair"]);
+    let status_i = col(&["status"]);
+    let source_i = col(&["source"]);
 
     lines
         .filter_map(|line| {
             let row = split_csv_line(line, delimiter);
             let get = |i: Option<usize>| i.and_then(|x| row.get(x));
-            let name = get(Some(name_i))?.trim();
-            if name.is_empty() {
-                return None;
-            }
+            let family = text(get(family_i));
+            let given = text(get(given_i));
+            let raw_name = get(Some(name_i)).map(|v| v.trim().to_string());
+            let name = raw_name.filter(|v| !v.is_empty()).or_else(|| {
+                match (given.clone(), family.clone()) {
+                    (Some(g), Some(f)) => Some(format!("{g} {f}")),
+                    (None, Some(f)) => Some(f),
+                    (Some(g), None) => Some(g),
+                    _ => None,
+                }
+            })?;
             Some(ImportedPlayer {
-                name: name.to_string(),
+                name,
                 title: text(get(title_i)),
                 rating: number(get(rating_i)),
                 fide_id: number(get(fide_i)),
@@ -125,6 +152,23 @@ pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
                 club: text(get(club_i)),
                 national_id: text(get(national_i)),
                 chess_results_uid: number(get(chess_results_uid_i)),
+                admin: PlayerAdmin {
+                    family_name: family,
+                    given_name: given,
+                    short_name: text(get(short_i)),
+                    national_rating: number(get(national_rating_i)),
+                    k_factor: number(get(kfactor_i)),
+                    player_type: text(get(type_i)),
+                    club_number: text(get(club_number_i)),
+                    club_name: text(get(club_name_i)),
+                    board_number: number(get(board_i)).and_then(|v| u32::try_from(v).ok()),
+                    team_number: number(get(team_number_i)).and_then(|v| u32::try_from(v).ok()),
+                    rank_correction: number(get(rankcorr_i)),
+                    additional_points: get(additional_i).and_then(|v| v.parse::<f64>().ok()),
+                    pairing_order: number(get(pairing_order_i)),
+                    status: text(get(status_i)),
+                    source: text(get(source_i)),
+                },
             })
         })
         .collect()
@@ -203,6 +247,29 @@ pub fn parse_players_xml(input: &str) -> Vec<ImportedPlayer> {
                     &["national_id", "ident_number", "id_no", "member_id"],
                 ),
                 chess_results_uid: xml_number(block, &["uid", "chess_results_uid"]),
+                admin: PlayerAdmin {
+                    family_name: xml_tag(
+                        block,
+                        &["family_name", "lastname", "last_name", "surname"],
+                    ),
+                    given_name: xml_tag(block, &["given_name", "firstname", "first_name"]),
+                    short_name: xml_tag(block, &["short_name", "shortname"]),
+                    national_rating: xml_number(block, &["national_rating", "nat_rating"]),
+                    k_factor: xml_number(block, &["k_factor", "kfactor", "k"]),
+                    player_type: xml_tag(block, &["player_type", "type", "category"]),
+                    club_number: xml_tag(block, &["club_number", "club_no"]),
+                    club_name: xml_tag(block, &["club_name", "clubname"]),
+                    board_number: xml_number(block, &["board_number", "board", "bno"])
+                        .and_then(|v| u32::try_from(v).ok()),
+                    team_number: xml_number(block, &["team_number", "team_no", "tno"])
+                        .and_then(|v| u32::try_from(v).ok()),
+                    rank_correction: xml_number(block, &["rank_correction", "rankcorr"]),
+                    additional_points: xml_tag(block, &["additional_points", "ptsadd"])
+                        .and_then(|v| v.parse::<f64>().ok()),
+                    pairing_order: xml_number(block, &["pairing_order", "bnopair"]),
+                    status: xml_tag(block, &["status"]),
+                    source: xml_tag(block, &["source"]),
+                },
             })
         })
         .collect()
@@ -246,6 +313,7 @@ pub fn parse_players_trf(input: &str) -> Vec<ImportedPlayer> {
                 club: None,
                 national_id: None,
                 chess_results_uid: None,
+                admin: PlayerAdmin::default(),
             }
         })
         .filter(|p| !p.name.is_empty())
@@ -308,6 +376,11 @@ pub fn parse_chess_results_xml(input: &str) -> Vec<ImportedPlayer> {
                     .or_else(|| xml_attr(block, "ID_No"))
                     .or_else(|| xml_attr(block, "NationalId")),
                 chess_results_uid: xml_attr(block, "Uid").and_then(|v| v.parse::<i64>().ok()),
+                admin: PlayerAdmin {
+                    family_name: xml_attr(block, "Lastname"),
+                    given_name: xml_attr(block, "Firstname"),
+                    ..Default::default()
+                },
             })
         })
         .collect()

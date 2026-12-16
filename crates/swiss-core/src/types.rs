@@ -127,6 +127,253 @@ impl Color {
     }
 }
 
+/// Tie-break identifiers configurable per tournament. Values are serialized
+/// in snake_case so they can be stored compactly in SQLite/JSON documents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TiebreakKey {
+    Points,
+    Buchholz,
+    BuchholzCut1,
+    BuchholzCut2,
+    MedianBuchholz,
+    SonnebornBerger,
+    AverageOpponentBuchholz,
+    Progress,
+    ProgressiveScore,
+    DirectEncounter,
+    Wins,
+    WinsWithBlack,
+    GamesWithBlack,
+    Rating,
+    NationalRating,
+    AverageOpponentRating,
+    PerformanceRating,
+    GamesPlayed,
+    AdditionalPoints,
+    RankCorrection,
+}
+
+impl TiebreakKey {
+    pub fn parse(input: &str) -> Option<Self> {
+        let normalized = input
+            .trim()
+            .to_ascii_lowercase()
+            .replace(['-', ' ', '/'], "_");
+        Some(match normalized.as_str() {
+            "points" | "score" => Self::Points,
+            "buchholz" | "bh" => Self::Buchholz,
+            "buchholz_cut1" | "buchholz_cut_1" | "bh_cut1" => Self::BuchholzCut1,
+            "buchholz_cut2" | "buchholz_cut_2" | "bh_cut2" => Self::BuchholzCut2,
+            "median_buchholz" | "median" => Self::MedianBuchholz,
+            "sonneborn_berger" | "sonneborn" | "sb" => Self::SonnebornBerger,
+            "average_opponent_buchholz" | "average" | "aob" => Self::AverageOpponentBuchholz,
+            "progress" => Self::Progress,
+            "progressive_score" | "progressive" | "cumulative" => Self::ProgressiveScore,
+            "direct_encounter" | "head_to_head" | "h2h" => Self::DirectEncounter,
+            "wins" | "won" => Self::Wins,
+            "wins_with_black" | "black_wins" => Self::WinsWithBlack,
+            "games_with_black" | "black_games" => Self::GamesWithBlack,
+            "rating" | "elo" => Self::Rating,
+            "national_rating" => Self::NationalRating,
+            "average_opponent_rating" | "aro" => Self::AverageOpponentRating,
+            "performance_rating" | "performance" => Self::PerformanceRating,
+            "games_played" | "played" => Self::GamesPlayed,
+            "additional_points" | "points_added" | "ptsadd" => Self::AdditionalPoints,
+            "rank_correction" | "rankcorr" => Self::RankCorrection,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Points => "points",
+            Self::Buchholz => "buchholz",
+            Self::BuchholzCut1 => "buchholz_cut1",
+            Self::BuchholzCut2 => "buchholz_cut2",
+            Self::MedianBuchholz => "median_buchholz",
+            Self::SonnebornBerger => "sonneborn_berger",
+            Self::AverageOpponentBuchholz => "average_opponent_buchholz",
+            Self::Progress => "progress",
+            Self::ProgressiveScore => "progressive_score",
+            Self::DirectEncounter => "direct_encounter",
+            Self::Wins => "wins",
+            Self::WinsWithBlack => "wins_with_black",
+            Self::GamesWithBlack => "games_with_black",
+            Self::Rating => "rating",
+            Self::NationalRating => "national_rating",
+            Self::AverageOpponentRating => "average_opponent_rating",
+            Self::PerformanceRating => "performance_rating",
+            Self::GamesPlayed => "games_played",
+            Self::AdditionalPoints => "additional_points",
+            Self::RankCorrection => "rank_correction",
+        }
+    }
+}
+
+pub fn default_tiebreaks() -> Vec<TiebreakKey> {
+    vec![
+        TiebreakKey::Points,
+        TiebreakKey::Buchholz,
+        TiebreakKey::SonnebornBerger,
+        TiebreakKey::AverageOpponentBuchholz,
+        TiebreakKey::Progress,
+        TiebreakKey::Rating,
+    ]
+}
+
+/// Administrative player fields used by Swiss-Manager-style workflows but
+/// not needed by the pairing algorithm itself. The struct is flattened into
+/// Player JSON, keeping the interchange format convenient and backward
+/// compatible.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PlayerAdmin {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub national_rating: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub k_factor: Option<i64>,
+    /// Age/sex/category type such as U12, U20, S50 or a custom class.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub club_number: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub club_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_number: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_number: Option<u32>,
+    /// Lower values manually sort ahead when rank_correction is selected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank_correction: Option<i64>,
+    /// Qualification/playoff/manual points added to displayed score.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub additional_points: Option<f64>,
+    /// Preferred ordering in printed pairing/result lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pairing_order: Option<i64>,
+    /// Round-robin status (`+`, `-`, or federation-specific custom text).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// Rating-list/manual-input source marker such as FID, AUT, or manual.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// Rating-category prize definition. Bounds are inclusive; omitted bounds are
+/// open. `types` optionally restricts the prize to player_type values.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RatingCategory {
+    pub name: String,
+    #[serde(default)]
+    pub min_rating: Option<i64>,
+    #[serde(default)]
+    pub max_rating: Option<i64>,
+    #[serde(default)]
+    pub types: Vec<String>,
+    #[serde(default = "default_category_lines")]
+    pub lines: usize,
+}
+
+fn default_category_lines() -> usize {
+    3
+}
+
+/// Money-prize definition. `ties` controls sharing policy in reports:
+/// `share`, `tiebreak`, or `manual` are accepted labels.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MoneyPrize {
+    pub name: String,
+    pub amount: f64,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub place: Option<usize>,
+    #[serde(default)]
+    pub ties: Option<String>,
+}
+
+/// Tournament-level administration settings. Kept as structured data so the
+/// same document can drive CLI, WASM, desktop, print, and future federation
+/// adapters without a proliferation of incompatible columns.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TournamentAdmin {
+    #[serde(default = "default_tiebreaks")]
+    pub tiebreaks: Vec<TiebreakKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remarks: Option<String>,
+    #[serde(default)]
+    pub sites: Vec<String>,
+    /// Optional per-round dates/times in ISO or Swiss-Manager yyyy/mm/dd form.
+    #[serde(default)]
+    pub round_dates: Vec<String>,
+    #[serde(default)]
+    pub age_groups: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutoff_date: Option<String>,
+    #[serde(default = "default_bye_points")]
+    pub bye_points: f64,
+    #[serde(default = "default_team_bye_points")]
+    pub team_bye_points: f64,
+    /// national | international; controls start-rank sort preference.
+    #[serde(default = "default_sorting")]
+    pub sorting: String,
+    #[serde(default)]
+    pub check_board_order: bool,
+    /// matchpoints | gamepoints for team Swiss pairing/standings.
+    #[serde(default = "default_team_points")]
+    pub team_points: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statusline: Option<String>,
+    #[serde(default)]
+    pub min_games_board_list: usize,
+    #[serde(default)]
+    pub rating_categories: Vec<RatingCategory>,
+    #[serde(default)]
+    pub money_prizes: Vec<MoneyPrize>,
+}
+
+fn default_bye_points() -> f64 {
+    1.0
+}
+fn default_team_bye_points() -> f64 {
+    2.0
+}
+fn default_sorting() -> String {
+    "international".into()
+}
+fn default_team_points() -> String {
+    "matchpoints".into()
+}
+
+impl Default for TournamentAdmin {
+    fn default() -> Self {
+        Self {
+            tiebreaks: default_tiebreaks(),
+            remarks: None,
+            sites: Vec::new(),
+            round_dates: Vec::new(),
+            age_groups: Vec::new(),
+            cutoff_date: None,
+            bye_points: 1.0,
+            team_bye_points: 2.0,
+            sorting: default_sorting(),
+            check_board_order: false,
+            team_points: default_team_points(),
+            statusline: None,
+            min_games_board_list: 0,
+            rating_categories: Vec::new(),
+            money_prizes: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Player {
     pub id: i64,
@@ -160,6 +407,59 @@ pub struct Player {
     /// the public result-upload XML interface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chess_results_uid: Option<i64>,
+    #[serde(default, flatten)]
+    pub admin: PlayerAdmin,
+}
+
+impl Default for Player {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            name: String::new(),
+            title: None,
+            rating: None,
+            fide_id: None,
+            seed: None,
+            group: None,
+            active: true,
+            withdrawn_round: None,
+            federation: None,
+            sex: None,
+            birth_date: None,
+            club: None,
+            national_id: None,
+            chess_results_uid: None,
+            admin: PlayerAdmin::default(),
+        }
+    }
+}
+
+/// One row in a locally managed rating-list database. This intentionally uses
+/// the same administrative shape as tournament players so entries can be
+/// copied into tournaments or used to refresh player data without loss.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RatingListEntry {
+    #[serde(default)]
+    pub id: i64,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fide_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub federation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sex: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub birth_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub club: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub national_id: Option<String>,
+    #[serde(default, flatten)]
+    pub admin: PlayerAdmin,
 }
 
 /// How a game result was reached. Forfeits affect external result-upload
@@ -290,4 +590,8 @@ pub struct Standing {
     pub drawn: usize,
     pub lost: usize,
     pub rank: usize,
+    /// Values in the configured tournament tie-break order, useful for
+    /// rendering user-selectable columns without recomputing them.
+    #[serde(default)]
+    pub tiebreak_values: Vec<f64>,
 }

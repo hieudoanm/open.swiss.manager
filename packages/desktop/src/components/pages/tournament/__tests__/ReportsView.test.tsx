@@ -2,10 +2,15 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ReportsView } from '@/components/pages/tournament/ReportsView';
 import { downloadFile } from '@/lib/export';
 import {
+  swissAdminReport,
+  swissAdjustPgn,
   swissChessResultsDownloaded,
   swissChessResultsXml,
   swissEcfReport,
   swissManagerXml,
+  swissOfflineMerge,
+  swissOfflinePackage,
+  swissParsePgn,
   swissPgn,
   swissPrintLayout,
   swissReport,
@@ -18,6 +23,11 @@ jest.mock('@/lib/export', () => ({
 }));
 
 jest.mock('@/lib/swiss', () => ({
+  swissAdminReport: jest.fn(),
+  swissAdjustPgn: jest.fn(),
+  swissOfflineMerge: jest.fn(),
+  swissOfflinePackage: jest.fn(),
+  swissParsePgn: jest.fn(),
   swissPgn: jest.fn(),
   swissReport: jest.fn(),
   swissTrf16: jest.fn(),
@@ -34,6 +44,15 @@ jest.mock('@/lib/schedule', () => ({
 
 const mockData = {
   updateMatch: jest.fn(async (m: Match) => m),
+  updateParticipant: jest.fn(async (p: Participant) => p),
+  createParticipant: jest.fn(async (p: Omit<Participant, 'id'>) => ({
+    ...p,
+    id: 'created-participant',
+  })),
+  createMatch: jest.fn(async (m: Omit<Match, 'id'>) => ({
+    ...m,
+    id: `created-match-${m.round}-${m.participant1Id}-${m.participant2Id ?? 'bye'}`,
+  })),
 };
 
 jest.mock('@/providers/DataProvider', () => ({
@@ -41,6 +60,21 @@ jest.mock('@/providers/DataProvider', () => ({
 }));
 
 const mockedDownload = downloadFile as jest.MockedFunction<typeof downloadFile>;
+const mockedAdminReport = swissAdminReport as jest.MockedFunction<
+  typeof swissAdminReport
+>;
+const mockedAdjustPgn = swissAdjustPgn as jest.MockedFunction<
+  typeof swissAdjustPgn
+>;
+const mockedOfflineMerge = swissOfflineMerge as jest.MockedFunction<
+  typeof swissOfflineMerge
+>;
+const mockedOfflinePackage = swissOfflinePackage as jest.MockedFunction<
+  typeof swissOfflinePackage
+>;
+const mockedParsePgn = swissParsePgn as jest.MockedFunction<
+  typeof swissParsePgn
+>;
 const mockedPgn = swissPgn as jest.MockedFunction<typeof swissPgn>;
 const mockedReport = swissReport as jest.MockedFunction<typeof swissReport>;
 const mockedTrf = swissTrf16 as jest.MockedFunction<typeof swissTrf16>;
@@ -111,6 +145,18 @@ describe('ReportsView', () => {
     mockedManagerXml.mockResolvedValue('<Players />');
     mockedPrintLayout.mockResolvedValue('<html><body>layout</body></html>');
     mockedReport.mockResolvedValue('<html><body>report</body></html>');
+    mockedAdminReport.mockResolvedValue(
+      '<html><body>admin report</body></html>'
+    );
+    mockedAdjustPgn.mockResolvedValue('[Event "Adjusted"]');
+    mockedOfflinePackage.mockResolvedValue(
+      JSON.stringify({
+        format: 'openswissmanager-offline-tournament',
+        players: [],
+      })
+    );
+    mockedOfflineMerge.mockResolvedValue([]);
+    mockedParsePgn.mockResolvedValue([]);
   });
 
   it('exports TRF, text, HTML, and Excel reports', async () => {
@@ -287,7 +333,8 @@ describe('ReportsView', () => {
         [participant],
         [match],
         'players',
-        expect.any(Function)
+        expect.any(Function),
+        'matchpoints'
       )
     );
     expect(mockedDownload).toHaveBeenCalledWith(
@@ -402,5 +449,287 @@ describe('ReportsView', () => {
     renderView([]);
     expect(screen.getByRole('button', { name: 'Export TRF16' })).toBeDisabled();
     expect(screen.getByText('No participants yet')).toBeInTheDocument();
+  });
+
+  it('downloads, prints, and batch-prints local administration reports', async () => {
+    const write = jest.fn();
+    const print = jest.fn();
+    const popup = {
+      document: { open: jest.fn(), write, close: jest.fn() },
+      focus: jest.fn(),
+      print,
+    };
+    jest.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    renderView();
+
+    fireEvent.change(screen.getByLabelText('List type'), {
+      target: { value: 'category-prizes' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Download list' }));
+    await waitFor(() =>
+      expect(mockedDownload).toHaveBeenCalledWith(
+        '<html><body>admin report</body></html>',
+        'open-championship-category-prizes.html',
+        'text/html;charset=utf-8'
+      )
+    );
+    expect(mockedAdminReport).toHaveBeenCalledWith(
+      tournament,
+      'swiss',
+      [participant],
+      [match],
+      'category-prizes',
+      1,
+      expect.any(Function)
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Print list' }));
+    await waitFor(() => expect(print).toHaveBeenCalled());
+    expect(write).toHaveBeenCalledWith(
+      '<html><body>admin report</body></html>'
+    );
+
+    write.mockClear();
+    print.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Print batch' }));
+    await waitFor(() => expect(print).toHaveBeenCalled());
+    expect(mockedAdminReport).toHaveBeenCalledTimes(16);
+    expect(write.mock.calls[0][0]).toContain('batch-page');
+    expect(write.mock.calls[0][0]).toContain('admin report');
+    (window.open as jest.Mock).mockRestore();
+  });
+
+  it('imports PGN movetext into matching pairings and downloads adjusted PGN', async () => {
+    const players = [
+      { ...participant, name: 'Alice', seed: 1 },
+      { id: 'p2', tournamentId: 't1', name: 'Bob', seed: 2 },
+    ];
+    const pairedMatch = {
+      ...match,
+      participant2Id: 'p2',
+      participant1Score: null,
+      participant2Score: null,
+      winnerId: null,
+      status: 'scheduled' as const,
+    };
+    mockedParsePgn.mockResolvedValue([
+      {
+        tags: { White: 'Alice', Black: 'Bob', Round: '1' },
+        movetext: '1. e4 e5',
+        result: '1-0',
+      },
+      {
+        tags: { White: 'Unknown', Black: 'Missing', Round: '1' },
+        movetext: '1. d4',
+        result: '1-0',
+      },
+    ] as never);
+    render(
+      <ReportsView
+        tournament={tournament}
+        participants={players}
+        matches={[pairedMatch]}
+        groups={groups}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText('Import/adjust PGN'), {
+      target: {
+        files: [new File(['pgn'], 'games.pgn', { type: 'text/plain' })],
+      },
+    });
+
+    await waitFor(() =>
+      expect(mockData.updateMatch).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'm1', movesPgn: '1. e4 e5' })
+      )
+    );
+    expect(mockedAdjustPgn).toHaveBeenCalledWith(
+      tournament,
+      'swiss',
+      players,
+      [pairedMatch],
+      'pgn',
+      false,
+      expect.any(Function)
+    );
+    expect(mockedDownload).toHaveBeenCalledWith(
+      '[Event "Adjusted"]',
+      'open-championship-adjusted.pgn',
+      'application/x-chess-pgn;charset=utf-8'
+    );
+    expect(
+      await screen.findByText(
+        'Merged movetext for 1 of 2 PGN games; adjusted PGN downloaded'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('exports and merges offline state packages', async () => {
+    renderView();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Export offline package' })
+    );
+    await waitFor(() =>
+      expect(mockedDownload).toHaveBeenCalledWith(
+        expect.stringContaining('openswissmanager-offline-tournament'),
+        'open-championship-offline-state.json',
+        'application/json;charset=utf-8'
+      )
+    );
+
+    const mergedPlayer = {
+      player: {
+        id: 1,
+        name: 'Alice',
+        seed: 1,
+        title: null,
+        rating: 2100,
+        fide_id: 123,
+        federation: null,
+        sex: null,
+        birth_date: null,
+        club: null,
+        national_id: null,
+        chess_results_uid: null,
+        k_factor: 20,
+        player_type: 'U20',
+        board_number: 1,
+        rank_correction: -1,
+        additional_points: 0.5,
+        pairing_order: 2,
+      },
+      points: 1,
+      games: [
+        {
+          round: 1,
+          opponent_id: -1,
+          opponent_name: 'BYE',
+          color: 'White',
+          points: 1,
+          kind: 'played',
+          moves: '1. e4',
+        },
+      ],
+    };
+    mockedOfflineMerge.mockResolvedValue([mergedPlayer] as never);
+    const remotePackage = JSON.stringify({
+      format: 'openswissmanager-offline-tournament',
+      players: [mergedPlayer],
+    });
+    fireEvent.change(screen.getByLabelText('Import offline package'), {
+      target: {
+        files: [
+          new File([remotePackage], 'state.json', { type: 'application/json' }),
+        ],
+      },
+    });
+
+    await waitFor(() =>
+      expect(mockData.updateParticipant).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'p1',
+          rating: 2100,
+          fideId: 123,
+          kFactor: 20,
+          playerType: 'U20',
+          boardNumber: 1,
+          rankCorrection: -1,
+          additionalPoints: 0.5,
+          pairingOrder: 2,
+        })
+      )
+    );
+    expect(mockData.updateMatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'm1',
+        participant1Score: 1,
+        participant2Score: 0,
+        status: 'completed',
+      })
+    );
+    expect(
+      await screen.findByText('Merged 1 game records and 1 player records')
+    ).toBeInTheDocument();
+  });
+
+  it('creates missing offline participants and pairings during merge', async () => {
+    renderView();
+    const alice = {
+      player: { id: 1, name: 'Alice', seed: 1 },
+      points: 1,
+      games: [
+        {
+          round: 2,
+          opponent_id: 2,
+          opponent_name: 'Bob',
+          color: 'White',
+          points: 1,
+          kind: 'played',
+        },
+      ],
+    };
+    const bob = {
+      player: { id: 2, name: 'Bob', seed: 2, rating: 2000 },
+      points: 0,
+      games: [],
+    };
+    mockedOfflineMerge.mockResolvedValue([alice, bob] as never);
+    fireEvent.change(screen.getByLabelText('Import offline package'), {
+      target: {
+        files: [
+          new File(
+            [
+              JSON.stringify({
+                format: 'openswissmanager-offline-tournament',
+                players: [alice, bob],
+              }),
+            ],
+            'state.json',
+            { type: 'application/json' }
+          ),
+        ],
+      },
+    });
+
+    await waitFor(() =>
+      expect(mockData.createParticipant).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Bob', rating: 2000 })
+      )
+    );
+    expect(mockData.createMatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        round: 2,
+        participant1Id: 'p1',
+        participant2Id: 'created-participant',
+        status: 'scheduled',
+      })
+    );
+    expect(mockData.updateMatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        participant1Score: 1,
+        participant2Score: 0,
+        winnerId: 'p1',
+        status: 'completed',
+      })
+    );
+  });
+
+  it('rejects files that are not offline state packages', async () => {
+    renderView();
+    fireEvent.change(screen.getByLabelText('Import offline package'), {
+      target: {
+        files: [
+          new File(['{"format":"other","players":[]}'], 'bad.json', {
+            type: 'application/json',
+          }),
+        ],
+      },
+    });
+    expect(
+      await screen.findByText(
+        'Not an OpenSwissManager offline tournament package'
+      )
+    ).toBeInTheDocument();
   });
 });

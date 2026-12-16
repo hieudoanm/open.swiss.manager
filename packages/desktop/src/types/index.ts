@@ -20,7 +20,29 @@ export type MatchScoringRule = 'standard' | 'sets';
 export type SwissAcceleration = 'none' | 'baku';
 
 export type Tiebreaker =
-  'buchholz' | 'sonneborn-berger' | 'average' | 'progress' | 'head-to-head';
+  | 'points'
+  | 'buchholz'
+  | 'buchholz_cut1'
+  | 'buchholz_cut2'
+  | 'median_buchholz'
+  | 'sonneborn_berger'
+  | 'sonneborn-berger'
+  | 'average_opponent_buchholz'
+  | 'average'
+  | 'progress'
+  | 'progressive_score'
+  | 'direct_encounter'
+  | 'head-to-head'
+  | 'wins'
+  | 'wins_with_black'
+  | 'games_with_black'
+  | 'rating'
+  | 'national_rating'
+  | 'average_opponent_rating'
+  | 'performance_rating'
+  | 'games_played'
+  | 'additional_points'
+  | 'rank_correction';
 
 export interface MatchSet {
   p1Score: number;
@@ -31,6 +53,22 @@ export interface MatchSet {
   p1Player?: string;
   /** Board player from participant/team 2's roster. */
   p2Player?: string;
+}
+
+export interface RatingCategory {
+  name: string;
+  min_rating?: number;
+  max_rating?: number;
+  types?: string[];
+  lines?: number;
+}
+
+export interface MoneyPrize {
+  name: string;
+  amount: number;
+  category?: string;
+  place?: number;
+  ties?: 'share' | 'tiebreak' | 'manual' | string;
 }
 
 export interface Tournament {
@@ -66,6 +104,26 @@ export interface Tournament {
   scoringRule?: MatchScoringRule;
   thirdPlacePlayoff?: boolean;
   tiebreakers?: Tiebreaker[];
+  /** Private arbiter remarks; not printed unless explicitly included in custom reports. */
+  remarks?: string;
+  /** Playing sites used by round/venue assignment and printouts. */
+  sites?: string[];
+  /** Optional per-round date/time labels. */
+  roundDates?: string[];
+  /** Age-group definitions such as U12,U14,U20,S50. */
+  ageGroups?: string[];
+  cutoffDate?: string;
+  byePoints?: number;
+  teamByePoints?: number;
+  /** Rating used for initial sorting: international (FIDE) or national. */
+  sorting?: 'international' | 'national';
+  checkBoardOrder?: boolean;
+  /** Team Swiss scoring/pairing basis. */
+  teamPoints?: 'matchpoints' | 'gamepoints';
+  statusline?: string;
+  minGamesBoardList?: number;
+  ratingCategories?: RatingCategory[];
+  moneyPrizes?: MoneyPrize[];
 }
 
 export interface Participant {
@@ -87,11 +145,61 @@ export interface Participant {
   nationalId?: string;
   /** chess-results.com unique player id (Uid, not starting rank). */
   chessResultsUid?: number;
+  shortName?: string;
+  nationalRating?: number;
+  kFactor?: number;
+  /** Age/sex/category type such as U12, U20, S50 or a custom class. */
+  playerType?: string;
+  clubNumber?: string;
+  clubName?: string;
+  boardNumber?: number;
+  teamNumber?: number;
+  /** Lower values manually sort ahead when rank correction is selected. */
+  rankCorrection?: number;
+  /** Qualification/playoff/manual points included by compatible tie-breaks. */
+  additionalPoints?: number;
+  /** Preferred ordering in printed pairing/result lists. */
+  pairingOrder?: number;
+  /** Round-robin status marker such as + or -. */
+  playerStatus?: string;
+  /** Rating-list/manual-input source marker such as FID, AUT, or manual. */
+  source?: string;
   /** Player names in board order for team participants. */
   roster?: string[];
   /** false after withdrawal/exclusion; retained for reports and tiebreaks. */
   active?: boolean;
   withdrawnRound?: number;
+}
+
+export interface RatingLibraryEntry {
+  id: string;
+  listName: string;
+  source?: string;
+  importedAt: number;
+  name: string;
+  familyName?: string;
+  givenName?: string;
+  shortName?: string;
+  title?: string;
+  rating?: number;
+  nationalRating?: number;
+  fideId?: number;
+  federation?: string;
+  sex?: string;
+  birthDate?: string;
+  club?: string;
+  clubNumber?: string;
+  clubName?: string;
+  nationalId?: string;
+  chessResultsUid?: number;
+  kFactor?: number;
+  playerType?: string;
+  boardNumber?: number;
+  teamNumber?: number;
+  rankCorrection?: number;
+  additionalPoints?: number;
+  pairingOrder?: number;
+  playerStatus?: string;
 }
 
 export interface Match {
@@ -166,4 +274,18 @@ export interface TournamentTemplate {
   groups?: number;
   legs?: number;
   boardCount?: number;
+  remarks?: string;
+  sites?: string[];
+  roundDates?: string[];
+  ageGroups?: string[];
+  cutoffDate?: string;
+  byePoints?: number;
+  teamByePoints?: number;
+  sorting?: 'international' | 'national';
+  checkBoardOrder?: boolean;
+  teamPoints?: 'matchpoints' | 'gamepoints';
+  statusline?: string;
+  minGamesBoardList?: number;
+  ratingCategories?: RatingCategory[];
+  moneyPrizes?: MoneyPrize[];
 }

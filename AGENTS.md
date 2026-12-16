@@ -8,9 +8,10 @@ Next.js landing site.
 
 - `crates/swiss-core` (`swiss-core`) — pairing/reporting engine: built-in
   Dutch-style Swiss pairing plus external bbpPairings/JaVaFo TRF(x) pairing,
-  round-robin circle method, tiebreaks (Buchholz, Sonneborn-Berger, average,
-  progress), FIDE/national reports, chess-results synchronization, SQLite
-  persistence via `rusqlite`
+  round-robin circle method, configurable tiebreaks, tournament/player
+  administration metadata, administrative/FIDE/national reports, rating-list
+  storage, offline tournament-state packages, PGN utilities, chess-results
+  synchronization, SQLite persistence via `rusqlite`
 - `crates/swiss-cli` (`swiss-cli`) — `swiss-manager` binary: tournament/player/
   pair/result/standings/export commands
 - `packages/data` — CSV seed data (source of truth for sample tournaments,
@@ -59,3 +60,7 @@ cd packages/landing && pnpm lint && pnpm typecheck && pnpm build
   installs the managed external engine.
 - chess-results.com's complete initial-upload XML schema is not public, so the
   CLI automates multipart upload only for an already prepared compatible XML file.
+- `crates/swiss-wasm/pkg` is generated but committed. Rebuild it after every
+  `swiss-core`/`swiss-wasm` change with `make -C crates/swiss-wasm build-wasm`.
+- Desktop validation for engine/reporting changes: `pnpm run format`,
+  `pnpm typecheck`, `pnpm lint`, `pnpm jest --runInBand`, and `pnpm build`.

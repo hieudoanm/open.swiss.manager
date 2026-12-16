@@ -1,5 +1,7 @@
 import type {
   BestOf,
+  MoneyPrize,
+  RatingCategory,
   MatchScoringRule,
   Tiebreaker,
   TournamentFormat,
@@ -22,6 +24,20 @@ export interface TemplateDraft {
   groups?: number;
   legs?: number;
   boardCount?: number;
+  remarks?: string;
+  sites?: string[];
+  roundDates?: string[];
+  ageGroups?: string[];
+  cutoffDate?: string;
+  byePoints?: number;
+  teamByePoints?: number;
+  sorting?: 'international' | 'national';
+  checkBoardOrder?: boolean;
+  teamPoints?: 'matchpoints' | 'gamepoints';
+  statusline?: string;
+  minGamesBoardList?: number;
+  ratingCategories?: RatingCategory[];
+  moneyPrizes?: MoneyPrize[];
 }
 
 export const generateId = (): string =>

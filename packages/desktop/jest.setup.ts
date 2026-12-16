@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 class FakeRequest {
   result: unknown = undefined;
   error: unknown = null;
+  transaction: FakeTransaction | null = null;
   onsuccess: ((ev: { target: FakeRequest }) => void) | null = null;
   onerror: ((ev: { target: FakeRequest }) => void) | null = null;
   onupgradeneeded: ((ev: { target: FakeRequest }) => void) | null = null;
@@ -20,14 +21,36 @@ class FakeRequest {
   }
 }
 
+class FakeIndex {
+  constructor(
+    private store: FakeObjectStore,
+    private name: string
+  ) {}
+
+  getAll(value?: unknown): FakeRequest {
+    return this.store.getIndexAll(this.name, value);
+  }
+
+  count(value?: unknown): FakeRequest {
+    return this.store.countIndex(this.name, value);
+  }
+}
+
 class FakeObjectStore {
   private records = new Map<unknown, Record<string, unknown>>();
-  private indexKeyPaths = new Map<string, string>();
+  private indexDefinitions = new Map<
+    string,
+    { keyPath: string; multiEntry: boolean }
+  >();
 
   constructor(
     private keyPath: string,
     private db: FakeDatabase
   ) {}
+
+  indexNames = {
+    contains: (name: string): boolean => this.indexDefinitions.has(name),
+  };
 
   private op<T>(run: () => T): FakeRequest {
     const req = new FakeRequest();
@@ -37,27 +60,59 @@ class FakeObjectStore {
 
   createIndex(
     name: string,
-    keyPath: string
-  ): { getAll: (value: unknown) => FakeRequest } {
-    this.indexKeyPaths.set(name, keyPath);
-    return { getAll: (value: unknown) => this.getIndexAll(name, value) };
+    keyPath: string,
+    options?: { multiEntry?: boolean }
+  ): FakeIndex {
+    this.indexDefinitions.set(name, {
+      keyPath,
+      multiEntry: options?.multiEntry ?? false,
+    });
+    return new FakeIndex(this, name);
   }
 
-  index(name: string): { getAll: (value: unknown) => FakeRequest } {
-    return { getAll: (value: unknown) => this.getIndexAll(name, value) };
+  index(name: string): FakeIndex {
+    return new FakeIndex(this, name);
   }
 
-  private getIndexAll(name: string, value: unknown): FakeRequest {
-    const keyPath = this.indexKeyPaths.get(name);
-    if (!keyPath) return new FakeRequest().succeed([]);
-    const data = Array.from(this.records.values()).filter(
-      (r) => r[keyPath] === value
-    );
+  getIndexAll(name: string, value: unknown): FakeRequest {
+    const definition = this.indexDefinitions.get(name);
+    if (!definition) return new FakeRequest().succeed([]);
+    const data = Array.from(this.records.values()).filter((record) => {
+      const indexed = record[definition.keyPath];
+      if (value === undefined) return indexed !== undefined;
+      if (definition.multiEntry && Array.isArray(indexed)) {
+        return indexed.includes(value);
+      }
+      return indexed === value;
+    });
     return this.op(() => data);
+  }
+
+  countIndex(name: string, value: unknown): FakeRequest {
+    const definition = this.indexDefinitions.get(name);
+    if (!definition) return new FakeRequest().succeed(0);
+    const count = Array.from(this.records.values()).filter((record) => {
+      const indexed = record[definition.keyPath];
+      if (value === undefined) return indexed !== undefined;
+      if (definition.multiEntry && Array.isArray(indexed)) {
+        return indexed.includes(value);
+      }
+      return indexed === value;
+    }).length;
+    return this.op(() => count);
   }
 
   getAll(): FakeRequest {
     return this.op(() => Array.from(this.records.values()));
+  }
+
+  count(value?: unknown): FakeRequest {
+    return this.op(() =>
+      value === undefined
+        ? this.records.size
+        : Array.from(this.records.values()).filter((record) => record === value)
+            .length
+    );
   }
 
   get(key: unknown): FakeRequest {
@@ -87,6 +142,48 @@ class FakeObjectStore {
     });
   }
 
+  openCursor(): FakeRequest {
+    const request = new FakeRequest();
+    const compareKeys = (a: unknown, b: unknown): number =>
+      String(a).localeCompare(String(b));
+    const keys = (): unknown[] =>
+      Array.from(this.records.keys()).sort(compareKeys);
+    let currentKey: unknown;
+    const makeCursor = (): unknown => {
+      if (currentKey === undefined || !this.records.has(currentKey)) {
+        return null;
+      }
+      const key = currentKey;
+      const store = this;
+      return {
+        key,
+        value: this.records.get(key),
+        update(data: Record<string, unknown>): FakeRequest {
+          store.records.set(key, data);
+          return new FakeRequest().succeed(key);
+        },
+        delete(): FakeRequest {
+          store.records.delete(key);
+          return new FakeRequest().succeed(undefined);
+        },
+        continue(): void {
+          // IndexedDB cursors retain their position even when the current key
+          // is deleted. Advance to the first live key strictly after that
+          // position rather than using a numeric index into a mutable array.
+          currentKey = keys().find(
+            (candidate) => compareKeys(candidate, key) > 0
+          );
+          request.result = makeCursor();
+          queueMicrotask(() => request.onsuccess?.({ target: request }));
+        },
+      };
+    };
+    [currentKey] = keys();
+    request.result = makeCursor();
+    queueMicrotask(() => request.onsuccess?.({ target: request }));
+    return request;
+  }
+
   clear(): FakeRequest {
     return this.op(() => {
       this.records.clear();
@@ -98,25 +195,35 @@ class FakeObjectStore {
 class FakeTransaction {
   oncomplete: ((ev: { target: FakeTransaction }) => void) | null = null;
   onerror: ((ev: { target: FakeTransaction }) => void) | null = null;
+  onabort: ((ev: { target: FakeTransaction }) => void) | null = null;
   error: unknown = null;
+  completed = false;
+  failed = false;
 
   constructor(
-    private store: FakeObjectStore | undefined,
-    private db: FakeDatabase
+    private names: string[],
+    private db: FakeDatabase,
+    passive = false
   ) {
-    queueMicrotask(() => {
-      if (this.db.failOps) {
-        this.error = new Error('transaction failed');
-        this.onerror?.({ target: this });
-      } else {
-        this.oncomplete?.({ target: this });
-      }
-    });
+    if (!passive) {
+      setTimeout(() => {
+        if (this.db.failOps) {
+          this.error = new Error('transaction failed');
+          this.failed = true;
+          this.onerror?.({ target: this });
+        } else {
+          this.completed = true;
+          this.oncomplete?.({ target: this });
+        }
+      });
+    }
   }
 
-  objectStore(): FakeObjectStore {
-    if (!this.store) throw new Error('store not found');
-    return this.store;
+  objectStore(name?: string): FakeObjectStore {
+    const storeName = name ?? this.names[0];
+    const store = this.db.getStore(storeName);
+    if (!store) throw new Error('store not found');
+    return store;
   }
 }
 
@@ -127,6 +234,10 @@ class FakeDatabase {
 
   get failOps(): boolean {
     return this.owner.failOps;
+  }
+
+  getStore(name: string): FakeObjectStore | undefined {
+    return this.stores.get(name);
   }
 
   objectStoreNames = {
@@ -142,8 +253,8 @@ class FakeDatabase {
     return store;
   }
 
-  transaction(name: string): FakeTransaction {
-    return new FakeTransaction(this.stores.get(name), this);
+  transaction(names: string | string[]): FakeTransaction {
+    return new FakeTransaction(Array.isArray(names) ? names : [names], this);
   }
 }
 
@@ -151,6 +262,7 @@ class FakeIndexedDB {
   failOpen = false;
   failOps = false;
   preExistingStores: string[] = [];
+  preExistingData: Record<string, Array<Record<string, unknown>>> = {};
   lastDb: FakeDatabase | null = null;
 
   open(): FakeRequest {
@@ -158,6 +270,7 @@ class FakeIndexedDB {
     const db = new FakeDatabase(this);
     this.lastDb = db;
     req.result = db;
+    req.transaction = new FakeTransaction([], db, true);
 
     for (const name of this.preExistingStores) {
       const store = db.createObjectStore(name, { keyPath: 'id' });
@@ -166,6 +279,9 @@ class FakeIndexedDB {
       }
       if (name !== 'tournaments') {
         store.createIndex('tournamentId', 'tournamentId');
+      }
+      for (const row of this.preExistingData[name] ?? []) {
+        store.add(row);
       }
     }
 

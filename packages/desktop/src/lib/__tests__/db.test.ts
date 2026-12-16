@@ -98,6 +98,22 @@ describe('db', () => {
     await expect(db.getParticipants('t1')).resolves.toHaveLength(2);
   });
 
+  it('updates participants in one batch operation', async () => {
+    await db.createTournament(tournament('t1'));
+    await db.createParticipants([
+      participant('p1', 't1'),
+      participant('p2', 't1'),
+    ]);
+    await db.updateParticipants([
+      { ...participant('p1', 't1'), name: 'Updated One' },
+      { ...participant('p2', 't1'), name: 'Updated Two' },
+    ]);
+    await expect(db.getParticipants('t1')).resolves.toMatchObject([
+      { name: 'Updated One' },
+      { name: 'Updated Two' },
+    ]);
+  });
+
   it('updates and deletes a participant', async () => {
     await db.createTournament(tournament('t1'));
     await db.createParticipant(participant('p1', 't1'));

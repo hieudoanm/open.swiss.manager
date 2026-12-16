@@ -230,6 +230,10 @@ swiss-manager rating-list-search "" --min-rating 2200 --max-rating 2600
 swiss-manager rating-list-update 1 1
 ```
 
+The desktop rating library uses indexed storage rather than scanning serialized JSON rows. In the Tauri SQLite backend, exact FIDE IDs, national IDs, chess-results UIDs, federation/rating filters, exact name keys, and substring trigram postings are indexed; the browser-development IndexedDB fallback uses equivalent object-store indexes. Rating files are read in fixed-size chunks, parsed and written in batches, and staged under an invisible `importing` version until a single atomic commit activates the complete immutable version. Cancellation, parse failure, or storage failure therefore never exposes a partial list version to participants or search. Substring queries of at least three characters use the trigram index; shorter substring queries remain available but use the deliberate scan fallback because dense one/two-character posting lists would make large imports substantially slower.
+
+List precedence is explicit and persistent: the participant-page rating-library panel can move installed versions up or down, and exact participant refresh resolves external IDs before falling back to national IDs or normalized names within that configured order. Changed participant rows are written back in bounded bulk batches rather than one document write/render per player. Existing pre-indexing desktop rows migrate in bounded batches into immutable versions without discarding sparse metadata. Regression benchmarks cover end-to-end import of a 50,000-row synthetic list, exact/partial/filter lookups, precedence, migration, cancellation, sparse-row refresh, and snapshot restore.
+
 Offline tournament packages preserve complete metadata, player administration, game results, movetext, and custom aggregate team scores. Merges remap package-local player ids before integrating game histories:
 
 ```sh

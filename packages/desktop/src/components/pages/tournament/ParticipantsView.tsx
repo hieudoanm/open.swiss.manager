@@ -5,28 +5,25 @@ import { importParticipantsFromCSV, readFileAsText } from '@/lib/import';
 import { useI18n } from '@/lib/i18n';
 import { swissImportPlayers } from '@/lib/swiss';
 import {
-  getRatingEntries,
-  importRatingEntries,
+  bestRatingEntryForIdentity,
+  getRatingEntryCount,
+  getRatingLists,
+  importRatingListFile,
+  queryRatingEntries,
   ratingEntryParticipantPatch,
   ratingEntryToParticipant,
-  searchRatingEntries,
+  refreshParticipantsFromRatingLibrary,
+  setRatingListOrder,
+  subscribeRatingLibraryChanges,
 } from '@/lib/rating-library';
-import type { RatingLibraryEntry } from '@/types';
+import type { RatingLibraryEntry, RatingList } from '@/types';
+import { ratingNameKey } from '@/lib/rating-index';
 
 interface ParticipantsViewProps {
   tournament: ReturnType<typeof useData>['tournaments'][number];
   participants: ReturnType<typeof useData>['participants'];
   matches?: ReturnType<typeof useData>['matches'];
 }
-
-const nameKey = (name: string): string =>
-  name
-    .toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
-    .split(/\s+/)
-    .sort()
-    .join(' ');
 
 interface ParticipantDraft {
   name: string;
@@ -173,6 +170,7 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
     createParticipant,
     createParticipants,
     updateParticipant,
+    updateParticipants,
     deleteParticipant,
   } = useData();
   const csvInputRef = useRef<HTMLInputElement>(null);
@@ -196,17 +194,38 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
     null
   );
   const [showRatingLibrary, setShowRatingLibrary] = useState(false);
-  const [ratingEntries, setRatingEntries] = useState<RatingLibraryEntry[]>([]);
+  const [ratingResults, setRatingResults] = useState<RatingLibraryEntry[]>([]);
+  const [ratingLists, setRatingLists] = useState<RatingList[]>([]);
+  const [ratingEntryCount, setRatingEntryCount] = useState(0);
+  const [ratingSearching, setRatingSearching] = useState(false);
+  const [ratingImporting, setRatingImporting] = useState(false);
+  const [ratingRefreshing, setRatingRefreshing] = useState(false);
+  const [ratingImportProgress, setRatingImportProgress] = useState<{
+    bytesRead: number;
+    totalBytes: number;
+    playersImported: number;
+  } | null>(null);
+  const ratingImportControllerRef = useRef<AbortController | null>(null);
   const [ratingQuery, setRatingQuery] = useState('');
   const [ratingMin, setRatingMin] = useState('');
   const [ratingMax, setRatingMax] = useState('');
   const [ratingFederation, setRatingFederation] = useState('');
   const [ratingNotice, setRatingNotice] = useState('');
 
+  const reloadRatingLibraryMetadata = async (): Promise<void> => {
+    const [lists, count] = await Promise.all([
+      getRatingLists(),
+      getRatingEntryCount(),
+    ]);
+    setRatingLists(lists);
+    setRatingEntryCount(count);
+  };
+
   useEffect(() => {
-    void getRatingEntries()
-      .then(setRatingEntries)
-      .catch(() => undefined);
+    void reloadRatingLibraryMetadata().catch(() => undefined);
+    return subscribeRatingLibraryChanges(() => {
+      void reloadRatingLibraryMetadata().catch(() => undefined);
+    });
   }, []);
 
   const ratingFilters = useMemo(
@@ -217,16 +236,38 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
     }),
     [ratingMin, ratingMax, ratingFederation]
   );
-  const ratingResults = useMemo(
-    () => searchRatingEntries(ratingEntries, ratingQuery, 25, ratingFilters),
-    [ratingEntries, ratingQuery, ratingFilters]
-  );
   const hasRatingSearch = !!(
     ratingQuery.trim() ||
     ratingMin.trim() ||
     ratingMax.trim() ||
     ratingFederation.trim()
   );
+
+  useEffect(() => {
+    if (!showRatingLibrary || !hasRatingSearch) {
+      setRatingResults([]);
+      setRatingSearching(false);
+      return;
+    }
+    let stale = false;
+    setRatingSearching(true);
+    const timer = window.setTimeout(() => {
+      void queryRatingEntries(ratingQuery, 25, ratingFilters)
+        .then((results) => {
+          if (!stale) setRatingResults(results);
+        })
+        .catch(() => {
+          if (!stale) setRatingResults([]);
+        })
+        .finally(() => {
+          if (!stale) setRatingSearching(false);
+        });
+    }, 150);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [showRatingLibrary, hasRatingSearch, ratingQuery, ratingFilters]);
 
   const handleAdd = async () => {
     if (!newName.trim()) return;
@@ -307,7 +348,8 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
           )
         : undefined) ??
       participants.find(
-        (candidate) => nameKey(candidate.name) === nameKey(entry.name)
+        (candidate) =>
+          ratingNameKey(candidate.name) === ratingNameKey(entry.name)
       );
     if (existing) {
       await updateParticipant({
@@ -329,60 +371,72 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
     setRatingNotice(t('players.ratingEntryApplied', { name: entry.name }));
   };
 
-  const refreshParticipantsFromRatingLibrary = async (): Promise<void> => {
-    let updated = 0;
-    // Multiple immutable list versions can contain the same person. Refresh
-    // from the newest imported version unless no timestamp is available.
-    const newestFirst = [...ratingEntries].sort(
-      (a, b) => b.importedAt - a.importedAt
-    );
-    const indexNewest = <K,>(
-      keyOf: (entry: RatingLibraryEntry) => K | undefined
-    ): Map<K, RatingLibraryEntry> => {
-      const index = new Map<K, RatingLibraryEntry>();
-      for (const entry of newestFirst) {
-        const key = keyOf(entry);
-        if (key !== undefined && !index.has(key)) index.set(key, entry);
-      }
-      return index;
-    };
-    const byFide = indexNewest((entry) => entry.fideId);
-    const byNational = indexNewest((entry) => entry.nationalId);
-    const byName = indexNewest((entry) => nameKey(entry.name));
-    for (const participant of participants) {
-      const entry =
-        (participant.fideId != null
-          ? byFide.get(participant.fideId)
-          : undefined) ??
-        (participant.nationalId
-          ? byNational.get(participant.nationalId)
-          : undefined) ??
-        byName.get(nameKey(participant.name));
-      if (!entry) continue;
-      await updateParticipant({
-        ...participant,
-        ...ratingEntryParticipantPatch(entry),
-        seed: participant.seed,
-      });
-      updated += 1;
+  const refreshParticipants = async (): Promise<void> => {
+    if (ratingRefreshing) return;
+    setRatingRefreshing(true);
+    setRatingNotice('');
+    try {
+      const updated = await refreshParticipantsFromRatingLibrary(
+        participants,
+        updateParticipant,
+        { updateParticipants }
+      );
+      setRatingNotice(
+        t('players.ratingRefreshDone', { count: String(updated) })
+      );
+    } catch {
+      setRatingNotice(t('players.ratingRefreshFailed'));
+    } finally {
+      setRatingRefreshing(false);
     }
-    setRatingNotice(t('players.ratingRefreshDone', { count: String(updated) }));
+  };
+
+  const moveRatingList = async (
+    listId: string,
+    direction: -1 | 1
+  ): Promise<void> => {
+    const ids = ratingLists.map((list) => list.id);
+    const index = ids.indexOf(listId);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= ids.length) return;
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    await setRatingListOrder(ids);
+    await reloadRatingLibraryMetadata();
   };
 
   const handleImportIntoRatingLibrary = async (
     e: React.ChangeEvent<HTMLInputElement>
   ): Promise<void> => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await readFileAsText(file);
-    const imported = await swissImportPlayers(text);
-    const count = await importRatingEntries(imported, file.name);
-    const latest = await getRatingEntries();
-    setRatingEntries(latest);
-    setRatingNotice(
-      t('players.ratingLibraryImported', { count: String(count) })
-    );
-    if (ratingLibraryInputRef.current) ratingLibraryInputRef.current.value = '';
+    if (!file || ratingImporting) return;
+    const controller = new AbortController();
+    ratingImportControllerRef.current = controller;
+    setRatingImporting(true);
+    setRatingImportProgress(null);
+    setRatingNotice('');
+    try {
+      const count = await importRatingListFile(file, {
+        signal: controller.signal,
+        onProgress: setRatingImportProgress,
+      });
+      setRatingNotice(
+        t('players.ratingLibraryImported', { count: String(count) })
+      );
+    } catch (error) {
+      setRatingNotice(
+        error instanceof Error && error.name === 'AbortError'
+          ? t('players.ratingImportCancelled')
+          : t('players.ratingImportFailed')
+      );
+    } finally {
+      ratingImportControllerRef.current = null;
+      setRatingImporting(false);
+      setRatingImportProgress(null);
+      await reloadRatingLibraryMetadata().catch(() => undefined);
+      if (ratingLibraryInputRef.current) {
+        ratingLibraryInputRef.current.value = '';
+      }
+    }
   };
 
   const handleImportRatingList = async (
@@ -405,7 +459,8 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
             ? participants.find((candidate) => candidate.seed === p.seed)
             : undefined) ??
           participants.find(
-            (candidate) => nameKey(candidate.name) === nameKey(p.name)
+            (candidate) =>
+              ratingNameKey(candidate.name) === ratingNameKey(p.name)
           );
         if (existing) {
           await updateParticipant({
@@ -765,7 +820,7 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
         <input
           ref={ratingInputRef}
           type="file"
-          accept=".csv,.xml,.trf,.txt"
+          accept=".csv,.xml,.trf,.trf16,.txt"
           onChange={handleImportRatingList}
           className="hidden"
           aria-label="Import rating list"
@@ -818,37 +873,106 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
               aria-label={t('players.ratingFederation')}
               className="input input-bordered input-sm w-24"
             />
-            <button
-              onClick={() => ratingLibraryInputRef.current?.click()}
-              className="btn btn-outline btn-sm">
-              {t('players.importIntoRatingLibrary')}
-            </button>
+            {ratingImporting ? (
+              <button
+                onClick={() => ratingImportControllerRef.current?.abort()}
+                className="btn btn-warning btn-sm">
+                {t('players.cancelRatingImport')}
+              </button>
+            ) : (
+              <button
+                onClick={() => ratingLibraryInputRef.current?.click()}
+                className="btn btn-outline btn-sm">
+                {t('players.importIntoRatingLibrary')}
+              </button>
+            )}
             <input
               ref={ratingLibraryInputRef}
               type="file"
-              accept=".csv,.xml,.trf,.txt"
+              accept=".csv,.xml,.trf,.trf16,.txt"
               onChange={(event) => void handleImportIntoRatingLibrary(event)}
               className="hidden"
               aria-label={t('players.importIntoRatingLibrary')}
             />
             <button
-              onClick={() => void refreshParticipantsFromRatingLibrary()}
+              onClick={() => void refreshParticipants()}
               className="btn btn-neutral btn-sm"
               disabled={
-                ratingEntries.length === 0 || participants.length === 0
+                ratingRefreshing ||
+                ratingEntryCount === 0 ||
+                participants.length === 0
               }>
-              {t('players.refreshFromRatingLibrary')}
+              {ratingRefreshing
+                ? t('players.refreshingFromRatingLibrary')
+                : t('players.refreshFromRatingLibrary')}
             </button>
           </div>
           <p className="text-base-content/60 text-xs">
             {t('players.ratingLibraryCount', {
-              count: String(ratingEntries.length),
+              count: String(ratingEntryCount),
             })}
           </p>
+          {ratingImportProgress && (
+            <p className="text-base-content/60 text-xs" role="status">
+              {t('players.ratingImportProgress', {
+                count: String(ratingImportProgress.playersImported),
+                percent: ratingImportProgress.totalBytes
+                  ? String(
+                      Math.round(
+                        (ratingImportProgress.bytesRead /
+                          ratingImportProgress.totalBytes) *
+                          100
+                      )
+                    )
+                  : '0',
+              })}
+            </p>
+          )}
           {ratingNotice && (
             <p className="text-success text-xs" role="status">
               {ratingNotice}
             </p>
+          )}
+          {ratingLists.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <div className="text-base-content/60 text-xs font-medium">
+                {t('players.ratingListOrder')}
+              </div>
+              {ratingLists.map((list, index) => (
+                <div
+                  key={list.id}
+                  className="flex items-center justify-between gap-2 text-xs">
+                  <span className="min-w-0 truncate">
+                    {index + 1}. {list.name} ·{' '}
+                    {t('players.ratingListEntries', {
+                      count: String(list.entryCount),
+                    })}
+                  </span>
+                  <span className="flex gap-1">
+                    <button
+                      type="button"
+                      aria-label={t('players.ratingListMoveUp', {
+                        name: list.name,
+                      })}
+                      className="btn btn-ghost btn-xs"
+                      disabled={index === 0}
+                      onClick={() => void moveRatingList(list.id, -1)}>
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t('players.ratingListMoveDown', {
+                        name: list.name,
+                      })}
+                      className="btn btn-ghost btn-xs"
+                      disabled={index === ratingLists.length - 1}
+                      onClick={() => void moveRatingList(list.id, 1)}>
+                      ↓
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
           )}
           {hasRatingSearch && (
             <div className="border-base-content/10 divide-base-content/10 max-h-64 divide-y overflow-y-auto rounded-lg border">
@@ -877,7 +1001,7 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
                   </button>
                 </div>
               ))}
-              {ratingResults.length === 0 && (
+              {ratingResults.length === 0 && !ratingSearching && (
                 <div className="text-base-content/50 px-3 py-2 text-sm">
                   {t('players.ratingNoResults')}
                 </div>

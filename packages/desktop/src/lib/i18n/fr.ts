@@ -369,6 +369,17 @@ export const fr: Record<I18nKey, string> = {
     '{count} participants mis à jour depuis la bibliothèque',
   'players.useRatingEntry': 'Utiliser',
   'players.ratingNoResults': 'Aucune entrée correspondante',
+  'players.cancelRatingImport': 'Annuler l’import de la liste de classement',
+  'players.ratingImportProgress': '{count} entrées importées ({percent} %)',
+  'players.ratingImportCancelled': 'Import de la liste de classement annulé',
+  'players.ratingImportFailed': 'Échec de l’import de la liste de classement',
+  'players.ratingRefreshFailed':
+    'Échec de la mise à jour depuis la bibliothèque de classement',
+  'players.refreshingFromRatingLibrary': 'Mise à jour…',
+  'players.ratingListOrder': 'Priorité des listes de classement',
+  'players.ratingListEntries': '{count} entrées',
+  'players.ratingListMoveUp': 'Monter {name}',
+  'players.ratingListMoveDown': 'Descendre {name}',
   'tournament.adminReports': 'Listes administratives',
   'tournament.adminReportsHelp':
     'Listes locales pour inscriptions, appariements, résultats, grilles, feuilles de match, prix, performances par échiquier, validation et normes.',

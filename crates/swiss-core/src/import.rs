@@ -52,6 +52,36 @@ fn split_csv_line(line: &str, delimiter: char) -> Vec<String> {
     cells
 }
 
+/// Split CSV text into logical records. Newlines inside quoted fields are
+/// part of the record; doubled quotes neither end the field nor the record.
+fn split_csv_records(input: &str) -> Vec<String> {
+    let mut records = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                current.push(c);
+                if quoted && chars.peek() == Some(&'"') {
+                    current.push(chars.next().expect("peeked quote"));
+                } else {
+                    quoted = !quoted;
+                }
+            }
+            '\n' if !quoted => {
+                records.push(current.trim_end_matches('\r').to_string());
+                current.clear();
+            }
+            _ => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        records.push(current.trim_end_matches('\r').to_string());
+    }
+    records
+}
+
 fn number(input: Option<&String>) -> Option<i64> {
     input.and_then(|s| s.trim().parse::<i64>().ok())
 }
@@ -67,10 +97,10 @@ fn text(input: Option<&String>) -> Option<String> {
 /// name/player, title, rating/elo, fide_id/fideid, seed, group/team,
 /// federation/country, sex/gender, birth_date/birth, and club.
 pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
-    let mut lines = input
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'));
+    let mut lines = split_csv_records(input).into_iter().filter_map(|line| {
+        let line = line.trim().trim_start_matches('\u{feff}');
+        (!line.is_empty() && !line.starts_with('#')).then(|| line.to_string())
+    });
     let Some(header_line) = lines.next() else {
         return Vec::new();
     };
@@ -79,7 +109,7 @@ pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
     } else {
         ','
     };
-    let header: Vec<String> = split_csv_line(header_line, delimiter)
+    let header: Vec<String> = split_csv_line(&header_line, delimiter)
         .iter()
         .map(|h| h.trim().to_ascii_lowercase().replace([' ', '-'], "_"))
         .collect();
@@ -126,7 +156,7 @@ pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
 
     lines
         .filter_map(|line| {
-            let row = split_csv_line(line, delimiter);
+            let row = split_csv_line(&line, delimiter);
             let get = |i: Option<usize>| i.and_then(|x| row.get(x));
             let family = text(get(family_i));
             let given = text(get(given_i));
@@ -388,7 +418,7 @@ pub fn parse_chess_results_xml(input: &str) -> Vec<ImportedPlayer> {
 
 /// Auto-detect XML, TRF16, or header-based CSV input.
 pub fn parse_players(input: &str) -> Vec<ImportedPlayer> {
-    let trimmed = input.trim_start();
+    let trimmed = input.trim_start_matches('\u{feff}').trim_start();
     if trimmed.starts_with('<') {
         if trimmed.to_ascii_lowercase().contains("<daten ") {
             parse_chess_results_xml(input)
@@ -415,6 +445,17 @@ mod tests {
         assert_eq!(players[0].rating, Some(2831));
         assert_eq!(players[0].national_id.as_deref(), Some("123456A"));
         assert_eq!(players[0].federation.as_deref(), Some("NOR"));
+    }
+
+    #[test]
+    fn parses_multiline_quoted_csv_records() {
+        let players = parse_players_csv(
+            "\u{feff}name,rating,club\nAlice,2100,\"North\nClub\"\nBeta,2050,South\n",
+        );
+        assert_eq!(players.len(), 2);
+        assert_eq!(players[0].name, "Alice");
+        assert_eq!(players[0].club.as_deref(), Some("North\nClub"));
+        assert_eq!(players[1].name, "Beta");
     }
 
     #[test]

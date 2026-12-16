@@ -1,6 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ParticipantsView } from '@/components/pages/tournament/ParticipantsView';
 import type { Tournament, Participant, Match, Group } from '@/types';
+import { clearAll } from '@/lib/db';
+import {
+  bestRatingEntryForIdentity,
+  importRatingEntries,
+} from '@/lib/rating-library';
 
 jest.mock('@/lib/import', () => ({
   importParticipantsFromCSV: jest.fn(),
@@ -60,6 +65,7 @@ const mockData = {
   createParticipant: jest.fn(),
   createParticipants: jest.fn(),
   updateParticipant: jest.fn(),
+  updateParticipants: jest.fn(),
   deleteParticipant: jest.fn(),
   createMatch: jest.fn(),
   createMatches: jest.fn(),
@@ -81,7 +87,8 @@ jest.mock('next/navigation', () => ({
   }),
 }));
 
-beforeEach(() => {
+beforeEach(async () => {
+  await clearAll();
   mockPathname = '/';
   mockSearchParams = { id: 't1' };
   mockData.tournaments = [tournament()];
@@ -362,6 +369,111 @@ describe('ParticipantsView', () => {
         { tournamentId: 't1', name: 'Charlie', seed: 3 },
         { tournamentId: 't1', name: 'Dana', seed: 4 },
       ])
+    );
+  });
+
+  it('searches the indexed rating library and applies a result', async () => {
+    await importRatingEntries(
+      [
+        {
+          name: 'Ivy Smith',
+          fide_id: 123,
+          rating: 2100,
+          federation: 'ENG',
+          club: 'North Club',
+        },
+      ],
+      'March'
+    );
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={mockData.participants}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Rating library' }));
+    fireEvent.change(
+      screen.getByPlaceholderText('Search name, ID, federation, club…'),
+      { target: { value: 'smith' } }
+    );
+
+    expect(await screen.findByText('Ivy Smith')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Use' }));
+    await waitFor(() =>
+      expect(mockData.createParticipant).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tournamentId: 't1',
+          name: 'Ivy Smith',
+          rating: 2100,
+          fideId: 123,
+          seed: 3,
+        })
+      )
+    );
+  });
+
+  it('reorders rating-list precedence from the library UI', async () => {
+    await importRatingEntries(
+      [{ name: 'Alice', fide_id: 123, rating: 2000 }],
+      'January'
+    );
+    await importRatingEntries(
+      [{ name: 'Alice', fide_id: 123, rating: 2200 }],
+      'February'
+    );
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={mockData.participants}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Rating library' }));
+
+    const februaryRow = (await screen.findByText(/February/)).closest('div');
+    expect(februaryRow).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Move February down' }));
+    await waitFor(() =>
+      expect(
+        bestRatingEntryForIdentity({ fideId: 123 })
+      ).resolves.toMatchObject({ listName: 'January', rating: 2000 })
+    );
+  });
+
+  it('refreshes participants from the rating library through the UI', async () => {
+    await importRatingEntries(
+      [{ name: 'Alpha', fide_id: 123, rating: 2200 }],
+      'February'
+    );
+    const existing = {
+      ...participant('p1', 'Alpha'),
+      fideId: 123,
+      rating: 2000,
+      club: 'Current Club',
+    };
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={[existing]}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Rating library' }));
+    const refreshButton = await screen.findByRole('button', {
+      name: 'Update players from library',
+    });
+    await waitFor(() => expect(refreshButton).not.toBeDisabled());
+    fireEvent.click(refreshButton);
+
+    await waitFor(() =>
+      expect(mockData.updateParticipants).toHaveBeenCalledWith([
+        expect.objectContaining({
+          id: 'p1',
+          rating: 2200,
+          club: 'Current Club',
+        }),
+      ])
+    );
+    expect(mockData.updateParticipant).not.toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'p1', rating: 2200 })
     );
   });
 

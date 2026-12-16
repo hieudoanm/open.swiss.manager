@@ -10,6 +10,7 @@ jest.mock('@/lib/db', () => ({
     createParticipant: jest.fn(),
     createParticipants: jest.fn(),
     updateParticipant: jest.fn(),
+    updateParticipants: jest.fn(),
     deleteParticipant: jest.fn(),
     createMatch: jest.fn(),
     createMatches: jest.fn(),
@@ -221,6 +222,23 @@ describe('useData', () => {
       });
     });
     expect(result.current.participants[0].name).toBe('Alicia');
+
+    await act(async () => {
+      await result.current.updateParticipants([
+        { ...(created as Participant), name: 'Alice Batch' },
+        {
+          ...participant('batch-p2', 't1'),
+          id: result.current.participants[1].id,
+          name: 'Bob Batch',
+        },
+      ]);
+    });
+    expect(db.updateParticipants).toHaveBeenCalledTimes(1);
+    expect(result.current.participants.map((p) => p.name)).toEqual([
+      'Alice Batch',
+      'Bob Batch',
+      'Cara',
+    ]);
 
     await act(async () => {
       await result.current.deleteParticipant((created as Participant).id);

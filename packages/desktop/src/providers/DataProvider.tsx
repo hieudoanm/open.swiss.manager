@@ -46,6 +46,7 @@ interface DataContextValue {
     items: Omit<Participant, 'id'>[]
   ) => Promise<Participant[]>;
   updateParticipant: (data: Participant) => Promise<Participant>;
+  updateParticipants: (items: Participant[]) => Promise<Participant[]>;
   deleteParticipant: (id: string) => Promise<void>;
 
   createMatch: (data: Omit<Match, 'id'>) => Promise<Match>;
@@ -297,6 +298,20 @@ export const DataProvider: FC<{ children: ReactNode }> = ({ children }) => {
     [notifyDataChanged]
   );
 
+  const updateParticipants = useCallback(
+    async (items: Participant[]): Promise<Participant[]> => {
+      if (!items.length) return items;
+      await db.updateParticipants(items);
+      const byId = new Map(items.map((item) => [item.id, item]));
+      setParticipants((prev) =>
+        prev.map((participant) => byId.get(participant.id) ?? participant)
+      );
+      notifyDataChanged();
+      return items;
+    },
+    [notifyDataChanged]
+  );
+
   const deleteParticipant = useCallback(
     async (id: string): Promise<void> => {
       await db.deleteParticipant(id);
@@ -464,6 +479,7 @@ export const DataProvider: FC<{ children: ReactNode }> = ({ children }) => {
         createParticipant,
         createParticipants,
         updateParticipant,
+        updateParticipants,
         deleteParticipant,
         createMatch,
         createMatches,

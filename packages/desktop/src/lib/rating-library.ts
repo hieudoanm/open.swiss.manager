@@ -1,6 +1,14 @@
-import { db } from '@/lib/db';
-import type { RatingLibraryEntry } from '@/types';
+import { db, type RatingEntrySearchRequest } from '@/lib/db';
+import type { RatingLibraryEntry, RatingList } from '@/types';
 import type { SwissImportedPlayer } from '@/lib/swiss-types';
+import { parseRatingListFileInBatches } from '@/lib/rating-import';
+import {
+  compareRatingEntries,
+  compareRatingSearchEntries,
+  effectiveRating,
+  normalizedRatingText,
+  ratingEntryMatches,
+} from '@/lib/rating-index';
 
 export const ratingEntryId = (
   player: Pick<
@@ -12,27 +20,29 @@ export const ratingEntryId = (
   if (player.chess_results_uid != null) return `cr:${player.chess_results_uid}`;
   if (player.national_id) return `nat:${player.national_id}`;
   const key = `${player.name}|${player.federation ?? ''}`
-    .toLocaleLowerCase()
+    .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
   return `name:${key}`;
 };
 
-/// Rating entries are scoped by list version so multiple simultaneous local
-/// lists can coexist. Re-importing the same list name replaces that list's
-/// row for the same person, while a newer/different list never destroys the
-/// older source.
+/// Rating entries are scoped by immutable list-version id. Re-importing the
+/// same file/list name creates a new version instead of destroying the older
+/// source; explicit list precedence decides which version is authoritative.
 export const ratingEntryScopedId = (
   player: Parameters<typeof ratingEntryId>[0],
-  listName: string
-): string => `${listName.trim() || 'rating-list'}::${ratingEntryId(player)}`;
+  listName: string,
+  listId = listName
+): string => `${listId.trim() || 'rating-list'}::${ratingEntryId(player)}`;
 
 export const ratingEntryFromImport = (
   player: SwissImportedPlayer,
   listName: string,
-  importedAt = Date.now()
+  importedAt = Date.now(),
+  listId = listName
 ): RatingLibraryEntry => ({
-  id: ratingEntryScopedId(player, listName),
+  id: ratingEntryScopedId(player, listName, listId),
+  listId,
   listName,
   source: player.source ?? undefined,
   importedAt,
@@ -62,27 +72,153 @@ export const ratingEntryFromImport = (
   playerStatus: player.status ?? undefined,
 });
 
+const IMPORT_BATCH_SIZE = 500;
+const RATING_LIBRARY_CHANGE_CHANNEL = 'swiss-manager.rating-library-change';
+
+let sharedRatingLibraryChannel: BroadcastChannel | null = null;
+
+const ratingLibraryChannel = (): BroadcastChannel | null => {
+  if (typeof window === 'undefined' || !('BroadcastChannel' in window)) {
+    return null;
+  }
+  sharedRatingLibraryChannel ??= new BroadcastChannel(
+    RATING_LIBRARY_CHANGE_CHANNEL
+  );
+  return sharedRatingLibraryChannel;
+};
+
+const publishRatingLibraryChange = (): void => {
+  ratingLibraryChannel()?.postMessage({ type: 'rating-library-changed' });
+};
+
+/** Subscribe other windows/views to committed rating-library metadata changes. */
+export const subscribeRatingLibraryChanges = (
+  listener: () => void
+): (() => void) => {
+  const channel = ratingLibraryChannel();
+  if (!channel) return () => undefined;
+  const handler = (): void => listener();
+  channel.addEventListener('message', handler);
+  return () => channel.removeEventListener('message', handler);
+};
+
+const committedSessionCount = async (
+  listId: string,
+  fallback: number
+): Promise<number> => {
+  const lists = await db.getRatingLists().catch(() => []);
+  return lists.find((list) => list.id === listId)?.entryCount ?? fallback;
+};
+
+/** Import an already materialized player array as one immutable list version.
+ * Large-file imports should use importRatingListFile, which parses and stores
+ * in bounded batches; this compatibility API still chunks database writes. */
 export const importRatingEntries = async (
   players: SwissImportedPlayer[],
   listName: string
 ): Promise<number> => {
-  const entries = players.map((player) =>
-    ratingEntryFromImport(player, listName)
-  );
-  await db.upsertRatingEntries(entries);
-  return entries.length;
+  if (!players.length) return 0;
+  const importedAt = Date.now();
+  const session = await db.beginRatingListImport({
+    name: listName,
+    source: players[0]?.source ?? undefined,
+    importedAt,
+  });
+  let count = 0;
+  try {
+    for (let index = 0; index < players.length; index += IMPORT_BATCH_SIZE) {
+      const batch = players.slice(index, index + IMPORT_BATCH_SIZE);
+      await session.addEntries(
+        batch.map((player) =>
+          ratingEntryFromImport(player, listName, importedAt, session.listId)
+        )
+      );
+      count += batch.length;
+    }
+    await session.commit();
+    publishRatingLibraryChange();
+    return committedSessionCount(session.listId, count);
+  } catch (error) {
+    await session.abort().catch(() => undefined);
+    throw error;
+  }
 };
 
+export interface RatingLibraryFileImportOptions {
+  signal?: AbortSignal;
+  onProgress?: (progress: {
+    bytesRead: number;
+    totalBytes: number;
+    playersImported: number;
+  }) => void;
+}
+
+/** Stream CSV/TRF/XML rating-list files in bounded batches. The list stays in
+ * an invisible importing state until commit, so cancellation or parse/storage
+ * failure never exposes a partial version. */
+export const importRatingListFile = async (
+  file: Blob & { name?: string },
+  options: RatingLibraryFileImportOptions = {}
+): Promise<number> => {
+  const listName = file.name?.trim() || 'rating-list';
+  const importedAt = Date.now();
+  const session = await db.beginRatingListImport({
+    name: listName,
+    importedAt,
+  });
+  let count = 0;
+  try {
+    await parseRatingListFileInBatches(
+      file,
+      async (players, progress) => {
+        await session.addEntries(
+          players.map((player) =>
+            ratingEntryFromImport(player, listName, importedAt, session.listId)
+          )
+        );
+        count += players.length;
+        options.onProgress?.({
+          ...progress,
+          playersImported: count,
+        });
+      },
+      IMPORT_BATCH_SIZE,
+      options.signal
+    );
+    if (!count) {
+      await session.abort();
+      return 0;
+    }
+    await session.commit();
+    publishRatingLibraryChange();
+    return committedSessionCount(session.listId, count);
+  } catch (error) {
+    await session.abort().catch(() => undefined);
+    throw error;
+  }
+};
+
+/// Compatibility export for callers that genuinely need a snapshot. Search,
+/// count, refresh, and UI paths should use the indexed methods instead.
 export const getRatingEntries = (): Promise<RatingLibraryEntry[]> =>
-  db.getRatingEntries();
+  db.exportRatingEntries();
 
-export const clearRatingLibrary = (): Promise<void> => db.clearRatingEntries();
+export const getRatingLists = (): Promise<RatingList[]> => db.getRatingLists();
 
-const normalized = (input: string): string =>
-  input
-    .toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
+export const getRatingEntryCount = (): Promise<number> =>
+  db.getRatingEntryCount();
+
+export const setRatingListOrder = async (listIds: string[]): Promise<void> => {
+  await db.setRatingListOrder(listIds);
+  publishRatingLibraryChange();
+};
+
+export const clearRatingLibrary = async (): Promise<void> => {
+  await db.clearRatingEntries();
+  publishRatingLibraryChange();
+};
+
+const normalized = normalizedRatingText;
 
 export interface RatingEntrySearchFilters {
   minRating?: number;
@@ -90,9 +226,20 @@ export interface RatingEntrySearchFilters {
   federation?: string;
 }
 
-const effectiveRating = (entry: RatingLibraryEntry): number | undefined =>
-  entry.rating ?? entry.nationalRating;
+/** Indexed backend query. This is the production search path and does not
+ * materialize the complete rating library in the renderer. */
+export const queryRatingEntries = (
+  query: string,
+  limit = 25,
+  filters: RatingEntrySearchFilters = {}
+): Promise<RatingLibraryEntry[]> => {
+  const request: RatingEntrySearchRequest = { query, limit, ...filters };
+  return db.searchRatingEntries(request);
+};
 
+/** Pure snapshot filtering retained for tests, migration validation, and
+ * small in-memory result sets. It is intentionally not used by the large
+ * library UI path. */
 export const searchRatingEntries = (
   entries: RatingLibraryEntry[],
   query: string,
@@ -104,54 +251,117 @@ export const searchRatingEntries = (
   const hasFilters =
     filters.minRating != null || filters.maxRating != null || !!federation;
   if (!q && !hasFilters) return [];
-  const exactId = /^\d+$/.test(query.trim())
-    ? Number.parseInt(query.trim(), 10)
-    : Number.NaN;
   return entries
-    .filter((entry) => {
-      const rating = effectiveRating(entry);
-      if (
-        filters.minRating != null &&
-        (rating == null || rating < filters.minRating)
-      ) {
-        return false;
-      }
-      if (
-        filters.maxRating != null &&
-        (rating == null || rating > filters.maxRating)
-      ) {
-        return false;
-      }
-      if (federation && normalized(entry.federation ?? '') !== federation) {
-        return false;
-      }
-      if (!q) return true;
-      if (Number.isFinite(exactId)) {
-        if (entry.fideId === exactId || entry.chessResultsUid === exactId) {
-          return true;
-        }
-      }
-      const haystack = [
-        entry.name,
-        entry.familyName,
-        entry.givenName,
-        entry.shortName,
-        entry.nationalId,
-        entry.federation,
-        entry.club,
-      ]
-        .filter(Boolean)
-        .join(' ');
-      return normalized(haystack).includes(q);
-    })
-    .sort(
-      (a, b) =>
-        b.importedAt - a.importedAt ||
-        (b.rating ?? b.nationalRating ?? 0) -
-          (a.rating ?? a.nationalRating ?? 0) ||
-        a.name.localeCompare(b.name)
+    .filter((entry) => ratingEntryMatches(entry, query, filters))
+    .sort((a, b) =>
+      compareRatingSearchEntries(
+        a,
+        b,
+        query,
+        // Compatibility snapshots have no list metadata; negative timestamps
+        // preserve the historical newest-first ordering in the generic
+        // precedence comparator while exact-match evidence still ranks first.
+        (entry) => -entry.importedAt
+      )
     )
     .slice(0, limit);
+};
+
+/** Exact identity lookup ordered by configured list precedence. */
+export const findRatingEntriesByIdentity = (identity: {
+  fideId?: number;
+  chessResultsUid?: number;
+  nationalId?: string;
+  name?: string;
+}): Promise<RatingLibraryEntry[]> => db.findRatingEntriesByIdentity(identity);
+
+export const bestRatingEntryForIdentity = async (identity: {
+  fideId?: number;
+  chessResultsUid?: number;
+  nationalId?: string;
+  name?: string;
+}): Promise<RatingLibraryEntry | undefined> =>
+  (await findRatingEntriesByIdentity(identity))[0];
+
+export interface RatingRefreshParticipant {
+  name: string;
+  seed?: number;
+  fideId?: number;
+  chessResultsUid?: number;
+  nationalId?: string;
+}
+
+/** Refresh participant metadata through indexed exact-identity lookups. Small
+ * bounded worker batches avoid serial round-trip latency without
+ * materializing the rating library or flooding storage. Sparse rating rows
+ * only overwrite fields they actually define. */
+export interface RatingParticipantRefreshOptions<T> {
+  /** Optional batched persistence callback. Supplying it avoids hundreds or
+   * thousands of separate document writes/renders in large tournaments. */
+  updateParticipants?: (participants: T[]) => unknown | Promise<unknown>;
+  batchSize?: number;
+}
+
+export const refreshParticipantsFromRatingLibrary = async <
+  T extends RatingRefreshParticipant,
+>(
+  participants: T[],
+  updateParticipant: (participant: T) => unknown | Promise<unknown>,
+  options: RatingParticipantRefreshOptions<T> = {}
+): Promise<number> => {
+  let updated = 0;
+  const concurrency = 8;
+  const writeBatchSize = Math.max(1, options.batchSize ?? 100);
+  let pendingWrites: T[] = [];
+
+  const flushWrites = async (): Promise<void> => {
+    if (!pendingWrites.length) return;
+    const batch = pendingWrites;
+    pendingWrites = [];
+    if (options.updateParticipants) {
+      await options.updateParticipants(batch);
+    } else {
+      await Promise.all(
+        batch.map((participant) => updateParticipant(participant))
+      );
+    }
+  };
+
+  for (let index = 0; index < participants.length; index += concurrency) {
+    const changedParticipants = await Promise.all(
+      participants
+        .slice(index, index + concurrency)
+        .map(async (participant) => {
+          const entry = await bestRatingEntryForIdentity({
+            fideId: participant.fideId,
+            chessResultsUid: participant.chessResultsUid,
+            nationalId: participant.nationalId,
+            name: participant.name,
+          });
+          if (!entry) return undefined;
+          const patch = ratingEntryParticipantPatch(entry);
+          const changed = Object.entries(patch).some(
+            ([key, value]) =>
+              (participant as unknown as Record<string, unknown>)[key] !== value
+          );
+          if (!changed) return undefined;
+          return {
+            ...participant,
+            ...patch,
+            seed: participant.seed,
+          } as T;
+        })
+    );
+    const changed: T[] = [];
+    for (const participant of changedParticipants) {
+      if (participant) changed.push(participant as T);
+    }
+    updated += changed.length;
+    pendingWrites.push(...changed);
+    if (pendingWrites.length >= writeBatchSize) await flushWrites();
+  }
+  await flushWrites();
+  return updated;
 };
 
 export const ratingEntryToParticipant = (
@@ -223,3 +433,19 @@ export const ratingEntryParticipantPatch = (
     playerStatus: entry.playerStatus,
     source: entry.source ?? entry.listName,
   });
+
+export const sortEntriesByConfiguredPrecedence = (
+  entries: RatingLibraryEntry[],
+  lists: RatingList[]
+): RatingLibraryEntry[] => {
+  const priorities = new Map(lists.map((list) => [list.id, list.priority]));
+  return [...entries].sort((a, b) =>
+    compareRatingEntries(
+      a,
+      b,
+      (entry) =>
+        (entry.listId ? priorities.get(entry.listId) : undefined) ??
+        Number.MAX_SAFE_INTEGER
+    )
+  );
+};

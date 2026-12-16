@@ -255,8 +255,21 @@ export interface Participant {
   withdrawnRound?: number;
 }
 
+export interface RatingList {
+  id: string;
+  name: string;
+  source?: string;
+  importedAt: number;
+  /** Lower values win when multiple list versions contain the same player. */
+  priority: number;
+  entryCount: number;
+  status: 'importing' | 'ready';
+}
+
 export interface RatingLibraryEntry {
   id: string;
+  /** Immutable list-version id. Optional only for pre-migration legacy rows. */
+  listId?: string;
   listName: string;
   source?: string;
   importedAt: number;

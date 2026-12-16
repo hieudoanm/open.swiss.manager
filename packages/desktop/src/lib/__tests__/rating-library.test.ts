@@ -13,8 +13,9 @@ import { db } from '@/lib/db';
 
 jest.mock('@/lib/db', () => ({
   db: {
-    upsertRatingEntries: jest.fn(),
-    getRatingEntries: jest.fn(),
+    beginRatingListImport: jest.fn(),
+    getRatingLists: jest.fn().mockResolvedValue([]),
+    exportRatingEntries: jest.fn(),
     clearRatingEntries: jest.fn(),
   },
 }));
@@ -79,6 +80,7 @@ describe('rating-library', () => {
 
     expect(entry).toEqual({
       id: 'March list::fide:123',
+      listId: 'March list',
       listName: 'March list',
       source: 'test-source',
       importedAt: 123456,
@@ -115,30 +117,63 @@ describe('rating-library', () => {
     ).toBe('Fallback');
   });
 
-  it('upserts imported entries and exposes database pass-through operations', async () => {
+  it('imports entries through an atomic list session and exposes pass-through operations', async () => {
+    const added: unknown[][] = [];
+    const session = {
+      listId: 'April',
+      addEntries: jest.fn(async (entries: unknown[]) => {
+        added.push(entries);
+      }),
+      commit: jest.fn(async () => undefined),
+      abort: jest.fn(async () => undefined),
+    };
+    mockedDb.beginRatingListImport.mockResolvedValue(session);
     const players = [
       { name: 'One', fide_id: 1 },
       { name: 'Two', fide_id: 2 },
     ];
     await expect(importRatingEntries(players, 'April')).resolves.toBe(2);
-    expect(mockedDb.upsertRatingEntries).toHaveBeenCalledWith(
+    expect(added[0]).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: 'April::fide:1', listName: 'April' }),
-        expect.objectContaining({ id: 'April::fide:2', listName: 'April' }),
+        expect.objectContaining({
+          id: 'April::fide:1',
+          listId: 'April',
+          listName: 'April',
+        }),
+        expect.objectContaining({
+          id: 'April::fide:2',
+          listId: 'April',
+          listName: 'April',
+        }),
       ])
     );
+    expect(session.commit).toHaveBeenCalled();
+    expect(session.abort).not.toHaveBeenCalled();
 
-    mockedDb.getRatingEntries.mockResolvedValue([]);
+    mockedDb.exportRatingEntries.mockResolvedValue([]);
     await expect(getRatingEntries()).resolves.toEqual([]);
     await clearRatingLibrary();
     expect(mockedDb.clearRatingEntries).toHaveBeenCalled();
   });
 
   it('keeps entries from simultaneously installed list versions distinct', async () => {
+    const sessions = new Map<string, unknown[]>();
+    mockedDb.beginRatingListImport.mockImplementation(async ({ name }) => {
+      const rows: unknown[] = [];
+      sessions.set(name, rows);
+      return {
+        listId: name,
+        addEntries: async (entries: unknown[]) => {
+          rows.push(...entries);
+        },
+        commit: async () => undefined,
+        abort: async () => undefined,
+      };
+    });
     await importRatingEntries([{ name: 'One', fide_id: 1 }], 'January');
     await importRatingEntries([{ name: 'One', fide_id: 1 }], 'February');
-    const first = mockedDb.upsertRatingEntries.mock.calls[0][0][0];
-    const second = mockedDb.upsertRatingEntries.mock.calls[1][0][0];
+    const first = sessions.get('January')![0] as { id: string };
+    const second = sessions.get('February')![0] as { id: string };
     expect(first.id).toBe('January::fide:1');
     expect(second.id).toBe('February::fide:1');
     expect(first.id).not.toBe(second.id);

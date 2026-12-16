@@ -400,6 +400,17 @@ export const de: Record<I18nKey, string> = {
     '{count} Teilnehmer aus der Wertungslisten-Bibliothek aktualisiert',
   'players.useRatingEntry': 'Übernehmen',
   'players.ratingNoResults': 'Keine passenden Wertungslisteneinträge',
+  'players.cancelRatingImport': 'Wertungslistenimport abbrechen',
+  'players.ratingImportProgress': '{count} Einträge importiert ({percent} %)',
+  'players.ratingImportCancelled': 'Wertungslistenimport abgebrochen',
+  'players.ratingImportFailed': 'Wertungslistenimport fehlgeschlagen',
+  'players.ratingRefreshFailed':
+    'Aktualisierung aus der Wertungslisten-Bibliothek fehlgeschlagen',
+  'players.refreshingFromRatingLibrary': 'Aktualisierung läuft…',
+  'players.ratingListOrder': 'Wertungslisten-Priorität',
+  'players.ratingListEntries': '{count} Einträge',
+  'players.ratingListMoveUp': '{name} nach oben verschieben',
+  'players.ratingListMoveDown': '{name} nach unten verschieben',
   'tournament.adminReports': 'Administrationslisten',
   'tournament.adminReportsHelp':
     'Lokale Listen für Meldungen, Paarungen, Ergebnisse, Kreuztabellen, Spielkarten, Preise, Brettleistungen, Prüfungen und Normen.',

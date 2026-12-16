@@ -370,6 +370,17 @@ export const es: Record<I18nKey, string> = {
     '{count} participantes actualizados desde la biblioteca',
   'players.useRatingEntry': 'Usar',
   'players.ratingNoResults': 'No hay entradas coincidentes',
+  'players.cancelRatingImport': 'Cancelar importación de lista de elo',
+  'players.ratingImportProgress': '{count} entradas importadas ({percent} %)',
+  'players.ratingImportCancelled': 'Importación de lista de elo cancelada',
+  'players.ratingImportFailed': 'Error al importar la lista de elo',
+  'players.ratingRefreshFailed':
+    'Error al actualizar desde la biblioteca de elo',
+  'players.refreshingFromRatingLibrary': 'Actualizando…',
+  'players.ratingListOrder': 'Precedencia de listas de elo',
+  'players.ratingListEntries': '{count} entradas',
+  'players.ratingListMoveUp': 'Subir {name}',
+  'players.ratingListMoveDown': 'Bajar {name}',
   'tournament.adminReports': 'Listas administrativas',
   'tournament.adminReportsHelp':
     'Listas locales para inscripciones, emparejamientos, resultados, cuadros, cartulinas, premios, rendimiento por tablero, validación y normas.',

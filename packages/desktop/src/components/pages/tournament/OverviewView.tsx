@@ -3,6 +3,7 @@ import { formatDate } from '@/lib/utils';
 import { useData } from '@/providers/DataProvider';
 import { useI18n, type I18nKey } from '@/lib/i18n';
 import type { Tiebreaker } from '@/types';
+import { PrizeConfigurationEditor } from './PrizeConfigurationEditor';
 
 const tbI18n: Record<Tiebreaker, I18nKey> = {
   points: 'tb.points',
@@ -155,6 +156,8 @@ export const OverviewView: FC<OverviewViewProps> = ({
           )}
         </div>
       </div>
+
+      <PrizeConfigurationEditor tournament={tournament} />
 
       <div className="flex flex-col gap-2">
         {tournament.status === 'draft' && participants.length >= 2 && (

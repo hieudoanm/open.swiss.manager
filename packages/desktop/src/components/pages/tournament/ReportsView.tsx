@@ -16,6 +16,7 @@ import {
   swissEcfReport,
   swissManagerXml,
   swissPgn,
+  swissPrizeAllocation,
   swissPrintLayout,
   swissReport,
   swissTrf16,
@@ -194,6 +195,22 @@ export const ReportsView: FC<ReportsViewProps> = ({
         groupName
       );
       downloadFile(report, `${base}-dwz.xml`, 'application/xml;charset=utf-8');
+    });
+
+  const exportPrizeAllocation = (): Promise<void> =>
+    run('prize-allocation', async () => {
+      const allocation = await swissPrizeAllocation(
+        tournament,
+        format,
+        participants,
+        matches,
+        groupName
+      );
+      downloadFile(
+        JSON.stringify(allocation, null, 2),
+        `${base}-prize-allocation.json`,
+        'application/json;charset=utf-8'
+      );
     });
 
   const printRoundNumber = (): number => {
@@ -442,6 +459,8 @@ export const ReportsView: FC<ReportsViewProps> = ({
         'match-cards',
         'category-prizes',
         'money-prizes',
+        'prize-audit',
+        'prize-certificates',
         'pairing-checklist',
         'team-composition',
         'board-performance',
@@ -867,6 +886,11 @@ export const ReportsView: FC<ReportsViewProps> = ({
     { kind: 'match-cards', label: 'tournament.report.match-cards' },
     { kind: 'category-prizes', label: 'tournament.report.category-prizes' },
     { kind: 'money-prizes', label: 'tournament.report.money-prizes' },
+    { kind: 'prize-audit', label: 'tournament.report.prize-audit' },
+    {
+      kind: 'prize-certificates',
+      label: 'tournament.report.prize-certificates',
+    },
     { kind: 'pairing-checklist', label: 'tournament.report.pairing-checklist' },
     { kind: 'team-composition', label: 'tournament.report.team-composition' },
     { kind: 'board-performance', label: 'tournament.report.board-performance' },
@@ -885,6 +909,11 @@ export const ReportsView: FC<ReportsViewProps> = ({
     { key: 'html', label: 'tournament.exportHtml', action: exportHtml },
     { key: 'excel', label: 'tournament.exportExcel', action: exportExcel },
     { key: 'dwz', label: 'tournament.exportDwz', action: exportDwz },
+    {
+      key: 'prize-allocation',
+      label: 'tournament.exportPrizeAllocation',
+      action: exportPrizeAllocation,
+    },
     { key: 'print', label: 'tournament.printReport', action: printReport },
   ];
 

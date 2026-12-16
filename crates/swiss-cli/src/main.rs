@@ -297,6 +297,13 @@ enum Commands {
         /// Existing chess-results.com tournament XML file; generation schema is not public
         path: String,
     },
+    /// Allocate configured prizes and print recipients plus audit diagnostics
+    Prizes {
+        tournament: i64,
+        /// Print the complete structured allocation/audit JSON document
+        #[arg(long)]
+        json: bool,
+    },
     /// Print a text, HTML, or Excel-compatible report to stdout
     Report {
         tournament: i64,
@@ -1246,6 +1253,42 @@ fn main() -> Result<()> {
                 println!("{}", response);
             }
         }
+        Commands::Prizes { tournament, json } => {
+            let meta = store.tournament_meta(tournament)?;
+            meta.admin
+                .validate_prize_configuration()
+                .map_err(|error| anyhow::anyhow!(error))?;
+            let players = store.tournament_players(tournament)?;
+            let report = swiss_core::prizes::allocate_prizes(&meta, &players);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                for warning in &report.warnings {
+                    eprintln!("warning: {warning}");
+                }
+                println!("prize\taward\tplace\tplayer\tamount\tstatus\treason");
+                for row in &report.allocations {
+                    println!(
+                        "{}\t{}\t{}\t{}\t{:.2}\t{}\t{}",
+                        row.prize_name,
+                        row.award.as_deref().unwrap_or(match row.kind {
+                            swiss_core::types::PrizeKind::Money => "money",
+                            swiss_core::types::PrizeKind::NonMoney => "non-money",
+                        }),
+                        row.final_rank
+                            .map(|place| place.to_string())
+                            .unwrap_or_else(|| "-".into()),
+                        row.player_name.as_deref().unwrap_or("-"),
+                        row.amount,
+                        row.status.as_str(),
+                        row.reason
+                    );
+                }
+                if report.allocations.is_empty() {
+                    println!("no prize allocations");
+                }
+            }
+        }
         Commands::Report {
             tournament,
             format,
@@ -1311,6 +1354,8 @@ fn main() -> Result<()> {
                         ("Pairing checklist", "pairing-checklist"),
                         ("Category prizes", "category-prizes"),
                         ("Money prizes", "money-prizes"),
+                        ("Prize audit", "prize-audit"),
+                        ("Prize certificates", "prize-certificates"),
                         ("Team composition", "team-composition"),
                         ("Board performance", "board-performance"),
                         ("Title norms", "title-norms"),
@@ -1332,7 +1377,7 @@ fn main() -> Result<()> {
                         print!("{}", html)
                     } else {
                         anyhow::bail!(
-                            "unknown report format '{}' (use text, html, excel, dwz, ecf, pairing-sheet, result-slips, alphabetical, starting-rank, pairings, results, cross-table, round-robin-cross-table, match-cards, category-prizes, money-prizes, pairing-checklist, team-composition, board-performance, team-validation, title-norms, batch)",
+                            "unknown report format '{}' (use text, html, excel, dwz, ecf, pairing-sheet, result-slips, alphabetical, starting-rank, pairings, results, cross-table, round-robin-cross-table, match-cards, category-prizes, money-prizes, prize-audit, prize-certificates, pairing-checklist, team-composition, board-performance, team-validation, title-norms, batch)",
                             other
                         )
                     }

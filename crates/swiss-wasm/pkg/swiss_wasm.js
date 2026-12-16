@@ -774,6 +774,56 @@ export function print_layout_json(meta_json, players_json, kind, round) {
 }
 
 /**
+ * Allocate configured prizes and return the complete structured allocation
+ * and audit document as JSON.
+ * @param {string} meta_json
+ * @param {string} players_json
+ * @returns {string}
+ */
+export function prize_allocation_json(meta_json, players_json) {
+  let deferred4_0;
+  let deferred4_1;
+  try {
+    let ptr0, len0, ptr1, len1;
+    try {
+      ptr0 = passStringToWasm0(
+        meta_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        players_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
+    const ret = wasm.prize_allocation_json(ptr0, len0, ptr1, len1);
+    var ptr3 = ret[0];
+    var len3 = ret[1];
+    if (ret[3]) {
+      ptr3 = 0;
+      len3 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred4_0 = ptr3;
+    deferred4_1 = len3;
+    return getStringFromWasm0(ptr3, len3);
+  } finally {
+    wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+  }
+}
+
+/**
  * Generate a print-friendly report. `kind`: text | html | excel | dwz.
  * @param {string} meta_json
  * @param {string} players_json

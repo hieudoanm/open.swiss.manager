@@ -88,12 +88,68 @@ export interface TiebreakRules {
   draw_points?: number;
 }
 
+export type PrizeKind = 'money' | 'non_money';
+export type PrizeTiePolicy =
+  | 'share_equally'
+  | 'share_adjacent_places'
+  | 'tiebreak_order'
+  | 'manual'
+  | 'share'
+  | 'tiebreak';
+export type PrizeRedistribution =
+  'next_eligible' | 'share_among_tied' | 'unassigned';
+
+export interface PrizeEligibility {
+  overallPlaces?: number[];
+  minOverallPlace?: number;
+  maxOverallPlace?: number;
+  categoryPlace?: number;
+  /** Configured rating-category name. */
+  category?: string;
+  minRating?: number;
+  maxRating?: number;
+  includeUnrated?: boolean;
+  playerTypes?: string[];
+  sexes?: string[];
+  groups?: string[];
+  federations?: string[];
+  clubs?: string[];
+}
+
+export interface PrizeManualAllocation {
+  player: string;
+  amount?: number;
+}
+
 export interface MoneyPrize {
   name: string;
   amount: number;
+  /** Backwards-compatible rating-category name. */
   category?: string;
+  /** Backwards-compatible target place within the filtered eligible group. */
   place?: number;
+  /** Backwards-compatible legacy tie policy. Prefer tiePolicy. */
   ties?: 'share' | 'tiebreak' | 'manual' | string;
+  kind?: PrizeKind;
+  /** Printable non-money award such as a trophy or medal. */
+  award?: string;
+  currency?: string;
+  /** Lower values are allocated first for one-prize-per-player conflicts. */
+  priority?: number;
+  /** Adjacent-place series name such as overall. */
+  series?: string;
+  tiePolicy?: PrizeTiePolicy;
+  eligibility?: PrizeEligibility;
+  onePerPlayer?: boolean;
+  redistribution?: PrizeRedistribution;
+  manualAllocations?: PrizeManualAllocation[];
+  /** Simple equal-share manual names/seeds; prefer manualAllocations. */
+  manualWinners?: string[];
+}
+
+export interface PrizeRules {
+  onePrizePerPlayer?: boolean;
+  redistribution?: PrizeRedistribution;
 }
 
 export interface Tournament {
@@ -151,6 +207,7 @@ export interface Tournament {
   minGamesBoardList?: number;
   ratingCategories?: RatingCategory[];
   moneyPrizes?: MoneyPrize[];
+  prizeRules?: PrizeRules;
 }
 
 export interface Participant {
@@ -319,4 +376,5 @@ export interface TournamentTemplate {
   minGamesBoardList?: number;
   ratingCategories?: RatingCategory[];
   moneyPrizes?: MoneyPrize[];
+  prizeRules?: PrizeRules;
 }

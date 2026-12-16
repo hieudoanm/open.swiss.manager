@@ -9,8 +9,10 @@ SQLite store. No binary of its own.
   national rating ID, and chess-results UID), `TournamentPlayer` (player +
   points + `GameRecord`s, including result kind and optional SAN movetext),
   `Standing`, `Pairing`, `Bracket`, `GameResultKind`, prizes/categories
-- `src/admin.rs` — administrative/print lists, prizes, team validation,
-  board-performance reports, and indicative title-norm calculations
+- `src/admin.rs` — administrative/print lists, prize report rendering, team
+  validation, board-performance reports, and indicative title-norm calculations
+- `src/prizes.rs` — deterministic prize eligibility, tie-sharing,
+  one-prize-per-player redistribution, manual allocations, and audit output
 - `src/offline.rs` / `src/pgn.rs` — offline state packages/merges and PGN
   parse/import/adjustment utilities
 - `src/schedule.rs` — `schedule(format, players, opts) -> Schedule`:

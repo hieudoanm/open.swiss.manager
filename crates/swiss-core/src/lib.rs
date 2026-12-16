@@ -8,6 +8,7 @@ pub mod import;
 pub mod offline;
 pub mod pairing;
 pub mod pgn;
+pub mod prizes;
 pub mod report;
 pub mod schedule;
 pub mod tiebreak;

@@ -131,6 +131,15 @@ export function print_layout_json(
 ): string;
 
 /**
+ * Allocate configured prizes and return the complete structured allocation
+ * and audit document as JSON.
+ */
+export function prize_allocation_json(
+  meta_json: string,
+  players_json: string
+): string;
+
+/**
  * Generate a print-friendly report. `kind`: text | html | excel | dwz.
  */
 export function report_json(
@@ -317,6 +326,12 @@ export interface InitOutput {
     e: number,
     f: number,
     g: number
+  ) => [number, number, number, number];
+  readonly prize_allocation_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number
   ) => [number, number, number, number];
   readonly report_json: (
     a: number,

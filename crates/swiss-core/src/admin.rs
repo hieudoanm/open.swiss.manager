@@ -6,9 +6,7 @@
 
 use crate::report::TournamentMeta;
 use crate::tiebreak;
-use crate::types::{
-    Color, GameRecord, GameResultKind, MoneyPrize, Player, RatingCategory, TournamentPlayer,
-};
+use crate::types::{Color, GameRecord, GameResultKind, Player, RatingCategory, TournamentPlayer};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
@@ -599,66 +597,106 @@ pub fn category_prize_list(meta: &TournamentMeta, players: &[TournamentPlayer]) 
     html_page("Category prizes", &body)
 }
 
-fn prize_category_player_eligible(
-    player: &Player,
-    prize: &MoneyPrize,
-    meta: &TournamentMeta,
-) -> bool {
-    let Some(category_name) = prize.category.as_deref() else {
-        return true;
-    };
-    meta.admin
-        .rating_categories
-        .iter()
-        .find(|category| category.name == category_name)
-        .is_some_and(|category| category_matches(player, category, &meta.admin.sorting))
+fn prize_amount_text(amount: f64, currency: Option<&str>) -> String {
+    match currency.filter(|currency| !currency.trim().is_empty()) {
+        Some(currency) => format!("{amount:.2} {currency}"),
+        None => format!("{amount:.2}"),
+    }
 }
 
 pub fn money_prize_list(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String {
-    let standings = ordered_admin_standings(meta, players);
+    let report = crate::prizes::allocate_prizes(meta, players);
     let mut body = meta_table(meta);
-    body.push_str("<table><thead><tr><th>Prize</th><th>Place/category</th><th>Winner(s)</th><th>Amount</th><th>Policy</th></tr></thead><tbody>");
-    for prize in &meta.admin.money_prizes {
-        let candidates: Vec<_> = standings
-            .iter()
-            .filter(|standing| prize_category_player_eligible(&standing.player, prize, meta))
-            .collect();
-        let index = prize.place.unwrap_or(1).saturating_sub(1);
-        let Some(first) = candidates.get(index) else {
-            continue;
-        };
-        let shared: Vec<_> = candidates
-            .iter()
-            .filter(|standing| (standing.points - first.points).abs() < 0.001)
-            .take_while(|standing| prize.place.is_none() || standing.points == first.points)
-            .collect();
-        let winners = shared
-            .iter()
-            .map(|standing| display_name(&standing.player))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let policy = prize.ties.as_deref().unwrap_or("share");
-        let amount = if policy == "share" && !shared.is_empty() {
-            prize.amount / shared.len() as f64
+    if !report.warnings.is_empty() {
+        body.push_str("<section><h2>Prize warnings</h2><ul>");
+        for warning in &report.warnings {
+            let _ = write!(body, "<li>{}</li>", esc(warning));
+        }
+        body.push_str("</ul></section>");
+    }
+    body.push_str("<table><thead><tr><th>Prize</th><th>Series</th><th>Winner/recipient</th><th>Kind</th><th>Amount</th><th>Award</th><th>Status</th><th>Reason</th></tr></thead><tbody>");
+    let mut total = 0.0;
+    for row in &report.allocations {
+        if row.status == crate::prizes::PrizeAllocationStatus::Awarded
+            && row.kind == crate::types::PrizeKind::Money
+        {
+            total += row.amount;
+        }
+        let _ = write!(
+            body,
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+            esc(&row.prize_name),
+            esc(row.series.as_deref().unwrap_or("")),
+            esc(row.player_name.as_deref().unwrap_or("—")),
+            row.kind.as_str(),
+            esc(&prize_amount_text(row.amount, row.currency.as_deref())),
+            esc(row.award.as_deref().unwrap_or("")),
+            row.status.as_str(),
+            esc(&row.reason)
+        );
+    }
+    let _ = write!(
+        body,
+        "<tr><th colspan=\"4\">Total awarded money</th><th>{total:.2}</th><td colspan=\"3\"></td></tr>"
+    );
+    body.push_str("</tbody></table><p><em>Prize allocation is deterministic but remains an arbiter aid; verify tournament regulations, eligibility evidence, payment instructions, and local tax/compliance rules before payment.</em></p>");
+    html_page("Money prizes", &body)
+}
+
+/// Detailed prize allocation audit showing why participants were awarded,
+/// skipped, rejected, tied out, redistributed, or left unassigned.
+pub fn prize_audit_report(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String {
+    let report = crate::prizes::allocate_prizes(meta, players);
+    let mut body = meta_table(meta);
+    if !report.warnings.is_empty() {
+        body.push_str("<section><h2>Warnings</h2><ul>");
+        for warning in &report.warnings {
+            let _ = write!(body, "<li>{}</li>", esc(warning));
+        }
+        body.push_str("</ul></section>");
+    }
+    body.push_str("<table><thead><tr><th>Prize</th><th>Player</th><th>Outcome</th><th>Reason</th></tr></thead><tbody>");
+    for row in &report.audit {
+        let _ = write!(
+            body,
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+            esc(&row.prize_name),
+            esc(row.player_name.as_deref().unwrap_or("—")),
+            row.outcome.as_str(),
+            esc(&row.reason)
+        );
+    }
+    body.push_str("</tbody></table>");
+    html_page("Prize allocation audit", &body)
+}
+
+/// Print-friendly certificate foundation for every awarded prize share. It is
+/// intentionally simple HTML so organizers can copy the structure into their
+/// own certificate templates without reverse-engineering a binary report.
+pub fn prize_certificates(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String {
+    let report = crate::prizes::allocate_prizes(meta, players);
+    let mut body = meta_table(meta);
+    for row in report
+        .allocations
+        .iter()
+        .filter(|row| row.status == crate::prizes::PrizeAllocationStatus::Awarded)
+    {
+        let award_text = if row.kind == crate::types::PrizeKind::Money {
+            prize_amount_text(row.amount, row.currency.as_deref())
         } else {
-            prize.amount
+            row.award.clone().unwrap_or_else(|| row.prize_name.clone())
         };
         let _ = write!(
             body,
-            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{:.2}</td><td>{}</td></tr>",
-            esc(&prize.name),
-            esc(&prize
-                .place
-                .map(|p| format!("place {p}"))
-                .or_else(|| prize.category.clone())
-                .unwrap_or_default()),
-            esc(&winners),
-            amount,
-            esc(policy)
+            "<section class=\"card\"><h2>Prize certificate</h2><table><tbody><tr><th>Tournament</th><td>{}</td></tr><tr><th>Prize</th><td>{}</td></tr><tr><th>Recipient</th><td>{}</td></tr><tr><th>Award</th><td>{}</td></tr><tr><th>Basis</th><td>{}</td></tr><tr><th>Chief arbiter</th><td><br><br>____________</td></tr></tbody></table></section>",
+            esc(&meta.name),
+            esc(&row.prize_name),
+            esc(row.player_name.as_deref().unwrap_or("")),
+            esc(&award_text),
+            esc(&row.reason)
         );
     }
-    body.push_str("</tbody></table><p><em>Prize allocation is an arbiter aid; verify tournament regulations and tie-sharing rules before payment.</em></p>");
-    html_page("Money prizes", &body)
+    html_page("Prize certificates", &body)
 }
 
 pub fn pairing_checklist(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String {
@@ -998,6 +1036,8 @@ pub fn report_by_kind(
         "match-cards" => match_cards(meta, players, round),
         "category-prizes" | "category-prize-list" => category_prize_list(meta, players),
         "money-prizes" | "prize-list" => money_prize_list(meta, players),
+        "prize-audit" | "prize-audit-report" => prize_audit_report(meta, players),
+        "prize-certificates" | "certificates" => prize_certificates(meta, players),
         "pairing-checklist" | "check" => pairing_checklist(meta, players),
         "team-composition" => team_composition(meta, players),
         "board-performance" | "player-performance" => board_performance_list(meta, players),
@@ -1082,7 +1122,25 @@ mod tests {
     #[test]
     fn admin_reports_render() {
         let players = vec![tp(1, Some(1), Some(1)), tp(2, Some(2), Some(1))];
-        let meta = TournamentMeta::new("Test", Format::Swiss, 1);
+        let mut meta = TournamentMeta::new("Test", Format::Swiss, 1);
+        meta.admin.money_prizes = vec![crate::types::MoneyPrize {
+            name: "First".into(),
+            amount: 100.0,
+            category: None,
+            place: Some(1),
+            ties: None,
+            kind: crate::types::PrizeKind::Money,
+            award: None,
+            currency: Some("EUR".into()),
+            priority: None,
+            series: None,
+            tie_policy: None,
+            eligibility: Default::default(),
+            one_per_player: None,
+            redistribution: None,
+            manual_allocations: vec![],
+            manual_winners: vec![],
+        }];
         for kind in [
             "alphabetical",
             "starting-rank",
@@ -1090,10 +1148,19 @@ mod tests {
             "team-composition",
             "board-test",
             "title-norms",
+            "money-prizes",
+            "prize-audit",
+            "prize-certificates",
         ] {
             assert!(report_by_kind(kind, &meta, &players, 1)
                 .unwrap()
                 .contains("<html"));
         }
+        assert!(report_by_kind("money-prizes", &meta, &players, 1)
+            .unwrap()
+            .contains("50.00 EUR"));
+        assert!(report_by_kind("prize-certificates", &meta, &players, 1)
+            .unwrap()
+            .contains("Prize certificate"));
     }
 }

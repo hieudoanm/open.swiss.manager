@@ -57,12 +57,55 @@ export interface SwissRatingCategory {
   lines?: number;
 }
 
+export type SwissPrizeKind = 'money' | 'non_money';
+export type SwissPrizeTiePolicy =
+  'share_equally' | 'share_adjacent_places' | 'tiebreak_order' | 'manual';
+export type SwissPrizeRedistribution =
+  'next_eligible' | 'share_among_tied' | 'unassigned';
+
+export interface SwissPrizeEligibility {
+  overall_places?: number[];
+  min_overall_place?: number | null;
+  max_overall_place?: number | null;
+  category_place?: number | null;
+  category?: string | null;
+  min_rating?: number | null;
+  max_rating?: number | null;
+  include_unrated?: boolean;
+  player_types?: string[];
+  sexes?: string[];
+  groups?: string[];
+  federations?: string[];
+  clubs?: string[];
+}
+
+export interface SwissPrizeManualAllocation {
+  player: string;
+  amount?: number | null;
+}
+
 export interface SwissMoneyPrize {
   name: string;
   amount: number;
   category?: string | null;
   place?: number | null;
   ties?: string | null;
+  kind?: SwissPrizeKind;
+  award?: string | null;
+  currency?: string | null;
+  priority?: number | null;
+  series?: string | null;
+  tie_policy?: SwissPrizeTiePolicy | null;
+  eligibility?: SwissPrizeEligibility;
+  one_per_player?: boolean | null;
+  redistribution?: SwissPrizeRedistribution | null;
+  manual_allocations?: SwissPrizeManualAllocation[];
+  manual_winners?: string[];
+}
+
+export interface SwissPrizeRules {
+  one_prize_per_player?: boolean;
+  redistribution?: SwissPrizeRedistribution;
 }
 
 export interface SwissTournamentAdmin {
@@ -83,6 +126,7 @@ export interface SwissTournamentAdmin {
   min_games_board_list?: number;
   rating_categories?: SwissRatingCategory[];
   money_prizes?: SwissMoneyPrize[];
+  prize_rules?: SwissPrizeRules;
 }
 
 export interface SwissPlayer {
@@ -260,6 +304,51 @@ export interface SwissTournamentMeta {
   min_games_board_list?: number;
   rating_categories?: SwissRatingCategory[];
   money_prizes?: SwissMoneyPrize[];
+  prize_rules?: SwissPrizeRules;
+}
+
+export type SwissPrizeAllocationStatus = 'awarded' | 'unassigned' | 'withheld';
+export type SwissPrizeAuditOutcome =
+  | 'awarded'
+  | 'redistributed'
+  | 'ineligible'
+  | 'already_awarded'
+  | 'not_selected'
+  | 'tied_not_awarded'
+  | 'manual_missing'
+  | 'manual_ineligible'
+  | 'prize_unassigned'
+  | 'withheld';
+
+export interface SwissPrizeAllocation {
+  prize_indices: number[];
+  prize_name: string;
+  series?: string;
+  kind: SwissPrizeKind;
+  player_id?: number;
+  player_name?: string;
+  final_rank?: number;
+  amount: number;
+  currency?: string;
+  award?: string;
+  status: SwissPrizeAllocationStatus;
+  reason: string;
+  manual: boolean;
+}
+
+export interface SwissPrizeAuditEntry {
+  prize_index: number;
+  prize_name: string;
+  player_id?: number;
+  player_name?: string;
+  outcome: SwissPrizeAuditOutcome;
+  reason: string;
+}
+
+export interface SwissPrizeAllocationReport {
+  allocations: SwissPrizeAllocation[];
+  audit: SwissPrizeAuditEntry[];
+  warnings: string[];
 }
 
 export interface SwissDownloadedResult {

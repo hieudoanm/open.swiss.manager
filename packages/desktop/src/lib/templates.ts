@@ -1,5 +1,6 @@
 import type {
   BestOf,
+  PrizeRules,
   MoneyPrize,
   RatingCategory,
   MatchScoringRule,
@@ -38,6 +39,7 @@ export interface TemplateDraft {
   minGamesBoardList?: number;
   ratingCategories?: RatingCategory[];
   moneyPrizes?: MoneyPrize[];
+  prizeRules?: PrizeRules;
 }
 
 export const generateId = (): string =>

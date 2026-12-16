@@ -49,7 +49,13 @@ jest.mock('next/navigation', () => ({
 
 const adminControl = (label: string): HTMLElement => {
   const container = screen.getByText(label).closest('div');
-  const control = container?.querySelector('input, select, textarea');
+  const control = container?.querySelector(
+    label === 'Prizes'
+      ? 'textarea'
+      : label === 'Prize redistribution'
+        ? 'select'
+        : 'input, select, textarea'
+  );
   if (!control) throw new Error(`No control found for ${label}`);
   return control as HTMLElement;
 };
@@ -221,7 +227,7 @@ describe('CreatePage', () => {
         value: 'U20|||U20|2\nAmateur|0|1800||3\nInvalid|\n|bad|ignored|',
       },
     });
-    fireEvent.change(adminControl('Money prizes'), {
+    fireEvent.change(adminControl('Prizes'), {
       target: {
         value: 'First|500||1|shared\nBest U20|100|U20|1|split\n',
       },
@@ -307,5 +313,107 @@ describe('CreatePage', () => {
     await waitFor(() =>
       expect(mockData.createTournament).not.toHaveBeenCalled()
     );
+  });
+
+  it('creates structured prize definitions and tournament prize rules', async () => {
+    render(<CreatePage />);
+    fireEvent.change(screen.getByPlaceholderText('Tournament name'), {
+      target: { value: 'Prize Open' },
+    });
+    const prize = {
+      name: 'Best junior',
+      amount: 150,
+      currency: 'EUR',
+      priority: 2,
+      series: 'junior-series',
+      tiePolicy: 'share_adjacent_places',
+      eligibility: {
+        category: 'U2000',
+        minRating: 1200,
+        maxRating: 2000,
+        playerTypes: ['U20'],
+        sexes: ['F'],
+      },
+      manualAllocations: [{ player: '1', amount: 75 }],
+    };
+    fireEvent.change(adminControl('Prizes'), {
+      target: { value: JSON.stringify(prize) },
+    });
+    fireEvent.click(adminControl('One prize per player'));
+    fireEvent.change(adminControl('Prize redistribution'), {
+      target: { value: 'share_among_tied' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() =>
+      expect(mockData.createTournament).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Prize Open',
+          moneyPrizes: [
+            expect.objectContaining({
+              name: 'Best junior',
+              amount: 150,
+              currency: 'EUR',
+              priority: 2,
+              series: 'junior-series',
+              tiePolicy: 'share_adjacent_places',
+              eligibility: expect.objectContaining({
+                category: 'U2000',
+                minRating: 1200,
+                maxRating: 2000,
+                playerTypes: ['U20'],
+                sexes: ['F'],
+              }),
+              manualAllocations: [{ player: '1', amount: 75 }],
+            }),
+          ],
+          prizeRules: {
+            onePrizePerPlayer: true,
+            redistribution: 'share_among_tied',
+          },
+        })
+      )
+    );
+  });
+
+  it('rejects structurally invalid prize definitions', async () => {
+    render(<CreatePage />);
+    fireEvent.change(screen.getByPlaceholderText('Tournament name'), {
+      target: { value: 'Invalid Prize Open' },
+    });
+    fireEvent.change(adminControl('Prizes'), {
+      target: {
+        value: JSON.stringify({ name: 'Bad', amount: -1, place: 1 }),
+      },
+    });
+
+    expect(
+      screen.getByText(
+        'Prize amounts and manual allocations must be non-negative, places must be positive, eligibility ranges must be valid, and non-money prizes need an award description.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() =>
+      expect(mockData.createTournament).not.toHaveBeenCalled()
+    );
+
+    fireEvent.change(adminControl('Prizes'), {
+      target: {
+        value: JSON.stringify({
+          name: 'Wrong types',
+          amount: '150',
+          tiePolicy: 'sometimes',
+        }),
+      },
+    });
+    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
+    expect(mockData.createTournament).not.toHaveBeenCalled();
+
+    fireEvent.change(adminControl('Prizes'), {
+      target: { value: 'Bad policy|100|Open|1|sometimes' },
+    });
+    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
+    expect(mockData.createTournament).not.toHaveBeenCalled();
   });
 });

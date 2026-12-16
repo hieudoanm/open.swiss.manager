@@ -336,7 +336,7 @@ export const es: Record<I18nKey, string> = {
   'create.ratingCategories': 'Categorías de elo',
   'create.ratingCategoriesHint':
     'Una por línea: Nombre|elo mínimo|elo máximo|tipos|líneas',
-  'create.moneyPrizes': 'Premios en metálico',
+  'create.moneyPrizes': 'Premios',
   'create.moneyPrizesHint':
     'Uno por línea: Nombre|importe|categoría|puesto|empates',
   'create.listHint': 'Uno por línea o separados por comas',

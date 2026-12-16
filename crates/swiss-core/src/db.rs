@@ -90,13 +90,16 @@ fn sanitize_tiebreaks_for_format(format: Format, tiebreaks: &mut Vec<crate::type
     }
 }
 
-fn validate_tiebreak_scale_for_format(
+fn validate_admin_configuration_for_format(
     format: Format,
     admin: &crate::types::TournamentAdmin,
 ) -> Result<()> {
     let mut meta = TournamentMeta::new("", format, 0);
     meta.admin = admin.clone();
     if let Err(error) = meta.validate_tiebreak_rule_scale() {
+        bail!(error);
+    }
+    if let Err(error) = admin.validate_prize_configuration() {
         bail!(error);
     }
     Ok(())
@@ -246,7 +249,7 @@ impl Store {
     ) -> Result<i64> {
         let mut admin = meta.admin.clone();
         sanitize_tiebreaks_for_format(format, &mut admin.tiebreaks);
-        validate_tiebreak_scale_for_format(format, &admin)?;
+        validate_admin_configuration_for_format(format, &admin)?;
         self.conn.execute(
             "INSERT INTO tournaments(name, format, rounds, acceleration, groups_n, third_place, legs, city, federation, start_date, end_date, chief_arbiter, deputy_arbiter, time_control, admin_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
             params![
@@ -484,7 +487,7 @@ impl Store {
         }
         let (_, format, _, _) = self.tournament(tid)?;
         sanitize_tiebreaks_for_format(format, &mut admin.tiebreaks);
-        validate_tiebreak_scale_for_format(format, &admin)?;
+        validate_admin_configuration_for_format(format, &admin)?;
         self.conn.execute(
             "UPDATE tournaments SET admin_json=?2 WHERE id=?1",
             params![tid, serde_json::to_string(&admin)?],

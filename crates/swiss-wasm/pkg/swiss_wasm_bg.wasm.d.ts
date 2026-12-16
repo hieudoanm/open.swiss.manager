@@ -99,6 +99,12 @@ export const print_layout_json: (
   f: number,
   g: number
 ) => [number, number, number, number];
+export const prize_allocation_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number
+) => [number, number, number, number];
 export const report_json: (
   a: number,
   b: number,

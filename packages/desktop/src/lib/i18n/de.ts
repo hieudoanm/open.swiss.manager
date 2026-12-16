@@ -366,7 +366,7 @@ export const de: Record<I18nKey, string> = {
   'create.ratingCategories': 'Wertungskategorien',
   'create.ratingCategoriesHint':
     'Eine pro Zeile: Name|Mindestwertung|Höchstwertung|Typen|Zeilen',
-  'create.moneyPrizes': 'Geldpreise',
+  'create.moneyPrizes': 'Preise',
   'create.moneyPrizesHint':
     'Eine pro Zeile: Name|Betrag|Kategorie|Platz|Teilung',
   'create.listHint': 'Eine pro Zeile oder kommagetrennt',

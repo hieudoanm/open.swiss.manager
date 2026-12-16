@@ -220,6 +220,44 @@ describe('TournamentDetailPage', () => {
     );
   });
 
+  it('saves post-creation prize configuration from the overview', async () => {
+    render(<TournamentDetailPage />);
+    const input = screen.getByLabelText('Prizes');
+    fireEvent.change(input, {
+      target: {
+        value: JSON.stringify({
+          name: 'Manual first',
+          amount: 100,
+          currency: 'EUR',
+          tiePolicy: 'manual',
+          manualAllocations: [{ player: 'Alpha', amount: 100 }],
+        }),
+      },
+    });
+    fireEvent.click(screen.getByLabelText('One prize per player'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(mockData.updateTournament).toHaveBeenCalledWith(
+        expect.objectContaining({
+          moneyPrizes: [
+            expect.objectContaining({
+              name: 'Manual first',
+              amount: 100,
+              currency: 'EUR',
+              tiePolicy: 'manual',
+              manualAllocations: [{ player: 'Alpha', amount: 100 }],
+            }),
+          ],
+          prizeRules: {
+            onePrizePerPlayer: true,
+            redistribution: 'next_eligible',
+          },
+        })
+      )
+    );
+  });
+
   it('shows a hint when a draft has too few participants', () => {
     mockData.participants = [participant('p1', 'Alpha')];
     render(<TournamentDetailPage />);

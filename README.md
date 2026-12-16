@@ -30,9 +30,9 @@ OpenSwissManager is an open-source alternative to [swiss-manager.at](https://swi
 - **Team events** — team Swiss and team round-robin formats with configurable board counts, team rosters, board-level match sheets, half-point board results, board-score aggregation, configurable team bye points, and either 2/1/0 match-point or aggregate game-point scoring.
 - **Tournament splitting** — split a seeded participant list into contiguous strength-band or snake-balanced draft section tournaments before play begins.
 - **FIDE reports & exports** — TRF16 fixed-width rating reports (including Baku virtual-point `XXA` records), print-ready text/HTML/Excel-compatible ranking reports with round-by-round result matrices, arbiter pairing sheets and player result slips, PGN export with optional SAN movetext, documented Swiss-Manager player/result XML interchange files, German DSB DWZ XML, and English ECF text rating files.
-- **Tournament administration** — city, federation, start/end dates, arbiters, time control, remarks, sites, round dates, age-group cutoffs, rating categories, money prizes, configurable individual/team bye points, team scoring basis, and printable status lines.
+- **Tournament administration** — city, federation, start/end dates, arbiters, time control, remarks, sites, round dates, age-group cutoffs, rating categories, structured money/non-money prize rules, configurable individual/team bye points, team scoring basis, and printable status lines.
 - **Configurable FIDE 2026 tiebreaks** — tournament score is always primary, followed by user-selected Buchholz/median/cut variants, Sonneborn-Berger, average opponent Buchholz/rating, progress, direct encounter, wins/games won, black-game statistics, FIDE-table tournament performance, games played, rating/national rating, additional points, and manual rank corrections. Direct Encounter uses recursive tied-subgroup resolution, average scores for repeated encounters, the Swiss guaranteed-top procedure for incomplete pools, and configurable forfeit inclusion. Buchholz-family and Sonneborn-Berger calculations implement Article 16 dummy opponents and requested/terminal bye adjustment; implemented Buchholz cut/median modifiers apply the voluntary-unplayed-round cut exception. The engine also supports late-entry/withdrawal zero-point-bye synthesis, configurable bye/forfeit exclusion policies, team match/game-point scales, round-robin withdrawal status markers, and validated custom scoring scales.
-- **Administrative print repertoire** — alphabetical and starting-rank lists, pairing/result lists, Swiss and round-robin cross-tables, match cards, category/money-prize lists, pairing checklists, team-composition and board-performance lists, team board-order validation, indicative title-norm tables, and batch printing.
+- **Administrative print repertoire** — alphabetical and starting-rank lists, pairing/result lists, Swiss and round-robin cross-tables, match cards, category/prize-allocation lists, prize audits and certificates, pairing checklists, team-composition and board-performance lists, team board-order validation, indicative title-norm tables, and batch printing.
 - **Offline tournament state** — implementation-neutral JSON export/import, deterministic merge with player-ID remapping, human-readable diffs, and desktop/CLI round-trips without a live service.
 - **PGN utilities** — SAN movetext recording, PGN export/import into matching pairings, comment/variation normalization, metadata correction against tournament data, and multi-game parsing.
 - **SQLite storage** — All tournaments, players, rounds, and games are persisted in a single SQLite database (`swiss-manager.db` by default, configurable via `--db`).
@@ -176,6 +176,7 @@ Options:
 | `adjust-pgn`                | Correct PGN metadata/results against tournament data and print normalized PGN                                |
 | `export-trf`                | Export tournament as FIDE TRF16 fixed-width text                                                             |
 | `report`                    | Print text, detailed HTML/Excel, administrative, prize, validation, DWZ, ECF, pairing-sheet, or slip reports |
+| `prizes`                    | Allocate configured prizes and print either the recipient table or complete allocation/audit JSON            |
 | `export-pgn`                | Export completed games as PGN, including recorded SAN movetext                                               |
 | `export-swiss-manager-xml`  | Export documented Swiss-Manager player or result XML interchange data                                        |
 | `export-chess-results-xml`  | Export one round in the chess-results.com result-upload XML shape                                            |
@@ -194,7 +195,30 @@ swiss-manager set-tournament-admin 1 --file tournament-admin.json
 swiss-manager set-player-admin 1 "Hikaru" --json '{"player_type":"U20","source":"FID"}'
 ```
 
-The administration document controls tie-break order and regulations, individual/team bye points, team match-points/game-points, rating sorting, age groups/cutoff, category prizes, money prizes, sites, round dates, remarks, and print status lines. Tie-break regulations include per-criterion unplayed-round policies, direct-encounter forfeit policy, round-robin withdrawal-status interpretation, and explicit win/draw scoring scales. Invalid partial scoring scales are rejected at the CLI/persistence/desktop boundary instead of being silently reinterpreted. CLI report kinds include `alphabetical`, `starting-rank`, `pairings`, `results`, `cross-table`, `round-robin-cross-table`, `match-cards`, `category-prizes`, `money-prizes`, `pairing-checklist`, `team-composition`, `board-performance`, `team-validation`, `title-norms`, and `batch`.
+The administration document controls tie-break order and regulations, individual/team bye points, team match-points/game-points, rating sorting, age groups/cutoff, rating categories, structured prize rules, sites, round dates, remarks, and print status lines. Tie-break regulations include per-criterion unplayed-round policies, direct-encounter forfeit policy, round-robin withdrawal-status interpretation, and explicit win/draw scoring scales. Invalid partial scoring scales are rejected at the CLI/persistence/desktop boundary instead of being silently reinterpreted.
+
+Prize definitions support overall/category places, rating/type/sex/group/federation/club eligibility, optional unrated-player exclusion, adjacent-place series, equal sharing, tie-break-order allocation, manual exact allocations, one-prize-per-player conflict resolution, next-eligible/share-among-tied/withheld redistribution, non-money awards, currencies, deterministic audit rows, printable certificates, and structured JSON export. A prize `place`/`category_place` selects the nth distinct score group inside the eligible candidate pool, so tied participants are evaluated as one prize group before the configured tie policy is applied. In an adjacent-place series, the lowest configured place selects the first occupied score group and the series rows then form the adjacent prize slots in place/priority/input order. `swiss-manager prizes <tournament>` prints the allocation table, `--json` emits the complete allocation/audit document, and the desktop creation form plus the post-creation overview prize editor accept either the legacy compact prize lines or one structured JSON prize object per line. For example:
+
+```json
+{
+  "name": "Best U20",
+  "amount": 150,
+  "currency": "EUR",
+  "priority": 2,
+  "series": "overall",
+  "tie_policy": "share_adjacent_places",
+  "eligibility": {
+    "category_place": 1,
+    "max_rating": 2000,
+    "player_types": ["U20"],
+    "include_unrated": false
+  }
+}
+```
+
+Structurally invalid prize definitions—negative amounts, non-positive or reversed place/rating bounds, unknown tie policies, empty manual recipients, or non-money prizes without printable award text—are rejected before persistence rather than silently reinterpreted. Allocation-time ambiguities that require arbiter review (for example mixed currencies, inconsistent series eligibility, manual rows under a non-manual policy, or manual totals differing from the prize pool) are emitted as explicit warnings/audit rows.
+
+CLI report kinds include `alphabetical`, `starting-rank`, `pairings`, `results`, `cross-table`, `round-robin-cross-table`, `match-cards`, `category-prizes`, `money-prizes`, `prize-audit`, `prize-certificates`, `pairing-checklist`, `team-composition`, `board-performance`, `team-validation`, `title-norms`, and `batch`.
 
 Local rating-list versions are file-based and offline-first:
 

@@ -2,6 +2,10 @@ import type {
   SwissDownloadedResult,
   SwissFormat,
   SwissImportedPlayer,
+  SwissMoneyPrize,
+  SwissPrizeEligibility,
+  SwissPrizeRedistribution,
+  SwissPrizeTiePolicy,
   SwissSchedule,
   SwissScheduleOpts,
   SwissSlot,
@@ -9,10 +13,16 @@ import type {
   SwissTiebreakContext,
   SwissTiebreakKey,
   SwissTiebreakRules,
+  SwissPrizeAllocationReport,
   SwissTournamentMeta,
   SwissTournamentPlayer,
 } from './swiss-types';
-import type { Match as AppMatch, Participant as AppParticipant } from '@/types';
+import type {
+  Match as AppMatch,
+  MoneyPrize,
+  Participant as AppParticipant,
+  PrizeRules,
+} from '@/types';
 import {
   defaultTiebreakersForFormat,
   tiebreakersForFormat,
@@ -32,6 +42,7 @@ import init, {
   pgn_json,
   pgn_parse_json,
   print_layout_json,
+  prize_allocation_json,
   resolve_slot_json,
   round_robin_json,
   report_json,
@@ -45,6 +56,7 @@ import init, {
 
 export type {
   SwissFormat,
+  SwissPrizeAllocationReport,
   SwissSchedule,
   SwissScheduleOpts,
   SwissSlot,
@@ -715,6 +727,97 @@ const formatDateForReport = (timestamp?: number): string | null => {
   return `${yyyy}/${mm}/${dd}`;
 };
 
+const cleanList = (values?: string[]): string[] | undefined => {
+  const cleaned = values?.map((value) => value.trim()).filter(Boolean);
+  return cleaned?.length ? cleaned : undefined;
+};
+
+const normalizePrizeTiePolicy = (
+  prize: MoneyPrize
+): SwissPrizeTiePolicy | null => {
+  const policy = prize.tiePolicy ?? prize.ties;
+  switch (policy) {
+    case 'share':
+    case 'share_equally':
+      return 'share_equally';
+    case 'tiebreak':
+    case 'tiebreak_order':
+      return 'tiebreak_order';
+    case 'manual':
+      return 'manual';
+    case 'share_adjacent_places':
+      return 'share_adjacent_places';
+    default:
+      return null;
+  }
+};
+
+const normalizePrizeRedistribution = (
+  value?: PrizeRules['redistribution']
+): SwissPrizeRedistribution | null =>
+  value === 'share_among_tied' || value === 'unassigned'
+    ? value
+    : value === 'next_eligible'
+      ? 'next_eligible'
+      : null;
+
+const prizeEligibilityToSwiss = (
+  prize: MoneyPrize
+): SwissPrizeEligibility | undefined => {
+  const eligibility = prize.eligibility;
+  if (!eligibility) return undefined;
+  return {
+    overall_places: eligibility.overallPlaces?.length
+      ? eligibility.overallPlaces
+      : undefined,
+    min_overall_place: eligibility.minOverallPlace ?? null,
+    max_overall_place: eligibility.maxOverallPlace ?? null,
+    category_place: eligibility.categoryPlace ?? null,
+    category: eligibility.category || null,
+    min_rating: eligibility.minRating ?? null,
+    max_rating: eligibility.maxRating ?? null,
+    include_unrated: eligibility.includeUnrated,
+    player_types: cleanList(eligibility.playerTypes),
+    sexes: cleanList(eligibility.sexes),
+    groups: cleanList(eligibility.groups),
+    federations: cleanList(eligibility.federations),
+    clubs: cleanList(eligibility.clubs),
+  };
+};
+
+const prizeToSwiss = (prize: MoneyPrize): SwissMoneyPrize => ({
+  name: prize.name,
+  amount: prize.amount,
+  category: prize.category || null,
+  place: prize.place ?? null,
+  ties: prize.tiePolicy ? null : (prize.ties ?? null),
+  kind: prize.kind ?? 'money',
+  award: prize.award || null,
+  currency: prize.currency || null,
+  priority: prize.priority ?? null,
+  series: prize.series || null,
+  tie_policy: normalizePrizeTiePolicy(prize),
+  eligibility: prizeEligibilityToSwiss(prize),
+  one_per_player: prize.onePerPlayer ?? null,
+  redistribution: normalizePrizeRedistribution(prize.redistribution),
+  manual_allocations: prize.manualAllocations?.map((allocation) => ({
+    player: allocation.player,
+    amount: allocation.amount ?? null,
+  })),
+  manual_winners: cleanList(prize.manualWinners),
+});
+
+const prizeRulesToSwiss = (
+  rules?: PrizeRules
+): {
+  one_prize_per_player: boolean;
+  redistribution: SwissPrizeRedistribution;
+} => ({
+  one_prize_per_player: rules?.onePrizePerPlayer ?? false,
+  redistribution:
+    normalizePrizeRedistribution(rules?.redistribution) ?? 'next_eligible',
+});
+
 export const swissTournamentMeta = (
   tournament: import('@/types').Tournament,
   format: SwissFormat
@@ -753,7 +856,8 @@ export const swissTournamentMeta = (
   statusline: tournament.statusline ?? null,
   min_games_board_list: tournament.minGamesBoardList ?? 0,
   rating_categories: tournament.ratingCategories ?? [],
-  money_prizes: tournament.moneyPrizes ?? [],
+  money_prizes: (tournament.moneyPrizes ?? []).map(prizeToSwiss),
+  prize_rules: prizeRulesToSwiss(tournament.prizeRules),
 });
 
 /// chess-results.com result-upload XML for one round. Players without a
@@ -941,6 +1045,29 @@ export const swissReport = async (
   );
 };
 
+/// Structured deterministic prize allocation and audit document.
+export const swissPrizeAllocation = async (
+  tournament: import('@/types').Tournament,
+  format: SwissFormat,
+  participants: AppParticipant[],
+  matches: AppMatch[],
+  groupName?: (groupId: string) => string | undefined
+): Promise<SwissPrizeAllocationReport> => {
+  await ensureWasm();
+  return JSON.parse(
+    prize_allocation_json(
+      JSON.stringify(swissTournamentMeta(tournament, format)),
+      playersJson(
+        participants,
+        matches,
+        groupName,
+        teamPointScoring(format, tournament.teamPoints),
+        scoringScaleForTournament(tournament)
+      )
+    )
+  ) as SwissPrizeAllocationReport;
+};
+
 export type SwissAdminReportKind =
   | 'alphabetical'
   | 'starting-rank'
@@ -951,6 +1078,8 @@ export type SwissAdminReportKind =
   | 'match-cards'
   | 'category-prizes'
   | 'money-prizes'
+  | 'prize-audit'
+  | 'prize-certificates'
   | 'pairing-checklist'
   | 'team-composition'
   | 'board-performance'

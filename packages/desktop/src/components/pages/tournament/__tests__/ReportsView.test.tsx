@@ -13,6 +13,7 @@ import {
   swissParsePgn,
   swissPgn,
   swissPrintLayout,
+  swissPrizeAllocation,
   swissReport,
   swissTrf16,
 } from '@/lib/swiss';
@@ -36,6 +37,7 @@ jest.mock('@/lib/swiss', () => ({
   swissEcfReport: jest.fn(),
   swissManagerXml: jest.fn(),
   swissPrintLayout: jest.fn(),
+  swissPrizeAllocation: jest.fn(),
 }));
 
 jest.mock('@/lib/schedule', () => ({
@@ -92,6 +94,9 @@ const mockedManagerXml = swissManagerXml as jest.MockedFunction<
 const mockedPrintLayout = swissPrintLayout as jest.MockedFunction<
   typeof swissPrintLayout
 >;
+const mockedPrizeAllocation = swissPrizeAllocation as jest.MockedFunction<
+  typeof swissPrizeAllocation
+>;
 
 const tournament: Tournament = {
   id: 't1',
@@ -144,6 +149,11 @@ describe('ReportsView', () => {
     mockedEcf.mockResolvedValue('#EVENT DETAILS');
     mockedManagerXml.mockResolvedValue('<Players />');
     mockedPrintLayout.mockResolvedValue('<html><body>layout</body></html>');
+    mockedPrizeAllocation.mockResolvedValue({
+      allocations: [],
+      audit: [],
+      warnings: [],
+    });
     mockedReport.mockResolvedValue('<html><body>report</body></html>');
     mockedAdminReport.mockResolvedValue(
       '<html><body>admin report</body></html>'
@@ -438,6 +448,27 @@ describe('ReportsView', () => {
     );
   });
 
+  it('exports the structured prize allocation document', async () => {
+    renderView();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Export prize allocation JSON' })
+    );
+    await waitFor(() =>
+      expect(mockedDownload).toHaveBeenCalledWith(
+        JSON.stringify({ allocations: [], audit: [], warnings: [] }, null, 2),
+        'open-championship-prize-allocation.json',
+        'application/json;charset=utf-8'
+      )
+    );
+    expect(mockedPrizeAllocation).toHaveBeenCalledWith(
+      tournament,
+      'swiss',
+      [participant],
+      [match],
+      expect.any(Function)
+    );
+  });
+
   it('shows an export error', async () => {
     mockedTrf.mockRejectedValue(new Error('wasm failed'));
     renderView();
@@ -493,7 +524,7 @@ describe('ReportsView', () => {
     print.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Print batch' }));
     await waitFor(() => expect(print).toHaveBeenCalled());
-    expect(mockedAdminReport).toHaveBeenCalledTimes(16);
+    expect(mockedAdminReport).toHaveBeenCalledTimes(18);
     expect(write.mock.calls[0][0]).toContain('batch-page');
     expect(write.mock.calls[0][0]).toContain('admin report');
     (window.open as jest.Mock).mockRestore();

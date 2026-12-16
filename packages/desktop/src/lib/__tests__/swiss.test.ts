@@ -14,6 +14,7 @@ import {
   swissOfflinePackage,
   swissParsePgn,
   swissPrintLayout,
+  swissPrizeAllocation,
   swissStandingsConfigured,
   swissTiebreakContext,
 } from '@/lib/swiss';
@@ -287,6 +288,85 @@ describe('swiss import/report wrappers', () => {
     ).toMatchObject({ city: 'Hall A', start_date: null });
   });
 
+  it('maps structured prize rules into swiss-core metadata', () => {
+    const meta = swissTournamentMeta(
+      tournament({
+        prizeRules: {
+          onePrizePerPlayer: true,
+          redistribution: 'share_among_tied',
+        },
+        moneyPrizes: [
+          {
+            name: 'Best junior',
+            amount: 150,
+            currency: 'EUR',
+            priority: 2,
+            series: 'junior-series',
+            tiePolicy: 'share_adjacent_places',
+            eligibility: {
+              overallPlaces: [1, 2],
+              category: 'U2000',
+              minRating: 1200,
+              maxRating: 2000,
+              includeUnrated: false,
+              playerTypes: ['U20'],
+              sexes: ['F'],
+            },
+            manualAllocations: [{ player: '1', amount: 75 }],
+          },
+        ],
+      }),
+      'swiss'
+    );
+    expect(meta.prize_rules).toEqual({
+      one_prize_per_player: true,
+      redistribution: 'share_among_tied',
+    });
+    expect(meta.money_prizes?.[0]).toMatchObject({
+      name: 'Best junior',
+      currency: 'EUR',
+      priority: 2,
+      series: 'junior-series',
+      tie_policy: 'share_adjacent_places',
+      eligibility: {
+        overall_places: [1, 2],
+        category: 'U2000',
+        min_rating: 1200,
+        max_rating: 2000,
+        include_unrated: false,
+        player_types: ['U20'],
+        sexes: ['F'],
+      },
+      manual_allocations: [{ player: '1', amount: 75 }],
+    });
+  });
+
+  it('returns structured prize allocations and audit rows', async () => {
+    const richTournament = tournament({
+      moneyPrizes: [
+        {
+          name: 'First',
+          amount: 100,
+          place: 1,
+          currency: 'EUR',
+        },
+      ],
+    });
+    const report = await swissPrizeAllocation(
+      richTournament,
+      'swiss',
+      participants,
+      matches
+    );
+    expect(report.allocations.length).toBeGreaterThan(0);
+    expect(report.allocations[0]).toMatchObject({
+      prize_name: 'First',
+      status: 'awarded',
+      currency: 'EUR',
+    });
+    expect(report.audit.length).toBeGreaterThan(0);
+  });
+
   it('generates TRF16 fixed-width output', async () => {
     const trf = await swissTrf16(tournament(), 'swiss', participants, matches);
     expect(trf).toContain('012 Open Championship');
@@ -420,6 +500,8 @@ describe('swiss import/report wrappers', () => {
       'match-cards',
       'category-prizes',
       'money-prizes',
+      'prize-audit',
+      'prize-certificates',
       'pairing-checklist',
       'team-composition',
       'board-performance',

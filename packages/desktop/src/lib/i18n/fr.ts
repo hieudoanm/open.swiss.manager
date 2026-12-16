@@ -335,7 +335,7 @@ export const fr: Record<I18nKey, string> = {
   'create.ratingCategories': 'Catégories de classement',
   'create.ratingCategoriesHint':
     'Une par ligne : Nom|classement min|classement max|types|lignes',
-  'create.moneyPrizes': 'Prix en argent',
+  'create.moneyPrizes': 'Prix',
   'create.moneyPrizesHint':
     'Un par ligne : Nom|montant|catégorie|place|partage',
   'create.listHint': 'Un par ligne ou séparés par des virgules',

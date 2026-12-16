@@ -553,3 +553,46 @@ fn invalid_configured_scoring_scale_is_rejected_before_persistence() {
         .expect("an explicitly compatible small scale is valid");
     cleanup(store, path);
 }
+
+#[test]
+fn structured_prize_configuration_is_validated_and_persisted() {
+    let (store, path) = temp_store("structured-prizes");
+    let mut meta = TournamentMeta::new("Prizes", Format::Swiss, 1);
+    meta.admin = serde_json::from_str(
+        r#"{
+            "prize_rules":{"one_prize_per_player":true,"redistribution":"share_among_tied"},
+            "money_prizes":[{
+                "name":"Best junior","amount":150.0,"currency":"EUR","priority":2,
+                "series":"junior","tie_policy":"share_adjacent_places",
+                "eligibility":{"min_rating":1200,"max_rating":2000,"player_types":["U20"],"sexes":["F"]},
+                "manual_allocations":[{"player":"1","amount":75.0}]
+            }]
+        }"#,
+    )
+    .expect("valid admin json");
+    let tid = store
+        .create_tournament_with_meta(&meta, Format::Swiss, 1, 4, false, 1)
+        .expect("create prize tournament");
+    let loaded = store.tournament_meta(tid).expect("load meta");
+    assert!(loaded.admin.prize_rules.one_prize_per_player);
+    assert_eq!(
+        loaded.admin.prize_rules.redistribution,
+        swiss_core::types::PrizeRedistribution::ShareAmongTied
+    );
+    let prize = &loaded.admin.money_prizes[0];
+    assert_eq!(prize.currency.as_deref(), Some("EUR"));
+    assert_eq!(prize.eligibility.player_types, vec!["U20".to_string()]);
+    assert_eq!(prize.manual_allocations[0].amount, Some(75.0));
+
+    meta.admin.money_prizes[0].amount = -1.0;
+    assert!(store
+        .create_tournament_with_meta(&meta, Format::Swiss, 1, 4, false, 1)
+        .is_err());
+    assert!(store
+        .update_tournament_admin_json(
+            tid,
+            r#"{"money_prizes":[{"name":"Bad","amount":0.0,"kind":"non_money"}]}"#
+        )
+        .is_err());
+    cleanup(store, path);
+}

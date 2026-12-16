@@ -656,8 +656,179 @@ fn default_category_lines() -> usize {
     3
 }
 
-/// Money-prize definition. `ties` controls sharing policy in reports:
-/// `share`, `tiebreak`, or `manual` are accepted labels.
+/// Prize/award kind. Monetary prizes use `amount`; non-money prizes use the
+/// printable `award` description and may keep amount at zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PrizeKind {
+    #[default]
+    Money,
+    NonMoney,
+}
+
+impl PrizeKind {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "money" | "cash" => Some(Self::Money),
+            "non_money" | "nonmoney" | "trophy" | "award" => Some(Self::NonMoney),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Money => "money",
+            Self::NonMoney => "non_money",
+        }
+    }
+}
+
+/// Tie handling for one prize. `ShareAdjacentPlaces` is meaningful for prizes
+/// in the same explicitly named series: tied participants pool the adjacent
+/// place amounts they occupy and share that pool equally.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrizeTiePolicy {
+    ShareEqually,
+    TiebreakOrder,
+    Manual,
+    ShareAdjacentPlaces,
+}
+
+impl PrizeTiePolicy {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value
+            .trim()
+            .to_ascii_lowercase()
+            .replace(['-', ' '], "_")
+            .as_str()
+        {
+            "share" | "shared" | "split" | "share_equally" | "equal" | "equally" => {
+                Some(Self::ShareEqually)
+            }
+            "tiebreak" | "tiebreak_order" | "tie_break" | "tie_break_order" => {
+                Some(Self::TiebreakOrder)
+            }
+            "manual" => Some(Self::Manual),
+            "share_adjacent"
+            | "split_adjacent"
+            | "share_adjacent_places"
+            | "split_adjacent_places" => Some(Self::ShareAdjacentPlaces),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ShareEqually => "share_equally",
+            Self::TiebreakOrder => "tiebreak_order",
+            Self::Manual => "manual",
+            Self::ShareAdjacentPlaces => "share_adjacent_places",
+        }
+    }
+}
+
+/// What happens to a prize share when its provisional winner cannot accept it
+/// (most commonly because the tournament enforces one prize per player).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PrizeRedistribution {
+    /// Give the unavailable share to the next eligible participant after the
+    /// original prize group.
+    #[default]
+    NextEligible,
+    /// Divide the unavailable share among the remaining tied recipients.
+    ShareAmongTied,
+    /// Leave the share unpaid/unawarded and record it in the audit.
+    Unassigned,
+}
+
+impl PrizeRedistribution {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value
+            .trim()
+            .to_ascii_lowercase()
+            .replace(['-', ' '], "_")
+            .as_str()
+        {
+            "next" | "next_eligible" | "redistribute" => Some(Self::NextEligible),
+            "tied" | "share_among_tied" | "among_tied" => Some(Self::ShareAmongTied),
+            "none" | "unassigned" | "withhold" => Some(Self::Unassigned),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NextEligible => "next_eligible",
+            Self::ShareAmongTied => "share_among_tied",
+            Self::Unassigned => "unassigned",
+        }
+    }
+}
+
+/// Structured prize eligibility. All specified conditions are cumulative.
+/// Rating/player-type conditions may either reference a configured rating
+/// category or be written directly here. Group names are tournament groups;
+/// player types include inferred age categories such as U12/U20.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrizeEligibility {
+    /// Exact final overall standing positions eligible for the prize.
+    #[serde(default)]
+    pub overall_places: Vec<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_overall_place: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_overall_place: Option<usize>,
+    /// Place within the eligible/category subgroup. This is the explicit form
+    /// of the legacy top-level `place` field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_place: Option<usize>,
+    /// Configured rating-category name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_rating: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rating: Option<i64>,
+    /// Whether a player without either selected rating is eligible for
+    /// rating-bounded prizes. Defaults to true for compatibility with the
+    /// legacy lowest-category behavior.
+    #[serde(default = "default_true")]
+    pub include_unrated: bool,
+    #[serde(default)]
+    pub player_types: Vec<String>,
+    #[serde(default)]
+    pub sexes: Vec<String>,
+    #[serde(default)]
+    pub federations: Vec<String>,
+    #[serde(default)]
+    pub clubs: Vec<String>,
+    #[serde(default)]
+    pub groups: Vec<String>,
+}
+
+/// Manual arbiter allocation. `player` may be a player name, starting number,
+/// or numeric internal player id. If amount is omitted, the remaining prize
+/// pool is shared equally among unspecified manual rows.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrizeManualAllocation {
+    pub player: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount: Option<f64>,
+}
+
+/// Prize definition. The legacy top-level `category`, `place`, and `ties`
+/// fields remain accepted; structured `eligibility` and `tie_policy` take
+/// precedence when present. A prize place means the nth distinct score group
+/// inside the eligible candidate pool, so tied occupants are evaluated as one
+/// prize group before the selected tie policy is applied. Lower `priority`
+/// values are allocated first when one-prize-per-player conflict resolution
+/// is enabled. Rows sharing `series` and using `share_adjacent_places` are
+/// pooled across the adjacent occupied final places. When a series share is
+/// redistributed to the next eligible participant, redistribution starts after
+/// the final place covered by that series so a participant cannot receive both
+/// a normal series place and an earlier redistributed share.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MoneyPrize {
     pub name: String,
@@ -668,6 +839,199 @@ pub struct MoneyPrize {
     pub place: Option<usize>,
     #[serde(default)]
     pub ties: Option<String>,
+    #[serde(default)]
+    pub kind: PrizeKind,
+    /// Printable non-money award description, such as a trophy or medal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub award: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<i64>,
+    /// Adjacent-place prize series name, for example `overall`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tie_policy: Option<PrizeTiePolicy>,
+    #[serde(default)]
+    pub eligibility: PrizeEligibility,
+    /// Per-prize override of the tournament one-prize-per-player rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_per_player: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redistribution: Option<PrizeRedistribution>,
+    #[serde(default)]
+    pub manual_allocations: Vec<PrizeManualAllocation>,
+    /// Simple equal-share manual winner names/seeds retained for hand-written
+    /// tournament documents. Prefer `manual_allocations` for exact amounts.
+    #[serde(default)]
+    pub manual_winners: Vec<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for PrizeEligibility {
+    fn default() -> Self {
+        Self {
+            overall_places: Vec::new(),
+            min_overall_place: None,
+            max_overall_place: None,
+            category_place: None,
+            category: None,
+            min_rating: None,
+            max_rating: None,
+            include_unrated: true,
+            player_types: Vec::new(),
+            sexes: Vec::new(),
+            federations: Vec::new(),
+            clubs: Vec::new(),
+            groups: Vec::new(),
+        }
+    }
+}
+
+impl PrizeEligibility {
+    pub fn validate(&self, prize_name: &str) -> Result<(), String> {
+        if self.overall_places.contains(&0) {
+            return Err(format!(
+                "prize '{prize_name}' overall places must be positive"
+            ));
+        }
+        if self.min_overall_place == Some(0) || self.max_overall_place == Some(0) {
+            return Err(format!(
+                "prize '{prize_name}' overall place bounds must be positive"
+            ));
+        }
+        if let (Some(min), Some(max)) = (self.min_overall_place, self.max_overall_place) {
+            if min > max {
+                return Err(format!(
+                    "prize '{prize_name}' minimum overall place exceeds maximum overall place"
+                ));
+            }
+        }
+        if self.category_place == Some(0) {
+            return Err(format!(
+                "prize '{prize_name}' category/subgroup place must be positive"
+            ));
+        }
+        if let (Some(min), Some(max)) = (self.min_rating, self.max_rating) {
+            if min > max {
+                return Err(format!(
+                    "prize '{prize_name}' minimum rating exceeds maximum rating"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl MoneyPrize {
+    /// Validate structural invariants independent of a particular standings
+    /// table. Unknown category names are runtime eligibility warnings rather
+    /// than structural errors because categories can be edited independently.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.name.trim().is_empty() {
+            return Err("prize name must not be empty".to_string());
+        }
+        if !self.amount.is_finite() || self.amount < 0.0 {
+            return Err(format!(
+                "prize '{}' amount must be a finite non-negative number",
+                self.name
+            ));
+        }
+        if self.place == Some(0) {
+            return Err(format!("prize '{}' place must be positive", self.name));
+        }
+        if self.tie_policy.is_none()
+            && self
+                .ties
+                .as_deref()
+                .is_some_and(|ties| PrizeTiePolicy::parse(ties).is_none())
+        {
+            return Err(format!(
+                "prize '{}' has unknown legacy tie policy '{}'",
+                self.name,
+                self.ties.as_deref().unwrap_or_default()
+            ));
+        }
+        if self.effective_kind() == PrizeKind::NonMoney
+            && self
+                .award
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or_default()
+                .is_empty()
+        {
+            return Err(format!(
+                "non-money prize '{}' requires a printable award description",
+                self.name
+            ));
+        }
+        if self
+            .manual_winners
+            .iter()
+            .any(|player| player.trim().is_empty())
+        {
+            return Err(format!(
+                "prize '{}' contains a manual winner without a player",
+                self.name
+            ));
+        }
+        for allocation in &self.manual_allocations {
+            if allocation.player.trim().is_empty() {
+                return Err(format!(
+                    "prize '{}' contains a manual allocation without a player",
+                    self.name
+                ));
+            }
+            if allocation
+                .amount
+                .is_some_and(|amount| !amount.is_finite() || amount < 0.0)
+            {
+                return Err(format!(
+                    "prize '{}' manual amounts must be finite non-negative numbers",
+                    self.name
+                ));
+            }
+        }
+        self.eligibility.validate(&self.name)
+    }
+
+    pub fn effective_kind(&self) -> PrizeKind {
+        if self.kind == PrizeKind::Money && self.amount == 0.0 && self.award.is_some() {
+            PrizeKind::NonMoney
+        } else {
+            self.kind
+        }
+    }
+
+    pub fn effective_tie_policy(&self) -> PrizeTiePolicy {
+        self.tie_policy
+            .or_else(|| self.ties.as_deref().and_then(PrizeTiePolicy::parse))
+            .unwrap_or(PrizeTiePolicy::ShareEqually)
+    }
+}
+
+/// Tournament-wide prize-conflict policy.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrizeRules {
+    /// When enabled, a participant keeps only the highest-priority award and
+    /// lower-priority shares are redistributed or withheld as configured.
+    #[serde(default)]
+    pub one_prize_per_player: bool,
+    #[serde(default)]
+    pub redistribution: PrizeRedistribution,
+}
+
+impl Default for PrizeRules {
+    fn default() -> Self {
+        Self {
+            one_prize_per_player: false,
+            redistribution: PrizeRedistribution::NextEligible,
+        }
+    }
 }
 
 /// Tournament-level administration settings. Kept as structured data so the
@@ -715,6 +1079,8 @@ pub struct TournamentAdmin {
     pub rating_categories: Vec<RatingCategory>,
     #[serde(default)]
     pub money_prizes: Vec<MoneyPrize>,
+    #[serde(default)]
+    pub prize_rules: PrizeRules,
 }
 
 fn default_bye_points() -> f64 {
@@ -728,6 +1094,15 @@ fn default_sorting() -> String {
 }
 fn default_team_points() -> String {
     "matchpoints".into()
+}
+
+impl TournamentAdmin {
+    pub fn validate_prize_configuration(&self) -> Result<(), String> {
+        for prize in &self.money_prizes {
+            prize.validate()?;
+        }
+        Ok(())
+    }
 }
 
 impl Default for TournamentAdmin {
@@ -750,6 +1125,7 @@ impl Default for TournamentAdmin {
             min_games_board_list: 0,
             rating_categories: Vec::new(),
             money_prizes: Vec::new(),
+            prize_rules: PrizeRules::default(),
         }
     }
 }

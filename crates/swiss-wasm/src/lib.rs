@@ -166,8 +166,34 @@ pub fn admin_report_json(
     let players = load_players(players_json)?;
     let meta: TournamentMeta =
         serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    if matches!(
+        kind,
+        "money-prizes"
+            | "prize-list"
+            | "prize-audit"
+            | "prize-audit-report"
+            | "prize-certificates"
+            | "certificates"
+    ) {
+        meta.admin
+            .validate_prize_configuration()
+            .map_err(|error| JsValue::from_str(&error))?;
+    }
     swiss_core::admin::report_by_kind(kind, &meta, &players, round)
         .ok_or_else(|| JsValue::from_str("unknown administration report kind"))
+}
+
+/// Allocate configured prizes and return the complete structured allocation
+/// and audit document as JSON.
+#[wasm_bindgen]
+pub fn prize_allocation_json(meta_json: &str, players_json: &str) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let meta: TournamentMeta =
+        serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    meta.admin
+        .validate_prize_configuration()
+        .map_err(|error| JsValue::from_str(&error))?;
+    to_json(&swiss_core::prizes::allocate_prizes(&meta, &players))
 }
 
 /// Parse PGN into normalized game/tag JSON for offline import workflows.

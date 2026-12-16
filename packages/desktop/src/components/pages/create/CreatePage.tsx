@@ -13,11 +13,17 @@ import {
   tiebreakersForFormat,
 } from '@/lib/match-rules';
 import { useI18n, type I18nKey } from '@/lib/i18n';
+import {
+  parseMoneyPrizes,
+  parsePrizeObject,
+  prizeDefinitionInvalid,
+  prizeObjectTypesInvalid,
+} from '@/lib/prizes';
 import type {
   BestOf,
   DirectEncounterForfeitPolicy,
   MatchScoringRule,
-  MoneyPrize,
+  PrizeRedistribution,
   RatingCategory,
   RoundRobinWithdrawalPolicy,
   SwissAcceleration,
@@ -65,24 +71,6 @@ const parseRatingCategories = (input: string): RatingCategory[] =>
       };
     })
     .filter((category) => category.name);
-
-const parseMoneyPrizes = (input: string): MoneyPrize[] =>
-  input
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const [name = '', amount = '', category = '', place = '', ties = ''] =
-        line.split('|').map((part) => part.trim());
-      return {
-        name,
-        amount: optionalNumber(amount) ?? 0,
-        category: category || undefined,
-        place: optionalNumber(place),
-        ties: ties || undefined,
-      };
-    })
-    .filter((prize) => prize.name);
 
 interface UnplayedPolicySelectProps {
   label: I18nKey;
@@ -172,6 +160,9 @@ export const CreatePage: FC = () => {
   const [minGamesBoardList, setMinGamesBoardList] = useState('0');
   const [ratingCategoriesText, setRatingCategoriesText] = useState('');
   const [moneyPrizesText, setMoneyPrizesText] = useState('');
+  const [onePrizePerPlayer, setOnePrizePerPlayer] = useState(false);
+  const [prizeRedistribution, setPrizeRedistribution] =
+    useState<PrizeRedistribution>('next_eligible');
   const [submitting, setSubmitting] = useState(false);
   const [templates, setTemplates] = useState<TournamentTemplate[]>([]);
 
@@ -188,6 +179,16 @@ export const CreatePage: FC = () => {
   const ageGroupList = listFromText(ageGroupsText);
   const ratingCategoryList = parseRatingCategories(ratingCategoriesText);
   const moneyPrizeList = parseMoneyPrizes(moneyPrizesText);
+  const malformedPrizeJson = moneyPrizesText
+    .split('\n')
+    .map((line) => line.trim())
+    .some(
+      (line) =>
+        line.startsWith('{') &&
+        (parsePrizeObject(line) === null || prizeObjectTypesInvalid(line))
+    );
+  const prizeConfigurationInvalid =
+    malformedPrizeJson || moneyPrizeList.some(prizeDefinitionInvalid);
   const parsedByePoints = optionalNumber(byePoints);
   const parsedTeamByePoints = optionalNumber(teamByePoints);
   const parsedMinGamesBoardList = optionalNumber(minGamesBoardList);
@@ -249,11 +250,21 @@ export const CreatePage: FC = () => {
       ? { ratingCategories: ratingCategoryList }
       : {}),
     ...(moneyPrizeList.length ? { moneyPrizes: moneyPrizeList } : {}),
+    ...(onePrizePerPlayer || prizeRedistribution !== 'next_eligible'
+      ? {
+          prizeRules: {
+            onePrizePerPlayer,
+            redistribution: prizeRedistribution,
+          },
+        }
+      : {}),
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || tiebreakScaleInvalid) return;
+    if (!name.trim() || tiebreakScaleInvalid || prizeConfigurationInvalid) {
+      return;
+    }
     setSubmitting(true);
     await createTournament({
       name: name.trim(),
@@ -305,7 +316,7 @@ export const CreatePage: FC = () => {
   };
 
   const handleSaveTemplate = () => {
-    if (!name.trim()) return;
+    if (!name.trim() || prizeConfigurationInvalid) return;
     saveTemplate({
       name: name.trim(),
       description: description.trim(),
@@ -396,16 +407,12 @@ export const CreatePage: FC = () => {
     );
     setMoneyPrizesText(
       (template.moneyPrizes ?? [])
-        .map((prize) =>
-          [
-            prize.name,
-            prize.amount,
-            prize.category ?? '',
-            prize.place ?? '',
-            prize.ties ?? '',
-          ].join('|')
-        )
+        .map((prize) => JSON.stringify(prize))
         .join('\n')
+    );
+    setOnePrizePerPlayer(template.prizeRules?.onePrizePerPlayer ?? false);
+    setPrizeRedistribution(
+      template.prizeRules?.redistribution ?? 'next_eligible'
     );
   };
 
@@ -849,12 +856,44 @@ export const CreatePage: FC = () => {
                 <label className="text-sm font-medium">
                   {t('create.moneyPrizes')}
                 </label>
+                <div className="mb-2 grid grid-cols-1 gap-2 md:grid-cols-2">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={onePrizePerPlayer}
+                      onChange={(e) => setOnePrizePerPlayer(e.target.checked)}
+                      className="checkbox checkbox-sm"
+                    />
+                    {t('create.onePrizePerPlayer')}
+                  </label>
+                  <label className="flex items-center gap-2 text-sm">
+                    <span>{t('create.prizeRedistribution')}</span>
+                    <select
+                      value={prizeRedistribution}
+                      onChange={(e) =>
+                        setPrizeRedistribution(
+                          e.target.value as PrizeRedistribution
+                        )
+                      }
+                      className="select select-bordered select-sm flex-1">
+                      <option value="next_eligible">
+                        {t('create.redistributeNextEligible')}
+                      </option>
+                      <option value="share_among_tied">
+                        {t('create.redistributeShareAmongTied')}
+                      </option>
+                      <option value="unassigned">
+                        {t('create.redistributeUnassigned')}
+                      </option>
+                    </select>
+                  </label>
+                </div>
                 <textarea
                   value={moneyPrizesText}
                   onChange={(e) => setMoneyPrizesText(e.target.value)}
                   placeholder={t('create.moneyPrizesHint')}
                   className="textarea textarea-bordered w-full font-mono text-xs"
-                  rows={3}
+                  rows={4}
                 />
               </div>
             </div>
@@ -1038,7 +1077,7 @@ export const CreatePage: FC = () => {
                 type="button"
                 onClick={handleSaveTemplate}
                 className="btn btn-neutral btn-sm w-fit"
-                disabled={!name.trim()}>
+                disabled={!name.trim() || prizeConfigurationInvalid}>
                 {t('create.saveTemplate')}
               </button>
 
@@ -1082,6 +1121,11 @@ export const CreatePage: FC = () => {
               {t('create.invalidTiebreakScale')}
             </p>
           )}
+          {prizeConfigurationInvalid && (
+            <p role="alert" className="text-error text-sm">
+              {t('create.invalidPrizeConfiguration')}
+            </p>
+          )}
 
           <div className="flex gap-3">
             <button
@@ -1094,7 +1138,12 @@ export const CreatePage: FC = () => {
             <button
               type="submit"
               className="btn btn-primary flex-1"
-              disabled={submitting || !name.trim() || tiebreakScaleInvalid}>
+              disabled={
+                submitting ||
+                !name.trim() ||
+                tiebreakScaleInvalid ||
+                prizeConfigurationInvalid
+              }>
               {submitting ? (
                 <span className="loading loading-spinner loading-sm" />
               ) : (

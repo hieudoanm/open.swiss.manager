@@ -34,6 +34,7 @@ export type Tiebreaker =
   | 'direct_encounter'
   | 'head-to-head'
   | 'wins'
+  | 'games_won'
   | 'wins_with_black'
   | 'games_with_black'
   | 'rating'
@@ -61,6 +62,30 @@ export interface RatingCategory {
   max_rating?: number;
   types?: string[];
   lines?: number;
+}
+
+export type UnplayedRoundPolicy =
+  | 'fide2026'
+  | 'actual_opponent_score'
+  | 'exclude_unplayed'
+  | 'exclude_byes'
+  | 'exclude_forfeits';
+
+export type DirectEncounterForfeitPolicy = 'fide' | 'include' | 'exclude';
+
+export type RoundRobinWithdrawalPolicy = 'status_markers' | 'count_normally';
+
+/** Federation/tournament-specific tie-break regulations. */
+export interface TiebreakRules {
+  unplayed?: {
+    buchholz?: UnplayedRoundPolicy;
+    sonneborn_berger?: UnplayedRoundPolicy;
+    average_opponent_buchholz?: UnplayedRoundPolicy;
+  };
+  direct_encounter_forfeits?: DirectEncounterForfeitPolicy;
+  round_robin_withdrawals?: RoundRobinWithdrawalPolicy;
+  win_points?: number;
+  draw_points?: number;
 }
 
 export interface MoneyPrize {
@@ -104,6 +129,8 @@ export interface Tournament {
   scoringRule?: MatchScoringRule;
   thirdPlacePlayoff?: boolean;
   tiebreakers?: Tiebreaker[];
+  /** Federation/tournament-specific tie-break regulations. */
+  tiebreakRules?: TiebreakRules;
   /** Private arbiter remarks; not printed unless explicitly included in custom reports. */
   remarks?: string;
   /** Playing sites used by round/venue assignment and printouts. */
@@ -221,6 +248,8 @@ export interface Match {
   isThirdPlaceMatch?: boolean;
   /** true when an arbiter manually overrode the generated pairing. */
   manual?: boolean;
+  /** Administrative origin of a null-participant bye for tie-break classification. */
+  byeType?: 'pairing_allocated' | 'requested';
   /// Position within the swiss-core PlannedRound (upsert key with `round`).
   slotIndex?: number;
   /// Unresolved swiss-core Slot JSON for pending participants.
@@ -248,6 +277,7 @@ export interface Standing {
   sonnebornBerger?: number;
   averageScore?: number;
   progress?: number;
+  rankingDisposition?: 'counted_last' | 'unranked_withdrawn' | null;
 }
 
 export interface StandingSnapshot {
@@ -269,6 +299,7 @@ export interface TournamentTemplate {
   scoringRule?: MatchScoringRule;
   thirdPlacePlayoff?: boolean;
   tiebreakers?: Tiebreaker[];
+  tiebreakRules?: TiebreakRules;
   rounds?: number;
   acceleration?: SwissAcceleration;
   groups?: number;

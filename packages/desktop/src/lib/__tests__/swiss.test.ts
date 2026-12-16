@@ -14,6 +14,8 @@ import {
   swissOfflinePackage,
   swissParsePgn,
   swissPrintLayout,
+  swissStandingsConfigured,
+  swissTiebreakContext,
 } from '@/lib/swiss';
 import type { Match, Participant, Tournament } from '@/types';
 
@@ -237,6 +239,24 @@ describe('swiss import/report wrappers', () => {
     };
     expect(toWasmPlayers(participants, [halfBye])[2].games[0].points).toBe(0.5);
     expect(toWasmPlayers(participants, [zeroBye])[2].games[0].points).toBe(0);
+    expect(toWasmPlayers(participants, [zeroBye])[2].games[0].bye_type).toBe(
+      'pairing_allocated'
+    );
+    expect(
+      toWasmPlayers(participants, [{ ...zeroBye, byeType: 'requested' }])[2]
+        .games[0].bye_type
+    ).toBe('requested');
+  });
+
+  it('removes Buchholz-family tiebreakers from round-robin report metadata', () => {
+    const meta = swissTournamentMeta(
+      tournament({
+        format: 'round-robin',
+        tiebreakers: ['buchholz', 'sonneborn-berger', 'average'],
+      }),
+      'round_robin'
+    );
+    expect(meta.tiebreaks).toEqual(['points', 'sonneborn_berger']);
   });
 
   it('builds report metadata with dates and falls back to venue', () => {
@@ -249,6 +269,16 @@ describe('swiss import/report wrappers', () => {
       rounds: 5,
       format: 'swiss',
     });
+    expect(
+      swissTournamentMeta(
+        tournament({
+          format: 'team-swiss',
+          teamPoints: 'gamepoints',
+          boardCount: 6,
+        }),
+        'team_swiss'
+      )
+    ).toMatchObject({ board_count: 6, team_points: 'gamepoints' });
     expect(
       swissTournamentMeta(
         tournament({ city: undefined, venue: 'Hall A', startDate: undefined }),
@@ -544,5 +574,269 @@ describe('swiss import/report wrappers', () => {
       'excel'
     );
     expect(excel).toContain('<table');
+  });
+
+  it('serializes federation tie-break rules into tournament metadata and context', () => {
+    const configured = tournament({
+      format: 'team-swiss',
+      teamPoints: 'matchpoints',
+      tiebreakRules: {
+        unplayed: {
+          buchholz: 'actual_opponent_score',
+          sonneborn_berger: 'exclude_unplayed',
+          average_opponent_buchholz: 'fide2026',
+        },
+        direct_encounter_forfeits: 'include',
+        round_robin_withdrawals: 'count_normally',
+        win_points: 3,
+        draw_points: 1,
+      },
+    });
+    expect(
+      swissTournamentMeta(configured, 'team_swiss').tiebreak_rules
+    ).toMatchObject({
+      unplayed: {
+        buchholz: 'actual_opponent_score',
+        sonneborn_berger: 'exclude_unplayed',
+        average_opponent_buchholz: 'fide2026',
+      },
+      direct_encounter_forfeits: 'include',
+      round_robin_withdrawals: 'count_normally',
+      win_points: 3,
+      draw_points: 1,
+    });
+    const context = swissTiebreakContext(configured, matches, 'matchpoints');
+    expect(context).toMatchObject({
+      pairing_scheme: 'swiss',
+      standings_round: 1,
+      scheduled_rounds: 5,
+      win_points: 3,
+      draw_points: 1,
+    });
+
+    const gamePointContext = swissTiebreakContext(
+      tournament({
+        format: 'team-swiss',
+        teamPoints: 'gamepoints',
+        boardCount: 8,
+      }),
+      matches,
+      'gamepoints'
+    );
+    expect(gamePointContext.win_points).toBe(8);
+    expect(gamePointContext.draw_points).toBe(4);
+  });
+
+  it('normalizes invalid tie-break scoring overrides back to the tournament scale', () => {
+    const context = swissTiebreakContext(
+      tournament({
+        format: 'swiss',
+        tiebreakRules: { win_points: 0, draw_points: 2 },
+      }),
+      matches
+    );
+    expect(context.win_points).toBe(1);
+    expect(context.draw_points).toBe(0.5);
+    expect(context.rules.win_points).toBeUndefined();
+    expect(context.rules.draw_points).toBe(0.5);
+  });
+
+  it('discards a win override that is incompatible with the implicit draw scale', () => {
+    const context = swissTiebreakContext(
+      tournament({ tiebreakRules: { win_points: 0.25 } }),
+      matches
+    );
+    expect(context.win_points).toBe(1);
+    expect(context.draw_points).toBe(0.5);
+
+    const explicitDraw = swissTiebreakContext(
+      tournament({ tiebreakRules: { win_points: 0.25, draw_points: 0.1 } }),
+      matches
+    );
+    expect(explicitDraw.win_points).toBe(0.25);
+    expect(explicitDraw.draw_points).toBe(0.1);
+  });
+
+  it('uses entered results rather than pre-generated round-robin rounds as the withdrawal horizon', () => {
+    const futureMatch: Match = {
+      ...matches[0],
+      id: 'future',
+      round: 9,
+      status: 'scheduled',
+      winnerId: null,
+      participant1Score: null,
+      participant2Score: null,
+    };
+    const context = swissTiebreakContext(
+      tournament({ format: 'round-robin', rounds: undefined }),
+      [...matches, futureMatch]
+    );
+    expect(context.pairing_scheme).toBe('round_robin');
+    expect(context.standings_round).toBe(1);
+    expect(context.scheduled_rounds).toBe(9);
+  });
+
+  it('applies configured team scoring scale to materialized match results', async () => {
+    const table = await swissStandingsConfigured(
+      [
+        { id: 'p1', tournamentId: 't1', name: 'Team A', seed: 1 },
+        { id: 'p2', tournamentId: 't1', name: 'Team B', seed: 2 },
+      ],
+      [
+        {
+          id: 'm1',
+          tournamentId: 't1',
+          round: 1,
+          participant1Id: 'p1',
+          participant2Id: 'p2',
+          participant1Score: 3,
+          participant2Score: 0,
+          winnerId: 'p1',
+          status: 'completed',
+        },
+      ],
+      ['points'],
+      undefined,
+      'matchpoints',
+      tournament({
+        format: 'team-swiss',
+        teamPoints: 'matchpoints',
+        tiebreakRules: { win_points: 3, draw_points: 1 },
+      })
+    );
+    expect(table.find((row) => row.player.name === 'Team A')?.points).toBe(3);
+  });
+
+  it('applies asymmetric custom draw points to both sides of a drawn match', async () => {
+    const table = await swissStandingsConfigured(
+      [
+        { id: 'p1', tournamentId: 't1', name: 'Team A', seed: 1 },
+        { id: 'p2', tournamentId: 't1', name: 'Team B', seed: 2 },
+      ],
+      [
+        {
+          id: 'm1',
+          tournamentId: 't1',
+          round: 1,
+          participant1Id: 'p1',
+          participant2Id: 'p2',
+          participant1Score: 1,
+          participant2Score: 1,
+          winnerId: null,
+          status: 'completed',
+        },
+      ],
+      ['points'],
+      undefined,
+      'matchpoints',
+      tournament({
+        format: 'team-swiss',
+        teamPoints: 'matchpoints',
+        tiebreakRules: { win_points: 3, draw_points: 1 },
+      })
+    );
+    expect(table.find((row) => row.player.name === 'Team A')?.points).toBe(1);
+    expect(table.find((row) => row.player.name === 'Team B')?.points).toBe(1);
+  });
+
+  it('uses board count as the fallback game-points scale for incomplete aggregate input', async () => {
+    const table = await swissStandingsConfigured(
+      [
+        { id: 'p1', tournamentId: 't1', name: 'Team A', seed: 1 },
+        { id: 'p2', tournamentId: 't1', name: 'Team B', seed: 2 },
+      ],
+      [
+        {
+          id: 'm1',
+          tournamentId: 't1',
+          round: 1,
+          participant1Id: 'p1',
+          participant2Id: 'p2',
+          participant1Score: null,
+          participant2Score: null,
+          winnerId: null,
+          status: 'completed',
+        },
+      ],
+      ['points'],
+      undefined,
+      'gamepoints',
+      tournament({
+        format: 'team-swiss',
+        teamPoints: 'gamepoints',
+        boardCount: 8,
+      })
+    );
+    expect(table.find((row) => row.player.name === 'Team A')?.points).toBe(4);
+    expect(table.find((row) => row.player.name === 'Team B')?.points).toBe(4);
+  });
+
+  it('passes FIDE withdrawal adjustment through the WASM standings path', async () => {
+    const withdrawalParticipants: Participant[] = [
+      { id: 'p1', tournamentId: 't1', name: 'Alice', seed: 1 },
+      { id: 'p2', tournamentId: 't1', name: 'Bob', seed: 2 },
+      {
+        id: 'p3',
+        tournamentId: 't1',
+        name: 'Carol',
+        seed: 3,
+        active: false,
+        withdrawnRound: 3,
+      },
+    ];
+    const withdrawalMatches: Match[] = [
+      {
+        id: 'w1',
+        tournamentId: 't1',
+        round: 1,
+        participant1Id: 'p1',
+        participant2Id: 'p3',
+        participant1Score: 0.5,
+        participant2Score: 0.5,
+        winnerId: null,
+        status: 'completed',
+      },
+      {
+        id: 'w2',
+        tournamentId: 't1',
+        round: 2,
+        participant1Id: 'p2',
+        participant2Id: 'p3',
+        participant1Score: 0,
+        participant2Score: 1,
+        winnerId: 'p3',
+        status: 'completed',
+      },
+      {
+        id: 'w3',
+        tournamentId: 't1',
+        round: 3,
+        participant1Id: 'p1',
+        participant2Id: 'p2',
+        participant1Score: 0.5,
+        participant2Score: 0.5,
+        winnerId: null,
+        status: 'completed',
+      },
+    ];
+    const table = await swissStandingsConfigured(
+      withdrawalParticipants,
+      withdrawalMatches,
+      ['points', 'buchholz'],
+      undefined,
+      false,
+      tournament({ rounds: 3 })
+    );
+    const alice = table.find((row) => row.player.name === 'Alice');
+    const bob = table.find((row) => row.player.name === 'Bob');
+    // Carol scored 1.5 before withdrawing. Her unplayed round-three zero-point
+    // bye is evaluated as a draw for opponents, so she contributes 2.0 rather
+    // than her literal 1.5. Bob's literal score is 0.5; Alice's resulting
+    // Buchholz is 2.5 rather than the 2.0 produced without the adjustment.
+    // Bob first appears in round two, so round one is also a zero-point
+    // requested bye under the late-entrant rule. His own dummy opponent adds
+    // his capped 0.5 score, making his Buchholz 2.0 + 1.0 + 0.5 = 3.5.
+    expect(alice?.buchholz).toBeCloseTo(2.5);
+    expect(bob?.buchholz).toBeCloseTo(3.5);
   });
 });

@@ -4,6 +4,7 @@ import type {
   MatchScoringRule,
   MatchSet,
   Tiebreaker,
+  TournamentFormat,
 } from '@/types';
 
 export const DEFAULT_BEST_OF: BestOf = 1;
@@ -13,7 +14,55 @@ export const DEFAULT_TIEBREAKERS: Tiebreaker[] = [
   'sonneborn-berger',
   'average',
   'progress',
+  'rating',
 ];
+
+export const DEFAULT_ROUND_ROBIN_TIEBREAKERS: Tiebreaker[] = [
+  'direct_encounter',
+  'sonneborn-berger',
+  'games_won',
+  'rating',
+];
+
+const BUCHHOLZ_FAMILY: readonly Tiebreaker[] = [
+  'buchholz',
+  'buchholz_cut1',
+  'buchholz_cut2',
+  'median_buchholz',
+  'average',
+  'average_opponent_buchholz',
+];
+
+export const isRoundRobinFormat = (format: TournamentFormat): boolean =>
+  format === 'round-robin' ||
+  format === 'team-round-robin' ||
+  format === 'double-round-robin';
+
+export const isBuchholzFamilyTiebreaker = (tiebreaker: Tiebreaker): boolean =>
+  BUCHHOLZ_FAMILY.includes(tiebreaker);
+
+/// FIDE 2026 Article 8: Buchholz-family tie-breaks must not be used in
+/// round-robins. Explicitly chosen invalid entries are removed; an empty list
+/// receives the format-appropriate default.
+export const tiebreakersForFormat = (
+  format: TournamentFormat,
+  tiebreakers: Tiebreaker[]
+): Tiebreaker[] => {
+  const filtered = isRoundRobinFormat(format)
+    ? tiebreakers.filter(
+        (tiebreaker) => !isBuchholzFamilyTiebreaker(tiebreaker)
+      )
+    : tiebreakers;
+  if (filtered.length > 0) return filtered;
+  return defaultTiebreakersForFormat(format);
+};
+
+export const defaultTiebreakersForFormat = (
+  format: TournamentFormat
+): Tiebreaker[] =>
+  isRoundRobinFormat(format)
+    ? DEFAULT_ROUND_ROBIN_TIEBREAKERS
+    : DEFAULT_TIEBREAKERS;
 
 export const scoringRuleLabel: Record<MatchScoringRule, string> = {
   standard: 'Standard',
@@ -34,7 +83,8 @@ export const tiebreakerLabel: Record<Tiebreaker, string> = {
   progressive_score: 'Progressive score',
   direct_encounter: 'Direct encounter',
   'head-to-head': 'Head-to-head',
-  wins: 'Wins',
+  wins: 'Wins (including awarded wins)',
+  games_won: 'Games Won',
   wins_with_black: 'Wins with Black',
   games_with_black: 'Games with Black',
   rating: 'Rating',

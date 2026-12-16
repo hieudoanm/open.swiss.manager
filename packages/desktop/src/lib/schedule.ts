@@ -3,11 +3,16 @@ import {
   swissSchedule,
   swissStandingsConfigured,
   type SwissFormat,
+  normalizeTiebreakRules,
   type SwissScheduleOpts,
   type SwissSlot,
 } from './swiss';
 import type { Group, Match, Participant, Standing, Tournament } from '@/types';
 import { db } from './db';
+import {
+  defaultTiebreakersForFormat,
+  tiebreakersForFormat,
+} from '@/lib/match-rules';
 
 export const toSwissFormat = (f: Tournament['format']): SwissFormat =>
   ({
@@ -71,6 +76,10 @@ export const syncSchedule = async (
     legs: tournament.legs ?? (format === 'double_round_robin' ? 2 : 1),
     current_round: isSwiss ? completedRounds(matches) : 0,
     team_points: tournament.teamPoints ?? 'matchpoints',
+    board_count: tournament.boardCount ?? null,
+    tiebreak_rules: tournament.tiebreakRules
+      ? normalizeTiebreakRules(tournament.tiebreakRules)
+      : undefined,
   };
   const groupName = (gid: string) => groups.find((g) => g.id === gid)?.name;
   const sched = await swissSchedule(
@@ -167,6 +176,7 @@ export const syncSchedule = async (
             ...existing,
             participant1Id: p1,
             participant2Id: isByeWin ? null : p2,
+            byeType: isByeWin ? 'pairing_allocated' : undefined,
             status: isByeWin ? 'completed' : existing.status,
             winnerId: isByeWin ? byeWinner : existing.winnerId,
             participant1Score: isByeWin
@@ -214,6 +224,7 @@ export const syncSchedule = async (
         bracket: pr.bracket ?? undefined,
         participant1Id: p1,
         participant2Id: isByeWin ? null : p2,
+        byeType: isByeWin ? 'pairing_allocated' : undefined,
         participant1Score: isByeWin ? byePoints : null,
         participant2Score: isByeWin ? 0 : null,
         winnerId: isByeWin ? byeWinner : null,
@@ -256,14 +267,18 @@ export const tournamentStandings = async (
   const table = await swissStandingsConfigured(
     participants,
     matches,
-    tournament.tiebreakers?.length
-      ? tournament.tiebreakers
-      : ['points', 'buchholz', 'sonneborn-berger', 'average', 'progress'],
+    tiebreakersForFormat(
+      tournament.format,
+      tournament.tiebreakers?.length
+        ? tournament.tiebreakers
+        : defaultTiebreakersForFormat(tournament.format)
+    ),
     (gid) => groups.find((g) => g.id === gid)?.name,
     tournament.format === 'team-swiss' ||
       tournament.format === 'team-round-robin'
       ? (tournament.teamPoints ?? 'matchpoints')
-      : false
+      : false,
+    tournament
   );
   // swiss-core applies the complete arbiter-selected tie-break sequence.
   // wasm player.id is the 1-based index into `participants`.
@@ -280,6 +295,7 @@ export const tournamentStandings = async (
     sonnebornBerger: s.sonneborn_berger,
     averageScore: s.average,
     progress: s.progress,
+    rankingDisposition: s.ranking_disposition ?? null,
   }));
 };
 

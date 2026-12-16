@@ -2,7 +2,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use swiss_core::db::Store;
 use swiss_core::report::TournamentMeta;
 use swiss_core::types::{
-    Color, Format, GameRecord, GameResultKind, Player, RatingListEntry, TournamentPlayer,
+    Color, Format, GameRecord, GameResultKind, Player, RatingListEntry, TiebreakRules,
+    TournamentPlayer,
 };
 
 fn temp_store(name: &str) -> (Store, std::path::PathBuf) {
@@ -65,6 +66,83 @@ fn team_matchpoints_scale_played_results_to_two_one_zero() {
     assert_eq!(b.points, 0.0);
     assert_eq!(a.games[0].points, 2.0);
     assert_eq!(b.games[0].points, 0.0);
+    cleanup(store, path);
+}
+
+#[test]
+fn configured_scoring_scale_applies_to_recorded_match_results() {
+    let (store, path) = temp_store("custom-scoring-scale");
+    let mut meta = TournamentMeta::new("Teams", Format::TeamSwiss, 1);
+    meta.admin.team_points = "matchpoints".to_string();
+    meta.admin.tiebreak_rules = TiebreakRules {
+        win_points: Some(3.0),
+        draw_points: Some(1.0),
+        ..Default::default()
+    };
+    let tid = store
+        .create_tournament_with_meta(&meta, Format::TeamSwiss, 1, 4, false, 2)
+        .expect("create tournament");
+    add_player(&store, tid, "Team A", 1);
+    add_player(&store, tid, "Team B", 2);
+    store
+        .set_pairing(tid, 1, "Team A", "Team B")
+        .expect("set pairing");
+    store
+        .record_result(tid, 1, "Team A", "Team B", 1.0)
+        .expect("record result");
+
+    let players = store.tournament_players(tid).expect("players");
+    let a = players.iter().find(|p| p.player.name == "Team A").unwrap();
+    let b = players.iter().find(|p| p.player.name == "Team B").unwrap();
+    assert_eq!(a.points, 3.0);
+    assert_eq!(a.games[0].points, 3.0);
+    assert_eq!(b.points, 0.0);
+    let standings = store.standings(tid).expect("standings");
+    assert_eq!(standings[0].points, 3.0);
+
+    let draw_tid = store
+        .create_tournament_with_meta(&meta, Format::TeamSwiss, 1, 4, false, 2)
+        .expect("create drawn-match tournament");
+    add_player(&store, draw_tid, "Team A", 1);
+    add_player(&store, draw_tid, "Team B", 2);
+    store
+        .set_pairing(draw_tid, 1, "Team A", "Team B")
+        .expect("set pairing");
+    store
+        .record_result(draw_tid, 1, "Team A", "Team B", 0.5)
+        .expect("record draw");
+    let players = store.tournament_players(draw_tid).expect("players");
+    assert_eq!(
+        players
+            .iter()
+            .map(|player| player.points)
+            .collect::<Vec<_>>(),
+        vec![1.0, 1.0],
+        "asymmetric 3/1/0 scoring awards the configured draw to both sides"
+    );
+    cleanup(store, path);
+}
+
+#[test]
+fn team_gamepoints_context_uses_board_count_for_unplayed_round_scale() {
+    let (store, path) = temp_store("team-gamepoints-board-scale");
+    let mut meta = TournamentMeta::new("Teams", Format::TeamSwiss, 2);
+    meta.admin.team_points = "gamepoints".to_string();
+    meta.admin.board_count = Some(4);
+    let context = meta.tiebreak_context(2);
+    assert_eq!(context.win_points, 4.0);
+    assert_eq!(context.draw_points, 2.0);
+    let tid = store
+        .create_tournament_with_meta(&meta, Format::TeamSwiss, 2, 4, false, 2)
+        .expect("create tournament");
+    assert_eq!(
+        store
+            .tournament_meta(tid)
+            .expect("meta")
+            .tiebreak_context(2)
+            .win_points,
+        4.0
+    );
     cleanup(store, path);
 }
 
@@ -185,6 +263,7 @@ fn offline_import_preserves_team_game_point_scores_for_both_sides() {
                 color: Color::White,
                 points: 2.5,
                 kind: GameResultKind::Played,
+                bye_type: None,
                 moves: None,
             }],
         },
@@ -202,6 +281,7 @@ fn offline_import_preserves_team_game_point_scores_for_both_sides() {
                 color: Color::Black,
                 points: 1.5,
                 kind: GameResultKind::Played,
+                bye_type: None,
                 moves: None,
             }],
         },
@@ -337,5 +417,139 @@ fn rating_list_versions_search_and_player_refresh_remain_isolated() {
     let player = &store.players(tid).expect("players")[0];
     assert_eq!(player.rating, Some(2100));
     assert_eq!(player.admin.national_rating, Some(2050));
+    cleanup(store, path);
+}
+
+#[test]
+fn reincluding_player_preserves_first_withdrawal_round_as_tiebreak_history() {
+    let (store, path) = temp_store("withdrawal-history");
+    let meta = TournamentMeta::new("Withdrawals", Format::Swiss, 3);
+    let tid = store
+        .create_tournament_with_meta(&meta, Format::Swiss, 3, 4, false, 2)
+        .expect("create tournament");
+    add_player(&store, tid, "Alice", 1);
+    store
+        .exclude_player(tid, "Alice", Some(2))
+        .expect("withdraw Alice");
+    store
+        .continue_player(tid, "Alice")
+        .expect("re-include Alice");
+    let player = store
+        .players(tid)
+        .expect("players")
+        .into_iter()
+        .find(|player| player.name == "Alice")
+        .unwrap();
+    assert!(player.active);
+    assert_eq!(player.withdrawn_round, Some(2));
+    cleanup(store, path);
+}
+
+#[test]
+fn standings_withdrawal_synthesis_stops_at_latest_entered_round_not_paired_round() {
+    let (store, path) = temp_store("withdrawal-round-horizon");
+    let meta = TournamentMeta::new("Withdrawals", Format::Swiss, 3);
+    let tid = store
+        .create_tournament_with_meta(&meta, Format::Swiss, 3, 4, false, 2)
+        .expect("create tournament");
+    add_player(&store, tid, "Alice", 1);
+    add_player(&store, tid, "Bob", 2);
+    add_player(&store, tid, "Carol", 3);
+    add_player(&store, tid, "Dave", 4);
+
+    store.pair_round(tid, 1).expect("pair round one");
+    store
+        .record_result(tid, 1, "Alice", "Carol", 0.0)
+        .expect("record Alice/Carol");
+    store
+        .record_result(tid, 1, "Dave", "Bob", 0.5)
+        .expect("record Dave/Bob");
+    store.pair_round(tid, 2).expect("pair round two");
+    store
+        .exclude_player(tid, "Carol", None)
+        .expect("withdraw Carol");
+
+    let standings = store.standings(tid).expect("standings");
+    let alice = standings
+        .iter()
+        .find(|row| row.player.name == "Alice")
+        .unwrap();
+    // Round two has only been paired, not entered. Carol's post-withdrawal
+    // zero-point bye must not yet be synthesized merely because the pairing
+    // exists; her literal 1.0 is what Alice sees at the round-one horizon.
+    assert_eq!(alice.buchholz, 1.0);
+    cleanup(store, path);
+}
+
+#[test]
+fn round_robin_default_tiebreaks_exclude_buchholz_family() {
+    let (store, path) = temp_store("round-robin-defaults");
+    let meta = TournamentMeta::new("Round robin", Format::RoundRobin, 3);
+    let tid = store
+        .create_tournament_with_meta(&meta, Format::RoundRobin, 3, 4, false, 1)
+        .expect("create tournament");
+    let stored = store.tournament_meta(tid).expect("stored meta");
+    assert!(stored
+        .admin
+        .tiebreaks
+        .iter()
+        .all(|key| !key.is_buchholz_family()));
+    assert_eq!(
+        stored.admin.tiebreaks,
+        swiss_core::types::default_round_robin_tiebreaks()
+    );
+    cleanup(store, path);
+}
+
+#[test]
+fn stored_bye_type_distinguishes_pairing_allocated_and_requested_byes() {
+    let (store, path) = temp_store("bye-types");
+    let mut meta = TournamentMeta::new("Byes", Format::Swiss, 2);
+    meta.admin.bye_points = 0.0;
+    let tid = store
+        .create_tournament_with_meta(&meta, Format::Swiss, 2, 4, false, 2)
+        .expect("create tournament");
+    add_player(&store, tid, "Alice", 1);
+    add_player(&store, tid, "Bob", 2);
+    add_player(&store, tid, "Carol", 3);
+    store.pair_round(tid, 1).expect("pair round");
+    let players = store.tournament_players(tid).expect("players");
+    let automatic = players
+        .iter()
+        .flat_map(|player| player.games.iter())
+        .find(|game| game.opponent_id < 0)
+        .expect("automatic bye");
+    assert_eq!(
+        automatic.bye_type,
+        Some(swiss_core::types::ByeType::PairingAllocated)
+    );
+
+    store
+        .assign_bye(tid, 2, "Alice", 0.5)
+        .expect("manual requested bye");
+    let players = store.tournament_players(tid).expect("players");
+    let manual = players
+        .iter()
+        .find(|player| player.player.name == "Alice")
+        .and_then(|player| player.games.iter().find(|game| game.round == 2))
+        .expect("manual bye");
+    assert_eq!(manual.bye_type, Some(swiss_core::types::ByeType::Requested));
+    cleanup(store, path);
+}
+
+#[test]
+fn invalid_configured_scoring_scale_is_rejected_before_persistence() {
+    let (store, path) = temp_store("invalid-scale");
+    let mut meta = TournamentMeta::new("Invalid scale", Format::Swiss, 3);
+    meta.admin.tiebreak_rules.win_points = Some(0.25);
+    let error = store
+        .create_tournament_with_meta(&meta, Format::Swiss, 3, 4, false, 1)
+        .expect_err("0.25 win points are incompatible with the implicit 0.5 draw");
+    assert!(error.to_string().contains("draw points"));
+
+    meta.admin.tiebreak_rules.draw_points = Some(0.1);
+    store
+        .create_tournament_with_meta(&meta, Format::Swiss, 3, 4, false, 1)
+        .expect("an explicitly compatible small scale is valid");
     cleanup(store, path);
 }

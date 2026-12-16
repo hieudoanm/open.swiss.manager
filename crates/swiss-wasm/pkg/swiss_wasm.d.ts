@@ -184,6 +184,18 @@ export function standings_config_json(
 ): string;
 
 /**
+ * Standings with an explicit tie-break regulation context (pairing scheme,
+ * unplayed-round policy, withdrawal semantics, scheduled rounds, and scoring
+ * scale). `context_json` may be empty for the default FIDE individual Swiss
+ * rules.
+ */
+export function standings_context_json(
+  players_json: string,
+  tiebreaks_json: string,
+  context_json: string
+): string;
+
+/**
  * Standings with Buchholz / Sonneborn-Berger / average / progress tiebreaks
  * plus played/won/drawn/lost. Output: JSON array of Standing sorted by rank.
  */
@@ -342,6 +354,14 @@ export interface InitOutput {
     b: number,
     c: number,
     d: number
+  ) => [number, number, number, number];
+  readonly standings_context_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number
   ) => [number, number, number, number];
   readonly standings_json: (
     a: number,

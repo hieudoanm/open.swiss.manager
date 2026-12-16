@@ -5,13 +5,13 @@ Dutch-style Swiss pairing, chess tiebreaks, and a SQLite store.
 
 ## Modules
 
-| Module     | Contents                                                                                                                                |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `types`    | `Format`, `Player`, `TournamentPlayer`, `GameRecord`, `Standing`, `Pairing`, `Bracket`, `Color`                                         |
-| `schedule` | `schedule()` — full planned schedule for all 6 formats with `Slot` provenance; `Ctx::resolve()` fills feeder slots from completed games |
-| `pairing`  | `pair_round()` — Swiss pairing (score groups, rematch avoidance, color balancing, bye); `round_robin()` circle method                   |
-| `tiebreak` | Buchholz, Sonneborn-Berger, average opponent, progress; color/rematch helpers                                                           |
-| `db`       | `Store` — rusqlite persistence (games, pairings, standings, export)                                                                     |
+| Module     | Contents                                                                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `types`    | `Format`, `Player`, `TournamentPlayer`, `GameRecord`, `Standing`, `Pairing`, `Bracket`, `Color`                                                                                                      |
+| `schedule` | `schedule()` — full planned schedule for all 6 formats with `Slot` provenance; `Ctx::resolve()` fills feeder slots from completed games                                                              |
+| `pairing`  | `pair_round()` — Swiss pairing (score groups, rematch avoidance, color balancing, bye); `round_robin()` circle method                                                                                |
+| `tiebreak` | FIDE 2026 configurable standings: recursive Direct Encounter, Article 15/16 unplayed-round handling, Buchholz/Sonneborn-Berger variants, rating/result criteria, round-robin withdrawal dispositions |
+| `db`       | `Store` — rusqlite persistence (games, pairings, standings, export)                                                                                                                                  |
 
 ## Formats
 

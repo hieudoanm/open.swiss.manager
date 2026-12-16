@@ -1,9 +1,12 @@
 import type { FC } from 'react';
-import type { Tiebreaker } from '@/types';
+import type { Tiebreaker, TournamentFormat } from '@/types';
 import { useI18n, type I18nKey } from '@/lib/i18n';
+import {
+  isBuchholzFamilyTiebreaker,
+  isRoundRobinFormat,
+} from '@/lib/match-rules';
 
 const ALL_TIEBREAKERS: Tiebreaker[] = [
-  'points',
   'buchholz',
   'buchholz_cut1',
   'buchholz_cut2',
@@ -14,6 +17,7 @@ const ALL_TIEBREAKERS: Tiebreaker[] = [
   'progressive_score',
   'direct_encounter',
   'wins',
+  'games_won',
   'wins_with_black',
   'games_with_black',
   'rating',
@@ -40,6 +44,7 @@ const tbKeys: Record<Tiebreaker, I18nKey> = {
   direct_encounter: 'tb.directEncounter',
   'head-to-head': 'tb.headToHead',
   wins: 'tb.wins',
+  games_won: 'tb.gamesWon',
   wins_with_black: 'tb.winsWithBlack',
   games_with_black: 'tb.gamesWithBlack',
   rating: 'tb.rating',
@@ -54,11 +59,13 @@ const tbKeys: Record<Tiebreaker, I18nKey> = {
 interface TiebreakerListProps {
   value: Tiebreaker[];
   onChange: (next: Tiebreaker[]) => void;
+  format?: TournamentFormat;
 }
 
 export const TiebreakerList: FC<TiebreakerListProps> = ({
   value,
   onChange,
+  format = 'swiss',
 }) => {
   const { t } = useI18n();
   const move = (index: number, dir: -1 | 1): void => {
@@ -77,7 +84,11 @@ export const TiebreakerList: FC<TiebreakerListProps> = ({
     onChange(value.filter((v) => v !== tiebreaker));
   };
 
-  const available = ALL_TIEBREAKERS.filter((tb) => !value.includes(tb));
+  const forbidden = (tb: Tiebreaker): boolean =>
+    isRoundRobinFormat(format) && isBuchholzFamilyTiebreaker(tb);
+  const available = ALL_TIEBREAKERS.filter(
+    (tb) => !value.includes(tb) && !forbidden(tb)
+  );
 
   return (
     <div className="flex flex-col gap-1">

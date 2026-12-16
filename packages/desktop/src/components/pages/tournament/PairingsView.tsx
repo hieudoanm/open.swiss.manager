@@ -135,6 +135,11 @@ export const PairingsView: FC<PairingsViewProps> = ({
       status: bye ? 'completed' : 'scheduled',
       sets: undefined,
       manual: true,
+      byeType: bye
+        ? m.participant2Id === null
+          ? (m.byeType ?? 'pairing_allocated')
+          : 'requested'
+        : undefined,
     });
     cancelEdit();
   };

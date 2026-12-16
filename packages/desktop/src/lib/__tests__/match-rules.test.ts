@@ -5,6 +5,8 @@ import {
   resolveMatchResult,
   getMatchPoints,
   formatMatchScore,
+  defaultTiebreakersForFormat,
+  tiebreakersForFormat,
 } from '@/lib/match-rules';
 import type { Match } from '@/types';
 
@@ -185,5 +187,29 @@ describe('formatMatchScore', () => {
       main: '2 : 1',
       detail: '11-7, 7-11, 11-5',
     });
+  });
+});
+
+describe('format-aware tiebreaker defaults', () => {
+  it('excludes Buchholz-family tiebreakers from round-robin defaults', () => {
+    expect(defaultTiebreakersForFormat('round-robin')).toEqual([
+      'direct_encounter',
+      'sonneborn-berger',
+      'games_won',
+      'rating',
+    ]);
+    expect(
+      tiebreakersForFormat('double-round-robin', [
+        'buchholz',
+        'sonneborn-berger',
+        'average',
+      ])
+    ).toEqual(['sonneborn-berger']);
+  });
+
+  it('keeps Buchholz available in Swiss formats', () => {
+    expect(
+      tiebreakersForFormat('swiss', ['buchholz', 'sonneborn-berger'])
+    ).toEqual(['buchholz', 'sonneborn-berger']);
   });
 });

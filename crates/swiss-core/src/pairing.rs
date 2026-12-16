@@ -820,6 +820,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         let pairs = pair_round(&players, 2);
@@ -839,6 +840,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::WhiteForfeitWin,
+            bye_type: None,
             moves: None,
         });
         players[1].games.push(GameRecord {
@@ -848,6 +850,7 @@ mod tests {
             color: Color::Black,
             points: 0.0,
             kind: GameResultKind::WhiteForfeitWin,
+            bye_type: None,
             moves: None,
         });
         let pairs = pair_round(&players, 2);
@@ -888,6 +891,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         players[2].games.push(GameRecord {
@@ -897,6 +901,7 @@ mod tests {
             color: Color::Black,
             points: 0.0,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         let pairs = pair_round(&players, 2);

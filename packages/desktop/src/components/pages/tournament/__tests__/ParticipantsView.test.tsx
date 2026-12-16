@@ -193,6 +193,42 @@ describe('ParticipantsView', () => {
     );
   });
 
+  it('preserves the earliest missed round when a re-entered participant withdraws again', async () => {
+    const reentered = {
+      ...participant('p1', 'Alpha'),
+      active: true,
+      withdrawnRound: 2,
+    };
+    const matches: Match[] = [
+      {
+        id: 'm4',
+        tournamentId: 't1',
+        round: 4,
+        participant1Id: 'p1',
+        participant2Id: 'p2',
+        participant1Score: null,
+        participant2Score: null,
+        winnerId: null,
+        status: 'scheduled',
+      },
+    ];
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={[reentered]}
+        matches={matches}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
+    await waitFor(() =>
+      expect(mockData.updateParticipant).toHaveBeenCalledWith({
+        ...reentered,
+        active: false,
+        withdrawnRound: 2,
+      })
+    );
+  });
+
   it('re-enters a withdrawn participant', async () => {
     const withdrawn = {
       ...participant('p1', 'Alpha'),
@@ -210,7 +246,7 @@ describe('ParticipantsView', () => {
       expect(mockData.updateParticipant).toHaveBeenCalledWith({
         ...withdrawn,
         active: true,
-        withdrawnRound: undefined,
+        withdrawnRound: 2,
       })
     );
   });

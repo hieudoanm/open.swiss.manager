@@ -1,6 +1,7 @@
 use crate::pairing::baku_group_a_size;
 use crate::types::{
-    Acceleration, Color, Format, GameResultKind, Standing, TournamentAdmin, TournamentPlayer,
+    Acceleration, Color, Format, GameResultKind, Standing, TiebreakContext, TournamentAdmin,
+    TournamentPlayer,
 };
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,61 @@ pub struct TournamentMeta {
 }
 
 impl TournamentMeta {
+    fn default_point_scale(&self) -> (f64, f64) {
+        let format = self.format.unwrap_or(Format::Swiss);
+        if format.is_team() && self.admin.team_points != "gamepoints" {
+            (2.0, 1.0)
+        } else if format.is_team() {
+            let boards = self.admin.board_count.unwrap_or(1).max(1) as f64;
+            (boards, boards / 2.0)
+        } else {
+            (1.0, 0.5)
+        }
+    }
+
+    /// Validate explicit scoring overrides in the administration document
+    /// against the tournament's default match/game-point scale.
+    pub fn validate_tiebreak_rule_scale(&self) -> Result<(), String> {
+        let (win, draw) = self.default_point_scale();
+        self.admin
+            .tiebreak_rules
+            .validate_point_overrides(win, draw)
+    }
+
+    /// Build the exact tie-break execution context implied by this tournament
+    /// document. `standings_round` is the latest round included in the current
+    /// table; it prevents withdrawal synthesis from extending into unplayed
+    /// future rounds while the tournament is still in progress.
+    pub fn tiebreak_context(&self, standings_round: u32) -> TiebreakContext {
+        let format = self.format.unwrap_or(Format::Swiss);
+        let team_match_points = format.is_team() && self.admin.team_points != "gamepoints";
+        let team_game_points = format.is_team() && self.admin.team_points == "gamepoints";
+        let mut context = if team_match_points {
+            TiebreakContext::team_match_points(
+                self.rounds,
+                standings_round,
+                self.admin.tiebreak_rules,
+            )
+        } else if team_game_points {
+            let mut context = TiebreakContext::individual(
+                self.rounds,
+                standings_round,
+                self.admin.tiebreak_rules,
+            );
+            let boards = self.admin.board_count.unwrap_or(1).max(1) as f64;
+            context.win_points = boards;
+            context.draw_points = boards / 2.0;
+            context.apply_rule_point_overrides();
+            context
+        } else {
+            TiebreakContext::individual(self.rounds, standings_round, self.admin.tiebreak_rules)
+        };
+        if format.is_round_robin() {
+            context = context.round_robin();
+        }
+        context
+    }
+
     pub fn new(name: impl Into<String>, format: Format, rounds: u32) -> Self {
         Self {
             name: name.into(),
@@ -358,7 +414,7 @@ pub fn text_report(meta: &TournamentMeta, standings: &[Standing]) -> String {
     for s in standings {
         out.push_str(&format!(
             "{:>4}  {:<32} {:>5} {:>4} {:>4} {:>4} {:>8} {:>8} {:>8}\n",
-            s.rank,
+            s.rank_label(),
             s.player.name,
             one_decimal(s.points),
             s.won,
@@ -423,7 +479,7 @@ fn report_ranking_rows(standings: &[Standing]) -> String {
         };
         rows.push_str(&format!(
             "<tr><td class=\"num\">{}</td><td class=\"player\">{}{}</td><td>{}</td><td class=\"num\">{}</td><td class=\"num points\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>\n",
-            s.rank,
+            s.rank_label(),
             escape_html(&s.player.name),
             inactive,
             escape_html(s.player.title.as_deref().unwrap_or("")),
@@ -513,7 +569,7 @@ pub fn html_report_detailed(
         };
         matrix.push_str(&format!(
             "<tr><td class=\"num\">{}</td><td class=\"player\">{}</td>",
-            standing.rank,
+            standing.rank_label(),
             escape_html(&standing.player.name)
         ));
         for round in 1..=max_round {
@@ -1687,6 +1743,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: Some("1. e4 e5 2. Nf3 Nc6 1-0".into()),
         });
         let pgn = pgn_export(
@@ -1715,6 +1772,7 @@ mod tests {
             color: Color::White,
             points: 0.5,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         let pgn = pgn_export(
@@ -1735,6 +1793,7 @@ mod tests {
             color: Color::White,
             points: 0.5,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         let xml = chess_results_xml(&[white, black], "27289", "SEC&ID", 3);
@@ -1756,6 +1815,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::WhiteForfeitWin,
+            bye_type: None,
             moves: None,
         });
         let players = vec![white.clone(), black];
@@ -1771,6 +1831,7 @@ mod tests {
             drawn: 0,
             lost: 0,
             rank: 1,
+            ranking_disposition: None,
             tiebreak_values: Vec::new(),
         }];
         let html = html_report_detailed(
@@ -1795,6 +1856,7 @@ mod tests {
             color: Color::White,
             points: 2.0,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         black.games.push(crate::types::GameRecord {
@@ -1804,6 +1866,7 @@ mod tests {
             color: Color::Black,
             points: 0.0,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         let players = vec![white.clone(), black];
@@ -1819,6 +1882,7 @@ mod tests {
             drawn: 0,
             lost: 0,
             rank: 1,
+            ranking_disposition: None,
             tiebreak_values: Vec::new(),
         }];
         let html = html_report_detailed(
@@ -1841,6 +1905,7 @@ mod tests {
             color: Color::White,
             points: 4.5,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         black.games.push(crate::types::GameRecord {
@@ -1850,6 +1915,7 @@ mod tests {
             color: Color::Black,
             points: 3.5,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         let players = vec![white, black];
@@ -1872,6 +1938,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::WhiteForfeitWin,
+            bye_type: None,
             moves: None,
         });
         let xml = chess_results_xml(&[white, black], "27289", "SEC", 3);
@@ -1889,6 +1956,7 @@ mod tests {
             color: Color::White,
             points: 0.0,
             kind: GameResultKind::Pending,
+            bye_type: None,
             moves: None,
         });
         let html = html_pairing_sheet(
@@ -1912,6 +1980,7 @@ mod tests {
             color: Color::White,
             points: 0.0,
             kind: GameResultKind::Pending,
+            bye_type: None,
             moves: None,
         });
         let html = html_result_slips(
@@ -1938,6 +2007,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         let xml = dwz_xml(
@@ -1973,6 +2043,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         let mut meta = TournamentMeta::new("ECF Open", Format::Swiss, 1);
@@ -2038,6 +2109,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::WhiteForfeitWin,
+            bye_type: None,
             moves: None,
         });
         let players_xml = swiss_manager_players_xml(&[white.clone(), black.clone()]);

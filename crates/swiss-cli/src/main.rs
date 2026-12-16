@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -8,7 +8,8 @@ use swiss_core::external_pairing::ExternalPairingEngine;
 use swiss_core::import::parse_players;
 use swiss_core::report::{self, EcfReportOptions, TournamentMeta};
 use swiss_core::types::{
-    Acceleration, Format, GameResultKind, Player, PlayerAdmin, RatingListEntry, TiebreakKey,
+    Acceleration, DirectEncounterForfeitPolicy, Format, GameResultKind, Player, PlayerAdmin,
+    RatingListEntry, RoundRobinWithdrawalPolicy, TiebreakKey, TiebreakRules, UnplayedRoundPolicy,
 };
 
 #[derive(Parser)]
@@ -24,6 +25,78 @@ struct Cli {
 
     #[command(subcommand)]
     cmd: Commands,
+}
+
+#[derive(Args, Clone, Default)]
+struct TiebreakRuleFlags {
+    /// Unplayed-round policy for Buchholz/cuts/median: fide2026 | actual_opponent_score | exclude_unplayed | exclude_byes | exclude_forfeits
+    #[arg(long)]
+    tiebreak_buchholz_unplayed: Option<String>,
+    /// Unplayed-round policy for Sonneborn-Berger
+    #[arg(long)]
+    tiebreak_sonneborn_berger_unplayed: Option<String>,
+    /// Unplayed-round policy for average opponent Buchholz
+    #[arg(long)]
+    tiebreak_average_opponent_buchholz_unplayed: Option<String>,
+    /// Direct-encounter forfeits: fide | include | exclude
+    #[arg(long)]
+    tiebreak_direct_encounter_forfeits: Option<String>,
+    /// Round-robin withdrawal status handling: status_markers | count_normally
+    #[arg(long)]
+    tiebreak_round_robin_withdrawals: Option<String>,
+    /// Federation/team win-point scale used for tournament scores and unplayed-round tie-break rules
+    #[arg(long)]
+    tiebreak_win_points: Option<f64>,
+    /// Federation/team draw-point scale used for tournament scores and unplayed-round tie-break rules
+    #[arg(long)]
+    tiebreak_draw_points: Option<f64>,
+}
+
+fn parse_unplayed_policy(input: &str) -> Result<UnplayedRoundPolicy> {
+    UnplayedRoundPolicy::parse(input).ok_or_else(|| {
+        anyhow::anyhow!(
+            "unknown unplayed-round policy '{}' (use fide2026, actual_opponent_score, exclude_unplayed, exclude_byes, or exclude_forfeits)",
+            input
+        )
+    })
+}
+
+fn apply_tiebreak_rule_flags(rules: &mut TiebreakRules, flags: &TiebreakRuleFlags) -> Result<()> {
+    if let Some(value) = flags.tiebreak_buchholz_unplayed.as_deref() {
+        rules.unplayed.buchholz = parse_unplayed_policy(value)?;
+    }
+    if let Some(value) = flags.tiebreak_sonneborn_berger_unplayed.as_deref() {
+        rules.unplayed.sonneborn_berger = parse_unplayed_policy(value)?;
+    }
+    if let Some(value) = flags.tiebreak_average_opponent_buchholz_unplayed.as_deref() {
+        rules.unplayed.average_opponent_buchholz = parse_unplayed_policy(value)?;
+    }
+    if let Some(value) = flags.tiebreak_direct_encounter_forfeits.as_deref() {
+        rules.direct_encounter_forfeits = DirectEncounterForfeitPolicy::parse(value)
+            .ok_or_else(|| anyhow::anyhow!("unknown direct-encounter forfeit policy '{value}'"))?;
+    }
+    if let Some(value) = flags.tiebreak_round_robin_withdrawals.as_deref() {
+        rules.round_robin_withdrawals = RoundRobinWithdrawalPolicy::parse(value)
+            .ok_or_else(|| anyhow::anyhow!("unknown round-robin withdrawal policy '{value}'"))?;
+    }
+    if let Some(points) = flags.tiebreak_win_points {
+        if points <= 0.0 {
+            anyhow::bail!("--tiebreak-win-points must be positive");
+        }
+        rules.win_points = Some(points);
+    }
+    if let Some(points) = flags.tiebreak_draw_points {
+        if points < 0.0 {
+            anyhow::bail!("--tiebreak-draw-points must not be negative");
+        }
+        rules.draw_points = Some(points);
+    }
+    if let (Some(win), Some(draw)) = (rules.win_points, rules.draw_points) {
+        if draw > win {
+            anyhow::bail!("draw points must not exceed win points");
+        }
+    }
+    Ok(())
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -74,9 +147,14 @@ enum Commands {
         /// Comma-separated configurable tie-break order (points,buchholz,sonneborn_berger,...)
         #[arg(long)]
         tiebreaks: Option<String>,
+        /// Board count used for team game-point scoring scale and validation metadata
+        #[arg(long)]
+        board_count: Option<u32>,
         /// Full tournament administration JSON (sites, prizes, categories, dates, tie-breaks, ...)
         #[arg(long)]
         admin_json: Option<String>,
+        #[command(flatten)]
+        tiebreak_rules: TiebreakRuleFlags,
     },
     /// List tournaments
     List,
@@ -147,7 +225,7 @@ enum Commands {
     },
     /// Import players from CSV, FIDE-style XML, or TRF16 player records
     ImportPlayers { tournament: i64, path: String },
-    /// Exclude/withdraw a player from future rounds (history is retained)
+    /// Exclude/withdraw a player from future rounds (history is retained). The optional round is the first unplayed round; by default it is inferred from the currently incomplete/next round.
     Exclude {
         tournament: i64,
         player: String,
@@ -288,6 +366,12 @@ enum Commands {
     Schedule { tournament: i64 },
     /// Export tournament as JSON
     Export { tournament: i64 },
+    /// Set federation/tournament-specific tie-break regulations without replacing other admin metadata
+    SetTiebreakRules {
+        tournament: i64,
+        #[command(flatten)]
+        tiebreak_rules: TiebreakRuleFlags,
+    },
     /// Set complete tournament administration metadata from JSON text or a JSON file
     SetTournamentAdmin {
         tournament: i64,
@@ -721,6 +805,18 @@ fn json_input(json: Option<String>, file: Option<String>) -> Result<String> {
     }
 }
 
+fn validate_tiebreaks_for_format(format: Format, order: &[TiebreakKey]) -> Result<()> {
+    if format.is_round_robin() {
+        if let Some(key) = order.iter().find(|key| key.is_buchholz_family()) {
+            anyhow::bail!(
+                "{} is a Buchholz-family tie-break and cannot be used in round-robin tournaments under FIDE 2026 Article 8",
+                key.as_str()
+            );
+        }
+    }
+    Ok(())
+}
+
 fn parse_tiebreak_order(input: &str) -> Result<Vec<TiebreakKey>> {
     input
         .split(',')
@@ -802,7 +898,9 @@ fn main() -> Result<()> {
             deputy_arbiter,
             time_control,
             tiebreaks,
+            board_count,
             admin_json,
+            tiebreak_rules,
         } => {
             let fmt = parse_format(&format)?;
             let acceleration_method = Acceleration::parse(&acceleration).ok_or_else(|| {
@@ -813,9 +911,19 @@ fn main() -> Result<()> {
             } else {
                 swiss_core::types::TournamentAdmin::default()
             };
+            if let Some(count) = board_count {
+                if count == 0 {
+                    anyhow::bail!("--board-count must be positive");
+                }
+                admin.board_count = Some(count);
+            }
             if let Some(order) = tiebreaks.as_deref() {
                 admin.tiebreaks = parse_tiebreak_order(order)?;
+            } else {
+                admin.tiebreaks = swiss_core::types::default_tiebreaks_for_format(fmt);
             }
+            validate_tiebreaks_for_format(fmt, &admin.tiebreaks)?;
+            apply_tiebreak_rule_flags(&mut admin.tiebreak_rules, &tiebreak_rules)?;
             let meta = TournamentMeta {
                 name: name.clone(),
                 city,
@@ -830,6 +938,8 @@ fn main() -> Result<()> {
                 acceleration: acceleration_method,
                 admin,
             };
+            meta.validate_tiebreak_rule_scale()
+                .map_err(|error| anyhow::anyhow!(error))?;
             let id =
                 store.create_tournament_with_meta(&meta, fmt, rounds, groups, third_place, legs)?;
             println!("created tournament {} ({})", id, name);
@@ -854,6 +964,31 @@ fn main() -> Result<()> {
             println!("  round: {}/{}", current, rounds);
             if let Ok(meta) = store.tournament_meta(id) {
                 println!("  acceleration: {}", meta.acceleration.as_str());
+                let rules = meta.admin.tiebreak_rules;
+                println!(
+                    "  tie-break unplayed: bh={} sb={} aob={}",
+                    rules.unplayed.buchholz.as_str(),
+                    rules.unplayed.sonneborn_berger.as_str(),
+                    rules.unplayed.average_opponent_buchholz.as_str()
+                );
+                println!(
+                    "  direct-encounter forfeits: {}",
+                    rules.direct_encounter_forfeits.as_str()
+                );
+                println!(
+                    "  round-robin withdrawals: {}",
+                    rules.round_robin_withdrawals.as_str()
+                );
+                if let Some(board_count) = meta.admin.board_count {
+                    println!("  board count: {}", board_count);
+                }
+                if rules.win_points.is_some() || rules.draw_points.is_some() {
+                    let context = meta.tiebreak_context(current);
+                    println!(
+                        "  scoring scale: win={} draw={}",
+                        context.win_points, context.draw_points
+                    );
+                }
             }
         }
         Commands::Add {
@@ -1270,7 +1405,7 @@ fn main() -> Result<()> {
             for s in standings {
                 println!(
                     "{:>3}  {:<24} {:>4} {:>5} {:>4} {:>5.1} {:>7.1} {:>8.1} {:>7.1}",
-                    s.rank,
+                    s.rank_label(),
                     s.player.name,
                     s.won,
                     s.drawn,
@@ -1293,6 +1428,18 @@ fn main() -> Result<()> {
                 "{}",
                 serde_json::to_string_pretty(&store.export(tournament)?)?
             );
+        }
+        Commands::SetTiebreakRules {
+            tournament,
+            tiebreak_rules,
+        } => {
+            let mut meta = store.tournament_meta(tournament)?;
+            apply_tiebreak_rule_flags(&mut meta.admin.tiebreak_rules, &tiebreak_rules)?;
+            meta.validate_tiebreak_rule_scale()
+                .map_err(|error| anyhow::anyhow!(error))?;
+            let json = serde_json::to_string(&meta.admin)?;
+            store.update_tournament_admin_json(tournament, &json)?;
+            println!("updated tournament {} tie-break regulations", tournament);
         }
         Commands::SetTournamentAdmin {
             tournament,

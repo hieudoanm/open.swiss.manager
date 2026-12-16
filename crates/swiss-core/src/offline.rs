@@ -312,6 +312,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: Some("1. e4".into()),
         });
         let encoded = encode_package(&meta, &[remote.clone()]).unwrap();
@@ -337,6 +338,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         let mut remote_b = tp(2);
@@ -350,6 +352,7 @@ mod tests {
             color: Color::White,
             points: 0.5,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
 

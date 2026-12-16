@@ -80,29 +80,37 @@ describe('CreatePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() =>
-      expect(mockData.createTournament).toHaveBeenCalledWith({
-        name: 'Summer Cup',
-        description: 'Big event',
-        format: 'double-elimination',
-        status: 'draft',
-        maxParticipants: 32,
-        startDate: new Date('2025-06-01').getTime(),
-        endDate: undefined,
-        city: undefined,
-        federation: undefined,
-        chiefArbiter: undefined,
-        deputyArbiter: undefined,
-        timeControl: undefined,
-        rounds: 7,
-        acceleration: 'none',
-        groups: 4,
-        legs: 1,
-        boardCount: 4,
-        bestOf: 1,
-        scoringRule: 'standard',
-        thirdPlacePlayoff: false,
-        tiebreakers: ['buchholz', 'sonneborn-berger', 'average', 'progress'],
-      })
+      expect(mockData.createTournament).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Summer Cup',
+          description: 'Big event',
+          format: 'double-elimination',
+          status: 'draft',
+          maxParticipants: 32,
+          startDate: new Date('2025-06-01').getTime(),
+          endDate: undefined,
+          city: undefined,
+          federation: undefined,
+          chiefArbiter: undefined,
+          deputyArbiter: undefined,
+          timeControl: undefined,
+          rounds: 7,
+          acceleration: 'none',
+          groups: 4,
+          legs: 1,
+          boardCount: 4,
+          bestOf: 1,
+          scoringRule: 'standard',
+          thirdPlacePlayoff: false,
+          tiebreakers: [
+            'buchholz',
+            'sonneborn-berger',
+            'average',
+            'progress',
+            'rating',
+          ],
+        })
+      )
     );
     expect(mockRouter.push).toHaveBeenCalledWith('/');
   });
@@ -158,7 +166,12 @@ describe('CreatePage', () => {
           bestOf: 1,
           scoringRule: 'standard',
           thirdPlacePlayoff: false,
-          tiebreakers: ['buchholz', 'sonneborn-berger', 'average', 'progress'],
+          tiebreakers: [
+            'direct_encounter',
+            'sonneborn-berger',
+            'games_won',
+            'rating',
+          ],
         })
       )
     );
@@ -272,6 +285,27 @@ describe('CreatePage', () => {
           ],
         })
       )
+    );
+  });
+
+  it('rejects a scoring scale whose implicit draw exceeds the configured win', async () => {
+    render(<CreatePage />);
+    fireEvent.change(screen.getByPlaceholderText('Tournament name'), {
+      target: { value: 'Invalid Scale Open' },
+    });
+    fireEvent.change(adminControl('Scoring win points'), {
+      target: { value: '0.25' },
+    });
+
+    expect(
+      screen.getByText(
+        'Scoring draw points must be zero or greater and must not exceed win points.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() =>
+      expect(mockData.createTournament).not.toHaveBeenCalled()
     );
   });
 });

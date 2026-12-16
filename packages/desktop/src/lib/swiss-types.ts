@@ -20,6 +20,7 @@ export type SwissTiebreakKey =
   | 'progressive_score'
   | 'direct_encounter'
   | 'wins'
+  | 'games_won'
   | 'wins_with_black'
   | 'games_with_black'
   | 'rating'
@@ -66,6 +67,7 @@ export interface SwissMoneyPrize {
 
 export interface SwissTournamentAdmin {
   tiebreaks?: SwissTiebreakKey[];
+  tiebreak_rules?: SwissTiebreakRules;
   remarks?: string | null;
   sites?: string[];
   round_dates?: string[];
@@ -76,6 +78,7 @@ export interface SwissTournamentAdmin {
   sorting?: string;
   check_board_order?: boolean;
   team_points?: string;
+  board_count?: number | null;
   statusline?: string | null;
   min_games_board_list?: number;
   rating_categories?: SwissRatingCategory[];
@@ -126,6 +129,7 @@ export interface SwissGame {
   color: 'White' | 'Black';
   points: number;
   kind?: SwissGameResultKind | 'pending';
+  bye_type?: 'pairing_allocated' | 'requested' | null;
   moves?: string | null;
 }
 
@@ -176,6 +180,10 @@ export interface SwissScheduleOpts {
   current_round?: number;
   /** Desktop-only conversion hint for team schedules; not sent to core. */
   team_points?: 'matchpoints' | 'gamepoints';
+  /** Desktop-only board-count hint for the team game-points fallback scale. */
+  board_count?: number | null;
+  /** Desktop-only scoring scale for materialized standings history. */
+  tiebreak_rules?: SwissTiebreakRules;
 }
 
 export interface SwissStanding {
@@ -190,7 +198,36 @@ export interface SwissStanding {
   drawn: number;
   lost: number;
   rank: number;
+  ranking_disposition?: 'counted_last' | 'unranked_withdrawn' | null;
   tiebreak_values?: number[];
+}
+
+export type SwissUnplayedRoundPolicy =
+  | 'fide2026'
+  | 'actual_opponent_score'
+  | 'exclude_unplayed'
+  | 'exclude_byes'
+  | 'exclude_forfeits';
+
+export interface SwissTiebreakRules {
+  unplayed: {
+    buchholz: SwissUnplayedRoundPolicy;
+    sonneborn_berger: SwissUnplayedRoundPolicy;
+    average_opponent_buchholz: SwissUnplayedRoundPolicy;
+  };
+  direct_encounter_forfeits: 'fide' | 'include' | 'exclude';
+  round_robin_withdrawals: 'status_markers' | 'count_normally';
+  win_points?: number;
+  draw_points?: number;
+}
+
+export interface SwissTiebreakContext {
+  pairing_scheme: 'swiss' | 'round_robin';
+  rules: SwissTiebreakRules;
+  standings_round: number;
+  scheduled_rounds: number;
+  win_points: number;
+  draw_points: number;
 }
 
 export interface SwissTournamentMeta {
@@ -207,6 +244,7 @@ export interface SwissTournamentMeta {
   acceleration?: SwissAcceleration;
   // Flattened TournamentAdmin fields used by swiss-core JSON.
   tiebreaks?: SwissTiebreakKey[];
+  tiebreak_rules?: SwissTiebreakRules;
   remarks?: string | null;
   sites?: string[];
   round_dates?: string[];
@@ -217,6 +255,7 @@ export interface SwissTournamentMeta {
   sorting?: string;
   check_board_order?: boolean;
   team_points?: string;
+  board_count?: number | null;
   statusline?: string | null;
   min_games_board_list?: number;
   rating_categories?: SwissRatingCategory[];

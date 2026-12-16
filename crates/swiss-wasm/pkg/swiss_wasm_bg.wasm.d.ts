@@ -136,6 +136,14 @@ export const standings_config_json: (
   c: number,
   d: number
 ) => [number, number, number, number];
+export const standings_context_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number
+) => [number, number, number, number];
 export const standings_json: (
   a: number,
   b: number

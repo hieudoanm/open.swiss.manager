@@ -13,6 +13,22 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 
+fn ordered_admin_standings(
+    meta: &crate::report::TournamentMeta,
+    players: &[TournamentPlayer],
+) -> Vec<crate::types::Standing> {
+    let current_round = players
+        .iter()
+        .flat_map(|player| player.games.iter().map(|game| game.round))
+        .max()
+        .unwrap_or(0);
+    tiebreak::ordered_standings_with_context(
+        players,
+        &meta.admin.tiebreaks,
+        meta.tiebreak_context(current_round),
+    )
+}
+
 fn esc(input: &str) -> String {
     input
         .replace('&', "&amp;")
@@ -388,7 +404,7 @@ pub fn result_list(meta: &TournamentMeta, players: &[TournamentPlayer], round: u
 /// Round-by-round cross table. Cells contain score, color and opponent start
 /// number, mirroring the compact notation used by arbiters.
 pub fn cross_table(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String {
-    let ordered = tiebreak::ordered_standings(players, &meta.admin.tiebreaks);
+    let ordered = ordered_admin_standings(meta, players);
     let by_id: HashMap<i64, &TournamentPlayer> = players.iter().map(|p| (p.player.id, p)).collect();
     let rounds = players
         .iter()
@@ -408,7 +424,7 @@ pub fn cross_table(meta: &TournamentMeta, players: &[TournamentPlayer]) -> Strin
         let _ = write!(
             body,
             "<tr><td>{}</td><td>{}</td><td>{}</td>",
-            standing.rank,
+            standing.rank_label(),
             player_link(&player.player),
             points_text(player.points)
         );
@@ -548,7 +564,7 @@ pub fn category_prize_list(meta: &TournamentMeta, players: &[TournamentPlayer]) 
     let mut players = players.to_vec();
     assign_player_types(meta, &mut players);
     let players = players.as_slice();
-    let standings = tiebreak::ordered_standings(players, &meta.admin.tiebreaks);
+    let standings = ordered_admin_standings(meta, players);
     let categories = if meta.admin.rating_categories.is_empty() {
         default_categories()
     } else {
@@ -571,7 +587,7 @@ pub fn category_prize_list(meta: &TournamentMeta, players: &[TournamentPlayer]) 
                 body,
                 "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
                 count,
-                standing.rank,
+                standing.rank_label(),
                 player_link(&standing.player),
                 rating(&standing.player, &meta.admin.sorting),
                 esc(standing.player.admin.player_type.as_deref().unwrap_or("")),
@@ -599,7 +615,7 @@ fn prize_category_player_eligible(
 }
 
 pub fn money_prize_list(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String {
-    let standings = tiebreak::ordered_standings(players, &meta.admin.tiebreaks);
+    let standings = ordered_admin_standings(meta, players);
     let mut body = meta_table(meta);
     body.push_str("<table><thead><tr><th>Prize</th><th>Place/category</th><th>Winner(s)</th><th>Amount</th><th>Policy</th></tr></thead><tbody>");
     for prize in &meta.admin.money_prizes {

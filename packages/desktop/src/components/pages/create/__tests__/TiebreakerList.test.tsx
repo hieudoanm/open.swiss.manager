@@ -22,4 +22,18 @@ describe('TiebreakerList', () => {
     fireEvent.click(screen.getByRole('button', { name: '+ Progress' }));
     expect(onChange).toHaveBeenCalledWith([...value, 'progress']);
   });
+
+  it('does not offer Buchholz-family tiebreakers for round-robin formats', () => {
+    render(
+      <TiebreakerList value={[]} onChange={jest.fn()} format="round-robin" />
+    );
+
+    expect(screen.queryByRole('button', { name: '+ Buchholz' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: '+ Average opponent score' })
+    ).toBeNull();
+    expect(
+      screen.getByRole('button', { name: '+ Sonneborn-Berger' })
+    ).toBeInTheDocument();
+  });
 });

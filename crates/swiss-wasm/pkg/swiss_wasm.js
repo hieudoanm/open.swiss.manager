@@ -1064,6 +1064,72 @@ export function standings_config_json(players_json, tiebreaks_json) {
 }
 
 /**
+ * Standings with an explicit tie-break regulation context (pairing scheme,
+ * unplayed-round policy, withdrawal semantics, scheduled rounds, and scoring
+ * scale). `context_json` may be empty for the default FIDE individual Swiss
+ * rules.
+ * @param {string} players_json
+ * @param {string} tiebreaks_json
+ * @param {string} context_json
+ * @returns {string}
+ */
+export function standings_context_json(
+  players_json,
+  tiebreaks_json,
+  context_json
+) {
+  let deferred5_0;
+  let deferred5_1;
+  try {
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+      ptr0 = passStringToWasm0(
+        players_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        tiebreaks_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len1 = WASM_VECTOR_LEN;
+      ptr2 = passStringToWasm0(
+        context_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr2) {
+        wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+      }
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
+    const ret = wasm.standings_context_json(ptr0, len0, ptr1, len1, ptr2, len2);
+    var ptr4 = ret[0];
+    var len4 = ret[1];
+    if (ret[3]) {
+      ptr4 = 0;
+      len4 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred5_0 = ptr4;
+    deferred5_1 = len4;
+    return getStringFromWasm0(ptr4, len4);
+  } finally {
+    wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+  }
+}
+
+/**
  * Standings with Buchholz / Sonneborn-Berger / average / progress tiebreaks
  * plus played/won/drawn/lost. Output: JSON array of Standing sorted by rank.
  * @param {string} players_json

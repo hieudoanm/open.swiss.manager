@@ -19,6 +19,7 @@ const tbI18n: Record<Tiebreaker, I18nKey> = {
   direct_encounter: 'tb.directEncounter',
   'head-to-head': 'tb.headToHead',
   wins: 'tb.wins',
+  games_won: 'tb.gamesWon',
   wins_with_black: 'tb.winsWithBlack',
   games_with_black: 'tb.gamesWithBlack',
   rating: 'tb.rating',

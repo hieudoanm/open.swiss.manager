@@ -8,7 +8,11 @@ interface StandingsViewProps {
   participants: ReturnType<typeof useData>['participants'];
 }
 
-const positionIcon = (pos: number): string => {
+const positionIcon = (
+  pos: number,
+  disposition?: Standing['rankingDisposition']
+): string => {
+  if (disposition === 'unranked_withdrawn') return '–';
   if (pos === 1) return '🥇';
   if (pos === 2) return '🥈';
   if (pos === 3) return '🥉';
@@ -67,7 +71,9 @@ export const StandingsView: FC<StandingsViewProps> = ({
             const p = getParticipant(s.participantId);
             return (
               <tr key={s.participantId} className={rowClass(s.position)}>
-                <td className="text-center">{positionIcon(s.position)}</td>
+                <td className="text-center">
+                  {positionIcon(s.position, s.rankingDisposition)}
+                </td>
                 <td>
                   <span className="font-medium">
                     {p?.name ?? t('common.tbd')}
@@ -75,6 +81,16 @@ export const StandingsView: FC<StandingsViewProps> = ({
                   {p?.title && (
                     <span className="badge badge-xs badge-ghost ml-2">
                       {p.title}
+                    </span>
+                  )}
+                  {s.rankingDisposition === 'counted_last' && (
+                    <span className="badge badge-xs badge-outline ml-2">
+                      {t('standings.countedLast')}
+                    </span>
+                  )}
+                  {s.rankingDisposition === 'unranked_withdrawn' && (
+                    <span className="badge badge-xs badge-warning ml-2">
+                      {t('standings.unrankedWithdrawn')}
                     </span>
                   )}
                 </td>

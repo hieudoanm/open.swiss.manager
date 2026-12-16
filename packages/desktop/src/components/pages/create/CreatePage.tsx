@@ -7,15 +7,22 @@ import { useData } from '@/providers/DataProvider';
 import { FormatSelector } from './FormatSelector';
 import { TiebreakerList } from './TiebreakerList';
 import { getTemplates, saveTemplate, deleteTemplate } from '@/lib/templates';
-import { DEFAULT_TIEBREAKERS } from '@/lib/match-rules';
+import {
+  DEFAULT_TIEBREAKERS,
+  defaultTiebreakersForFormat,
+  tiebreakersForFormat,
+} from '@/lib/match-rules';
 import { useI18n, type I18nKey } from '@/lib/i18n';
 import type {
   BestOf,
+  DirectEncounterForfeitPolicy,
   MatchScoringRule,
   MoneyPrize,
   RatingCategory,
+  RoundRobinWithdrawalPolicy,
   SwissAcceleration,
   Tiebreaker,
+  UnplayedRoundPolicy,
   TournamentFormat,
   TournamentTemplate,
 } from '@/types';
@@ -77,6 +84,39 @@ const parseMoneyPrizes = (input: string): MoneyPrize[] =>
     })
     .filter((prize) => prize.name);
 
+interface UnplayedPolicySelectProps {
+  label: I18nKey;
+  value: UnplayedRoundPolicy;
+  onChange: (value: UnplayedRoundPolicy) => void;
+}
+
+const UnplayedPolicySelect: FC<UnplayedPolicySelectProps> = ({
+  label,
+  value,
+  onChange,
+}) => {
+  const { t } = useI18n();
+  return (
+    <div>
+      <label className="text-sm font-medium">{t(label)}</label>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as UnplayedRoundPolicy)}
+        className="select select-bordered w-full">
+        <option value="fide2026">{t('create.unplayedFide')}</option>
+        <option value="actual_opponent_score">
+          {t('create.unplayedActual')}
+        </option>
+        <option value="exclude_unplayed">{t('create.unplayedExclude')}</option>
+        <option value="exclude_byes">{t('create.unplayedExcludeByes')}</option>
+        <option value="exclude_forfeits">
+          {t('create.unplayedExcludeForfeits')}
+        </option>
+      </select>
+    </div>
+  );
+};
+
 export const CreatePage: FC = () => {
   const { t } = useI18n();
   const router = useRouter();
@@ -102,6 +142,18 @@ export const CreatePage: FC = () => {
   const [thirdPlacePlayoff, setThirdPlacePlayoff] = useState(false);
   const [tiebreakers, setTiebreakers] =
     useState<Tiebreaker[]>(DEFAULT_TIEBREAKERS);
+  const [buchholzUnplayed, setBuchholzUnplayed] =
+    useState<UnplayedRoundPolicy>('fide2026');
+  const [sonnebornUnplayed, setSonnebornUnplayed] =
+    useState<UnplayedRoundPolicy>('fide2026');
+  const [aobUnplayed, setAobUnplayed] =
+    useState<UnplayedRoundPolicy>('fide2026');
+  const [directEncounterForfeits, setDirectEncounterForfeits] =
+    useState<DirectEncounterForfeitPolicy>('fide');
+  const [roundRobinWithdrawals, setRoundRobinWithdrawals] =
+    useState<RoundRobinWithdrawalPolicy>('status_markers');
+  const [tiebreakWinPoints, setTiebreakWinPoints] = useState('');
+  const [tiebreakDrawPoints, setTiebreakDrawPoints] = useState('');
   const [remarks, setRemarks] = useState('');
   const [sitesText, setSitesText] = useState('');
   const [roundDatesText, setRoundDatesText] = useState('');
@@ -139,6 +191,26 @@ export const CreatePage: FC = () => {
   const parsedByePoints = optionalNumber(byePoints);
   const parsedTeamByePoints = optionalNumber(teamByePoints);
   const parsedMinGamesBoardList = optionalNumber(minGamesBoardList);
+  const parsedTiebreakWinPoints = optionalNumber(tiebreakWinPoints);
+  const parsedTiebreakDrawPoints = optionalNumber(tiebreakDrawPoints);
+  const isTeamFormat = format === 'team-swiss' || format === 'team-round-robin';
+  const gamePointScale = Math.max(1, boardCount);
+  const defaultScaleWin = isTeamFormat
+    ? teamPoints === 'gamepoints'
+      ? gamePointScale
+      : 2
+    : 1;
+  const defaultScaleDraw = isTeamFormat
+    ? teamPoints === 'gamepoints'
+      ? gamePointScale / 2
+      : 1
+    : 0.5;
+  const effectiveScaleWin = parsedTiebreakWinPoints ?? defaultScaleWin;
+  const effectiveScaleDraw = parsedTiebreakDrawPoints ?? defaultScaleDraw;
+  const tiebreakScaleInvalid =
+    (parsedTiebreakWinPoints !== undefined && parsedTiebreakWinPoints <= 0) ||
+    (parsedTiebreakDrawPoints !== undefined && parsedTiebreakDrawPoints < 0) ||
+    effectiveScaleDraw > effectiveScaleWin;
   const adminValues = {
     ...(remarks.trim() ? { remarks: remarks.trim() } : {}),
     ...(siteList.length ? { sites: siteList } : {}),
@@ -154,6 +226,21 @@ export const CreatePage: FC = () => {
     ...(sorting !== 'international' ? { sorting } : {}),
     ...(checkBoardOrder ? { checkBoardOrder } : {}),
     ...(teamPoints !== 'matchpoints' ? { teamPoints } : {}),
+    tiebreakRules: {
+      unplayed: {
+        buchholz: buchholzUnplayed,
+        sonneborn_berger: sonnebornUnplayed,
+        average_opponent_buchholz: aobUnplayed,
+      },
+      direct_encounter_forfeits: directEncounterForfeits,
+      round_robin_withdrawals: roundRobinWithdrawals,
+      ...(parsedTiebreakWinPoints !== undefined
+        ? { win_points: parsedTiebreakWinPoints }
+        : {}),
+      ...(parsedTiebreakDrawPoints !== undefined
+        ? { draw_points: parsedTiebreakDrawPoints }
+        : {}),
+    },
     ...(statusline.trim() ? { statusline: statusline.trim() } : {}),
     ...(parsedMinGamesBoardList !== undefined && parsedMinGamesBoardList !== 0
       ? { minGamesBoardList: parsedMinGamesBoardList }
@@ -166,7 +253,7 @@ export const CreatePage: FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || tiebreakScaleInvalid) return;
     setSubmitting(true);
     await createTournament({
       name: name.trim(),
@@ -189,7 +276,7 @@ export const CreatePage: FC = () => {
       bestOf,
       scoringRule,
       thirdPlacePlayoff,
-      tiebreakers,
+      tiebreakers: tiebreakersForFormat(format, tiebreakers),
       ...adminValues,
     });
     router.push('/');
@@ -197,6 +284,16 @@ export const CreatePage: FC = () => {
 
   const handleFormatChange = (nextFormat: TournamentFormat): void => {
     setFormat(nextFormat);
+    setTiebreakers((current) => {
+      const previousDefault = defaultTiebreakersForFormat(format);
+      const usesPreviousDefault =
+        current.length === previousDefault.length &&
+        current.every(
+          (tiebreaker, index) => tiebreaker === previousDefault[index]
+        );
+      if (usesPreviousDefault) return defaultTiebreakersForFormat(nextFormat);
+      return tiebreakersForFormat(nextFormat, current);
+    });
     if (nextFormat === 'double-round-robin') {
       setLegs((current) => Math.max(2, current));
     } else if (
@@ -236,7 +333,12 @@ export const CreatePage: FC = () => {
     setBestOf(template.bestOf ?? 1);
     setScoringRule(template.scoringRule ?? 'standard');
     setThirdPlacePlayoff(template.thirdPlacePlayoff ?? false);
-    setTiebreakers(template.tiebreakers ?? DEFAULT_TIEBREAKERS);
+    setTiebreakers(
+      tiebreakersForFormat(
+        template.format,
+        template.tiebreakers ?? defaultTiebreakersForFormat(template.format)
+      )
+    );
     setRounds(template.rounds ?? 7);
     setAcceleration(template.acceleration ?? 'none');
     setGroups(template.groups ?? 4);
@@ -252,6 +354,31 @@ export const CreatePage: FC = () => {
     setSorting(template.sorting ?? 'international');
     setCheckBoardOrder(template.checkBoardOrder ?? false);
     setTeamPoints(template.teamPoints ?? 'matchpoints');
+    setBuchholzUnplayed(
+      template.tiebreakRules?.unplayed?.buchholz ?? 'fide2026'
+    );
+    setSonnebornUnplayed(
+      template.tiebreakRules?.unplayed?.sonneborn_berger ?? 'fide2026'
+    );
+    setAobUnplayed(
+      template.tiebreakRules?.unplayed?.average_opponent_buchholz ?? 'fide2026'
+    );
+    setDirectEncounterForfeits(
+      template.tiebreakRules?.direct_encounter_forfeits ?? 'fide'
+    );
+    setRoundRobinWithdrawals(
+      template.tiebreakRules?.round_robin_withdrawals ?? 'status_markers'
+    );
+    setTiebreakWinPoints(
+      template.tiebreakRules?.win_points != null
+        ? String(template.tiebreakRules.win_points)
+        : ''
+    );
+    setTiebreakDrawPoints(
+      template.tiebreakRules?.draw_points != null
+        ? String(template.tiebreakRules.draw_points)
+        : ''
+    );
     setStatusline(template.statusline ?? '');
     setMinGamesBoardList(String(template.minGamesBoardList ?? 0));
     setRatingCategoriesText(
@@ -803,8 +930,99 @@ export const CreatePage: FC = () => {
                 </label>
                 <div className="mt-2">
                   <TiebreakerList
-                    value={tiebreakers}
-                    onChange={setTiebreakers}
+                    value={tiebreakersForFormat(format, tiebreakers)}
+                    onChange={(next) =>
+                      setTiebreakers(tiebreakersForFormat(format, next))
+                    }
+                    format={format}
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+                <UnplayedPolicySelect
+                  label="create.buchholzUnplayed"
+                  value={buchholzUnplayed}
+                  onChange={setBuchholzUnplayed}
+                />
+                <UnplayedPolicySelect
+                  label="create.sonnebornUnplayed"
+                  value={sonnebornUnplayed}
+                  onChange={setSonnebornUnplayed}
+                />
+                <UnplayedPolicySelect
+                  label="create.aobUnplayed"
+                  value={aobUnplayed}
+                  onChange={setAobUnplayed}
+                />
+                <div>
+                  <label className="text-sm font-medium">
+                    {t('create.directEncounterForfeits')}
+                  </label>
+                  <select
+                    value={directEncounterForfeits}
+                    onChange={(e) =>
+                      setDirectEncounterForfeits(
+                        e.target.value as DirectEncounterForfeitPolicy
+                      )
+                    }
+                    className="select select-bordered w-full">
+                    <option value="fide">
+                      {t('create.forfeitPolicyFide')}
+                    </option>
+                    <option value="include">
+                      {t('create.forfeitPolicyInclude')}
+                    </option>
+                    <option value="exclude">
+                      {t('create.forfeitPolicyExclude')}
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-sm font-medium">
+                    {t('create.roundRobinWithdrawals')}
+                  </label>
+                  <select
+                    value={roundRobinWithdrawals}
+                    onChange={(e) =>
+                      setRoundRobinWithdrawals(
+                        e.target.value as RoundRobinWithdrawalPolicy
+                      )
+                    }
+                    className="select select-bordered w-full">
+                    <option value="status_markers">
+                      {t('create.withdrawalStatusMarkers')}
+                    </option>
+                    <option value="count_normally">
+                      {t('create.withdrawalCountNormally')}
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-sm font-medium">
+                    {t('create.tiebreakWinPoints')}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.5}
+                    value={tiebreakWinPoints}
+                    onChange={(e) => setTiebreakWinPoints(e.target.value)}
+                    placeholder={t('create.automatic')}
+                    className="input input-bordered w-full"
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium">
+                    {t('create.tiebreakDrawPoints')}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.5}
+                    value={tiebreakDrawPoints}
+                    onChange={(e) => setTiebreakDrawPoints(e.target.value)}
+                    placeholder={t('create.automatic')}
+                    className="input input-bordered w-full"
                   />
                 </div>
               </div>
@@ -859,6 +1077,12 @@ export const CreatePage: FC = () => {
             </div>
           </fieldset>
 
+          {tiebreakScaleInvalid && (
+            <p role="alert" className="text-error text-sm">
+              {t('create.invalidTiebreakScale')}
+            </p>
+          )}
+
           <div className="flex gap-3">
             <button
               type="button"
@@ -870,7 +1094,7 @@ export const CreatePage: FC = () => {
             <button
               type="submit"
               className="btn btn-primary flex-1"
-              disabled={submitting || !name.trim()}>
+              disabled={submitting || !name.trim() || tiebreakScaleInvalid}>
               {submitting ? (
                 <span className="loading loading-spinner loading-sm" />
               ) : (

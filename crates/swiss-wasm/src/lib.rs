@@ -3,7 +3,9 @@ use swiss_core::pairing;
 use swiss_core::report::{self, TournamentMeta};
 use swiss_core::schedule::{self, Ctx};
 use swiss_core::tiebreak;
-use swiss_core::types::{Acceleration, Format, Standing, TiebreakKey, TournamentPlayer};
+use swiss_core::types::{
+    Acceleration, Format, Standing, TiebreakContext, TiebreakKey, TournamentPlayer,
+};
 use wasm_bindgen::prelude::*;
 
 /// Deserialize players and recompute points from their game history —
@@ -21,12 +23,49 @@ fn standings_of(players: &[TournamentPlayer]) -> Vec<Standing> {
     tiebreak::ordered_standings(players, &swiss_core::types::default_tiebreaks())
 }
 
+fn standings_with_meta(meta: &TournamentMeta, players: &[TournamentPlayer]) -> Vec<Standing> {
+    let standings_round = players
+        .iter()
+        .flat_map(|player| player.games.iter().map(|game| game.round))
+        .max()
+        .unwrap_or(0);
+    tiebreak::ordered_standings_with_context(
+        players,
+        &meta.admin.tiebreaks,
+        meta.tiebreak_context(standings_round),
+    )
+}
+
 fn to_json<T: serde::Serialize>(v: &T) -> Result<String, JsValue> {
     serde_json::to_string(v).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 fn parse_format(s: &str) -> Result<Format, JsValue> {
     Format::parse(s).ok_or_else(|| JsValue::from_str("unknown format"))
+}
+
+fn parse_tiebreak_context(json: &str) -> Result<TiebreakContext, JsValue> {
+    let mut context = if json.trim().is_empty() {
+        TiebreakContext::default()
+    } else {
+        serde_json::from_str(json).map_err(|e| JsValue::from_str(&e.to_string()))?
+    };
+    context
+        .rules
+        .validate_point_overrides(context.win_points, context.draw_points)
+        .map_err(|error| JsValue::from_str(&error))?;
+    context.apply_rule_point_overrides();
+    if !context.win_points.is_finite()
+        || context.win_points <= 0.0
+        || !context.draw_points.is_finite()
+        || context.draw_points < 0.0
+        || context.draw_points > context.win_points
+    {
+        return Err(JsValue::from_str(
+            "invalid tie-break scoring scale: require 0 <= draw points <= win points",
+        ));
+    }
+    Ok(context)
 }
 
 /// Pair the next Swiss round.
@@ -88,6 +127,28 @@ pub fn standings_config_json(players_json: &str, tiebreaks_json: &str) -> Result
         serde_json::from_str(tiebreaks_json).map_err(|e| JsValue::from_str(&e.to_string()))?
     };
     to_json(&tiebreak::ordered_standings(&players, &order))
+}
+
+/// Standings with an explicit tie-break regulation context (pairing scheme,
+/// unplayed-round policy, withdrawal semantics, scheduled rounds, and scoring
+/// scale). `context_json` may be empty for the default FIDE individual Swiss
+/// rules.
+#[wasm_bindgen]
+pub fn standings_context_json(
+    players_json: &str,
+    tiebreaks_json: &str,
+    context_json: &str,
+) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let order: Vec<TiebreakKey> = if tiebreaks_json.trim().is_empty() {
+        Vec::new()
+    } else {
+        serde_json::from_str(tiebreaks_json).map_err(|e| JsValue::from_str(&e.to_string()))?
+    };
+    let context = parse_tiebreak_context(context_json)?;
+    to_json(&tiebreak::ordered_standings_with_context(
+        &players, &order, context,
+    ))
 }
 
 /// Render one of the local administration/print reports:
@@ -274,7 +335,11 @@ pub fn trf16_json(meta_json: &str, players_json: &str) -> Result<String, JsValue
     let players = load_players(players_json)?;
     let meta: TournamentMeta =
         serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    Ok(report::trf16(&meta, &players, &standings_of(&players)))
+    Ok(report::trf16(
+        &meta,
+        &players,
+        &standings_with_meta(&meta, &players),
+    ))
 }
 
 /// Serialize completed games as result-only PGN.
@@ -392,7 +457,7 @@ pub fn report_json(meta_json: &str, players_json: &str, kind: &str) -> Result<St
     let players = load_players(players_json)?;
     let meta: TournamentMeta =
         serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    let standings = standings_of(&players);
+    let standings = standings_with_meta(&meta, &players);
     match kind {
         "text" | "txt" => Ok(report::text_report(&meta, &standings)),
         "html" | "excel" | "xls" => Ok(report::html_report_detailed(&meta, &standings, &players)),

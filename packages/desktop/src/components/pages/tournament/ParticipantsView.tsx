@@ -268,7 +268,31 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
     await updateParticipant({
       ...participant,
       active: !active,
-      withdrawnRound: active ? Math.max(1, currentRound) : undefined,
+      // withdrawnRound is the first round the player does not play. If the
+      // latest generated round is already complete, that is the next round;
+      // otherwise it is the round currently in progress. Reactivation keeps the
+      // first withdrawal round as history so already-missed rounds still count
+      // as voluntary zero-point unplayed rounds in tie-breaks.
+      withdrawnRound: active
+        ? (() => {
+            let firstMissed = 1;
+            if (currentRound > 0) {
+              const latest = matches.filter(
+                (match) => match.round === currentRound
+              );
+              const latestComplete =
+                latest.length > 0 &&
+                latest.every(
+                  (match) =>
+                    match.status === 'completed' || match.status === 'walkover'
+                );
+              firstMissed = latestComplete ? currentRound + 1 : currentRound;
+            }
+            return participant.withdrawnRound != null
+              ? Math.min(participant.withdrawnRound, firstMissed)
+              : firstMissed;
+          })()
+        : participant.withdrawnRound,
     });
   };
 

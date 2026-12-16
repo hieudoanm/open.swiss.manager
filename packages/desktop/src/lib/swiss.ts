@@ -6,11 +6,17 @@ import type {
   SwissScheduleOpts,
   SwissSlot,
   SwissStanding,
+  SwissTiebreakContext,
   SwissTiebreakKey,
+  SwissTiebreakRules,
   SwissTournamentMeta,
   SwissTournamentPlayer,
 } from './swiss-types';
 import type { Match as AppMatch, Participant as AppParticipant } from '@/types';
+import {
+  defaultTiebreakersForFormat,
+  tiebreakersForFormat,
+} from '@/lib/match-rules';
 import init, {
   admin_report_json,
   chess_results_results_json,
@@ -31,6 +37,7 @@ import init, {
   report_json,
   schedule_json,
   standings_config_json,
+  standings_context_json,
   standings_json,
   swiss_manager_xml_json,
   trf16_json,
@@ -64,6 +71,7 @@ interface WasmGame {
     | 'black_forfeit_win'
     | 'double_forfeit'
     | 'pending';
+  bye_type?: 'pairing_allocated' | 'requested';
   moves?: string;
 }
 
@@ -89,6 +97,11 @@ interface WasmPlayer {
 }
 
 export type SwissTeamPointScoring = boolean | 'matchpoints' | 'gamepoints';
+
+export interface SwissScoringScale {
+  winPoints?: number;
+  drawPoints?: number;
+}
 
 const isTeamFormat = (format: SwissFormat): boolean =>
   format === 'team_swiss' || format === 'team_round_robin';
@@ -117,11 +130,25 @@ export const toWasmPlayers = (
   participants: AppParticipant[],
   matches: AppMatch[],
   groupName?: (groupId: string) => string | undefined,
-  teamMatchPoints: SwissTeamPointScoring = false
+  teamMatchPoints: SwissTeamPointScoring = false,
+  scoringScale?: SwissScoringScale
 ): WasmPlayer[] => {
   const teamBasis = normalizeTeamPointScoring(teamMatchPoints);
-  const winPoints = teamBasis === 'matchpoints' ? 2 : 1;
-  const drawPoints = teamBasis === 'matchpoints' ? 1 : 0.5;
+  const defaultWinPoints = teamBasis === 'matchpoints' ? 2 : 1;
+  const defaultDrawPoints = teamBasis === 'matchpoints' ? 1 : 0.5;
+  const winPoints =
+    typeof scoringScale?.winPoints === 'number' &&
+    Number.isFinite(scoringScale.winPoints) &&
+    scoringScale.winPoints > 0
+      ? scoringScale.winPoints
+      : defaultWinPoints;
+  const drawPoints =
+    typeof scoringScale?.drawPoints === 'number' &&
+    Number.isFinite(scoringScale.drawPoints) &&
+    scoringScale.drawPoints >= 0 &&
+    scoringScale.drawPoints <= winPoints
+      ? scoringScale.drawPoints
+      : defaultDrawPoints;
   const preserveGamePoints = teamBasis === 'gamepoints';
   const index = new Map(participants.map((p, i) => [p.id, i + 1]));
   const name = new Map(participants.map((p, i) => [i + 1, p.name]));
@@ -152,6 +179,9 @@ export const toWasmPlayers = (
             opponent_name: 'BYE',
             color: 'White',
             points: byePoints,
+            // Generated null-participant slots are pairing-allocated byes;
+            // explicit manual bye assignments carry `requested` on the match.
+            bye_type: m.byeType ?? 'pairing_allocated',
           },
         ]);
       }
@@ -182,7 +212,9 @@ export const toWasmPlayers = (
       ? 0
       : draw
         ? drawPoints
-        : winPoints - fallbackP1Points;
+        : m.winnerId === m.participant2Id
+          ? winPoints
+          : 0;
     const hasP1Score =
       typeof m.participant1Score === 'number' &&
       Number.isFinite(m.participant1Score);
@@ -270,13 +302,15 @@ const toWasmPlayersWithPending = (
   participants: AppParticipant[],
   matches: AppMatch[],
   groupName?: (groupId: string) => string | undefined,
-  teamMatchPoints: SwissTeamPointScoring = false
+  teamMatchPoints: SwissTeamPointScoring = false,
+  scoringScale?: SwissScoringScale
 ): WasmPlayer[] => {
   const players = toWasmPlayers(
     participants,
     matches,
     groupName,
-    teamMatchPoints
+    teamMatchPoints,
+    scoringScale
   );
   const index = new Map(participants.map((p, i) => [p.id, i + 1]));
   const byId = new Map(players.map((p) => [p.player.id, p]));
@@ -322,10 +356,17 @@ export const playersJson = (
   participants: AppParticipant[],
   matches: AppMatch[],
   groupName?: (groupId: string) => string | undefined,
-  teamMatchPoints: SwissTeamPointScoring = false
+  teamMatchPoints: SwissTeamPointScoring = false,
+  scoringScale?: SwissScoringScale
 ): string =>
   JSON.stringify(
-    toWasmPlayers(participants, matches, groupName, teamMatchPoints)
+    toWasmPlayers(
+      participants,
+      matches,
+      groupName,
+      teamMatchPoints,
+      scoringScale
+    )
   );
 
 const parseOpts = (opts?: SwissScheduleOpts): string =>
@@ -346,6 +387,182 @@ export interface SwissPairing {
   bracket?: 'winners' | 'losers' | 'final' | null;
   group?: string | null;
 }
+
+const defaultTiebreakRules = (): SwissTiebreakRules => ({
+  unplayed: {
+    buchholz: 'fide2026',
+    sonneborn_berger: 'fide2026',
+    average_opponent_buchholz: 'fide2026',
+  },
+  direct_encounter_forfeits: 'fide',
+  round_robin_withdrawals: 'status_markers',
+});
+
+export const normalizeTiebreakRules = (
+  rules?: import('@/types').TiebreakRules
+): SwissTiebreakRules => {
+  const winPoints =
+    typeof rules?.win_points === 'number' &&
+    Number.isFinite(rules.win_points) &&
+    rules.win_points > 0
+      ? rules.win_points
+      : undefined;
+  let drawPoints =
+    typeof rules?.draw_points === 'number' &&
+    Number.isFinite(rules.draw_points) &&
+    rules.draw_points >= 0
+      ? rules.draw_points
+      : undefined;
+  if (
+    winPoints !== undefined &&
+    drawPoints !== undefined &&
+    drawPoints > winPoints
+  ) {
+    drawPoints = undefined;
+  }
+  return {
+    unplayed: {
+      buchholz: rules?.unplayed?.buchholz ?? 'fide2026',
+      sonneborn_berger: rules?.unplayed?.sonneborn_berger ?? 'fide2026',
+      average_opponent_buchholz:
+        rules?.unplayed?.average_opponent_buchholz ?? 'fide2026',
+    },
+    direct_encounter_forfeits: rules?.direct_encounter_forfeits ?? 'fide',
+    round_robin_withdrawals: rules?.round_robin_withdrawals ?? 'status_markers',
+    ...(winPoints !== undefined ? { win_points: winPoints } : {}),
+    ...(drawPoints !== undefined ? { draw_points: drawPoints } : {}),
+  };
+};
+
+const scoringScaleForBasis = (
+  basis: 'matchpoints' | 'gamepoints' | null,
+  boardCount: number | null | undefined,
+  input?: import('@/types').TiebreakRules | SwissTiebreakRules
+): SwissScoringScale => {
+  const rules = normalizeTiebreakRules(input);
+  const gamePointScale = Math.max(1, boardCount ?? 1);
+  const defaultWin =
+    basis === 'matchpoints' ? 2 : basis === 'gamepoints' ? gamePointScale : 1;
+  const defaultDraw =
+    basis === 'matchpoints'
+      ? 1
+      : basis === 'gamepoints'
+        ? gamePointScale / 2
+        : 0.5;
+  let winPoints = rules.win_points ?? defaultWin;
+  let drawPoints = rules.draw_points ?? defaultDraw;
+  if (drawPoints > winPoints) {
+    if (rules.draw_points !== undefined) drawPoints = defaultDraw;
+    if (drawPoints > winPoints) {
+      winPoints = defaultWin;
+      drawPoints = defaultDraw;
+    }
+  }
+  return { winPoints, drawPoints };
+};
+
+const scoringScaleForTournament = (
+  tournament?: import('@/types').Tournament
+): SwissScoringScale | undefined => {
+  if (!tournament) return undefined;
+  const isTeam =
+    tournament.format === 'team-swiss' ||
+    tournament.format === 'team-round-robin';
+  return scoringScaleForBasis(
+    isTeam ? (tournament.teamPoints ?? 'matchpoints') : null,
+    tournament.boardCount,
+    tournament.tiebreakRules
+  );
+};
+
+const scoringScaleForSchedule = (
+  format: SwissFormat,
+  opts?: SwissScheduleOpts
+): SwissScoringScale =>
+  scoringScaleForBasis(
+    isTeamFormat(format) ? (opts?.team_points ?? 'matchpoints') : null,
+    opts?.board_count,
+    opts?.tiebreak_rules
+  );
+
+const tournamentSwissFormat = (
+  format: import('@/types').Tournament['format']
+): SwissFormat =>
+  ({
+    'single-elimination': 'single_elimination',
+    'double-elimination': 'double_elimination',
+    'round-robin': 'round_robin',
+    'team-round-robin': 'team_round_robin',
+    swiss: 'swiss',
+    'team-swiss': 'team_swiss',
+    'group-stage': 'group_stage',
+    'double-round-robin': 'double_round_robin',
+  })[format] as SwissFormat;
+
+/// Build the exact tie-break context for a desktop tournament. Round-robin
+/// schedules are often generated in full before round one, so the withdrawal
+/// horizon is the latest round with an entered result rather than the maximum
+/// scheduled match round.
+export const swissTiebreakContext = (
+  tournament: import('@/types').Tournament,
+  matches: AppMatch[],
+  teamMatchPoints: SwissTeamPointScoring = false
+): SwissTiebreakContext => {
+  const format = tournamentSwissFormat(tournament.format);
+  const teamBasis = normalizeTeamPointScoring(teamMatchPoints);
+  const rules = normalizeTiebreakRules(tournament.tiebreakRules);
+  const resultRound = matches.reduce(
+    (max, match) =>
+      match.status === 'completed' || match.status === 'walkover'
+        ? Math.max(max, match.round)
+        : max,
+    0
+  );
+  const scheduledRound = matches.reduce(
+    (max, match) => Math.max(max, match.round),
+    0
+  );
+  const gamePointScale = Math.max(1, tournament.boardCount ?? 1);
+  const defaultWin =
+    teamBasis === 'matchpoints'
+      ? 2
+      : teamBasis === 'gamepoints'
+        ? gamePointScale
+        : 1;
+  const defaultDraw =
+    teamBasis === 'matchpoints'
+      ? 1
+      : teamBasis === 'gamepoints'
+        ? gamePointScale / 2
+        : 0.5;
+  let winPoints = rules.win_points ?? defaultWin;
+  let drawPoints = rules.draw_points ?? defaultDraw;
+  if (drawPoints > winPoints) {
+    if (rules.draw_points !== undefined) drawPoints = defaultDraw;
+    if (drawPoints > winPoints) {
+      winPoints = defaultWin;
+      drawPoints = defaultDraw;
+    }
+  }
+  const normalizedRules: SwissTiebreakRules = {
+    ...rules,
+    ...(rules.win_points !== undefined ? { win_points: winPoints } : {}),
+    ...(rules.draw_points !== undefined ? { draw_points: drawPoints } : {}),
+  };
+  return {
+    pairing_scheme:
+      format === 'round_robin' ||
+      format === 'team_round_robin' ||
+      format === 'double_round_robin'
+        ? 'round_robin'
+        : 'swiss',
+    rules: normalizedRules,
+    standings_round: resultRound,
+    scheduled_rounds: tournament.rounds ?? scheduledRound,
+    win_points: winPoints,
+    draw_points: drawPoints,
+  };
+};
 
 export const normalizeTiebreakKey = (
   key: import('@/types').Tiebreaker
@@ -390,13 +607,28 @@ export const swissStandingsConfigured = async (
   matches: AppMatch[],
   tiebreakers: import('@/types').Tiebreaker[] | undefined,
   groupName?: (groupId: string) => string | undefined,
-  teamMatchPoints: SwissTeamPointScoring = false
+  teamMatchPoints: SwissTeamPointScoring = false,
+  tournament?: import('@/types').Tournament
 ): Promise<SwissStanding[]> => {
   await ensureWasm();
+  const playerJson = playersJson(
+    participants,
+    matches,
+    groupName,
+    teamMatchPoints,
+    scoringScaleForTournament(tournament)
+  );
+  const orderJson = JSON.stringify(normalizeTiebreakers(tiebreakers));
+  if (!tournament) {
+    return JSON.parse(
+      standings_config_json(playerJson, orderJson)
+    ) as SwissStanding[];
+  }
   return JSON.parse(
-    standings_config_json(
-      playersJson(participants, matches, groupName, teamMatchPoints),
-      JSON.stringify(normalizeTiebreakers(tiebreakers))
+    standings_context_json(
+      playerJson,
+      orderJson,
+      JSON.stringify(swissTiebreakContext(tournament, matches, teamMatchPoints))
     )
   ) as SwissStanding[];
 };
@@ -440,7 +672,8 @@ export const swissSchedule = async (
     participants,
     matches,
     groupName,
-    teamPointScoring(format, opts?.team_points)
+    teamPointScoring(format, opts?.team_points),
+    scoringScaleForSchedule(format, opts)
   );
   return JSON.parse(
     schedule_json(format, pj, parseOpts(opts))
@@ -461,7 +694,8 @@ export const resolveSwissSlot = async (
     participants,
     matches,
     groupName,
-    teamPointScoring(format, opts?.team_points)
+    teamPointScoring(format, opts?.team_points),
+    scoringScaleForSchedule(format, opts)
   );
   const out = resolve_slot_json(
     JSON.stringify(slot),
@@ -496,7 +730,15 @@ export const swissTournamentMeta = (
   rounds: tournament.rounds ?? 0,
   format,
   acceleration: tournament.acceleration ?? 'none',
-  tiebreaks: normalizeTiebreakers(tournament.tiebreakers),
+  tiebreaks: normalizeTiebreakers(
+    tiebreakersForFormat(
+      tournament.format,
+      tournament.tiebreakers?.length
+        ? tournament.tiebreakers
+        : defaultTiebreakersForFormat(tournament.format)
+    )
+  ),
+  tiebreak_rules: normalizeTiebreakRules(tournament.tiebreakRules),
   remarks: tournament.remarks ?? null,
   sites: tournament.sites ?? [],
   round_dates: tournament.roundDates ?? [],
@@ -507,6 +749,7 @@ export const swissTournamentMeta = (
   sorting: tournament.sorting ?? 'international',
   check_board_order: tournament.checkBoardOrder ?? false,
   team_points: tournament.teamPoints ?? 'matchpoints',
+  board_count: tournament.boardCount ?? null,
   statusline: tournament.statusline ?? null,
   min_games_board_list: tournament.minGamesBoardList ?? 0,
   rating_categories: tournament.ratingCategories ?? [],
@@ -531,7 +774,8 @@ export const swissChessResultsXml = async (
       participants,
       matches,
       groupName,
-      teamPointScoring(format, tournament.teamPoints)
+      teamPointScoring(format, tournament.teamPoints),
+      scoringScaleForTournament(tournament)
     ),
     tournamentNumber,
     securityId,
@@ -575,7 +819,8 @@ export const swissTrf16 = async (
       participants,
       matches,
       groupName,
-      teamPointScoring(format, tournament.teamPoints)
+      teamPointScoring(format, tournament.teamPoints),
+      scoringScaleForTournament(tournament)
     )
   );
 };
@@ -617,7 +862,8 @@ export const swissEcfReport = async (
       participants,
       matches,
       groupName,
-      teamPointScoring(format, tournament.teamPoints)
+      teamPointScoring(format, tournament.teamPoints),
+      scoringScaleForTournament(tournament)
     ),
     JSON.stringify(options)
   );
@@ -638,7 +884,8 @@ export const swissPgn = async (
       participants,
       matches,
       groupName,
-      teamPointScoring(format, tournament.teamPoints)
+      teamPointScoring(format, tournament.teamPoints),
+      scoringScaleForTournament(tournament)
     )
   );
 };
@@ -662,7 +909,8 @@ export const swissPrintLayout = async (
         participants,
         matches,
         groupName,
-        teamPointScoring(format, tournament.teamPoints)
+        teamPointScoring(format, tournament.teamPoints),
+        scoringScaleForTournament(tournament)
       )
     ),
     kind,
@@ -686,7 +934,8 @@ export const swissReport = async (
       participants,
       matches,
       groupName,
-      teamPointScoring(format, tournament.teamPoints)
+      teamPointScoring(format, tournament.teamPoints),
+      scoringScaleForTournament(tournament)
     ),
     kind
   );
@@ -726,7 +975,8 @@ export const swissAdminReport = async (
       participants,
       matches,
       groupName,
-      teamPointScoring(format, tournament.teamPoints)
+      teamPointScoring(format, tournament.teamPoints),
+      scoringScaleForTournament(tournament)
     ),
     round
   );
@@ -755,7 +1005,8 @@ export const swissAdjustPgn = async (
       participants,
       matches,
       groupName,
-      teamPointScoring(format, tournament.teamPoints)
+      teamPointScoring(format, tournament.teamPoints),
+      scoringScaleForTournament(tournament)
     ),
     input,
     ignoreRound
@@ -775,7 +1026,8 @@ export const swissOfflinePackage = async (
     participants,
     matches,
     groupName,
-    teamPointScoring(format, tournament.teamPoints)
+    teamPointScoring(format, tournament.teamPoints),
+    scoringScaleForTournament(tournament)
   );
   const meta = JSON.stringify(swissTournamentMeta(tournament, format));
   const options = JSON.stringify({

@@ -495,6 +495,7 @@ mod tests {
             color: Color::White,
             points: 1.0,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         b.games.push(GameRecord {
@@ -504,6 +505,7 @@ mod tests {
             color: Color::Black,
             points: 0.0,
             kind: GameResultKind::Played,
+            bye_type: None,
             moves: None,
         });
         let players = vec![a, b];

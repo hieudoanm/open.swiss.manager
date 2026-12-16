@@ -5,7 +5,7 @@ use swiss_core::pairing::{pair_round, round_robin};
 use swiss_core::report::TournamentMeta;
 use swiss_core::tiebreak::ordered_standings;
 use swiss_core::types::{
-    Color, Format, GameRecord, GameResultKind, Player, TiebreakKey, TournamentPlayer,
+    ByeType, Color, Format, GameRecord, GameResultKind, Player, TiebreakKey, TournamentPlayer,
 };
 
 fn player(id: i64) -> TournamentPlayer {
@@ -30,6 +30,7 @@ fn record(round: u32, opponent: &TournamentPlayer, color: Color, points: f64) ->
         color,
         points,
         kind: GameResultKind::Played,
+        bye_type: None,
         moves: Some("1. e4 e5 2. Nf3 Nc6".to_string()),
     }
 }
@@ -52,6 +53,7 @@ fn apply_pairing_results(players: &mut [TournamentPlayer], round: u32) {
                 color: Color::White,
                 points: 1.0,
                 kind: GameResultKind::Played,
+                bye_type: Some(ByeType::PairingAllocated),
                 moves: None,
             });
             players[recipient_ix].points += 1.0;

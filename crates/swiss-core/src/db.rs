@@ -4,8 +4,8 @@ use crate::report::TournamentMeta;
 use crate::schedule::{self, Ctx, ScheduleOpts};
 use crate::tiebreak;
 use crate::types::{
-    Acceleration, Color, Format, GameRecord, GameResultKind, Pairing, Player, RatingListEntry,
-    Standing, TournamentPlayer,
+    Acceleration, ByeType, Color, Format, GameRecord, GameResultKind, Pairing, Player,
+    RatingListEntry, Standing, TournamentPlayer,
 };
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
@@ -31,6 +31,7 @@ type StoredGameRow = (
     Option<String>,
     Option<f64>,
     Option<f64>,
+    Option<String>,
 );
 
 /// Stored pairing options for schedule-driven formats.
@@ -73,6 +74,34 @@ fn decisive_only(f: Format) -> bool {
     )
 }
 
+fn sanitize_tiebreaks_for_format(format: Format, tiebreaks: &mut Vec<crate::types::TiebreakKey>) {
+    if format.is_round_robin() {
+        // The historical default is a Swiss-only sequence. Treat it as the
+        // unspecified/default value rather than as an intentional round-robin
+        // configuration, then remove any explicitly added Buchholz-family keys.
+        if *tiebreaks == crate::types::default_tiebreaks() {
+            *tiebreaks = crate::types::default_round_robin_tiebreaks();
+        } else {
+            tiebreaks.retain(|key| !key.is_buchholz_family());
+            if tiebreaks.is_empty() {
+                *tiebreaks = crate::types::default_round_robin_tiebreaks();
+            }
+        }
+    }
+}
+
+fn validate_tiebreak_scale_for_format(
+    format: Format,
+    admin: &crate::types::TournamentAdmin,
+) -> Result<()> {
+    let mut meta = TournamentMeta::new("", format, 0);
+    meta.admin = admin.clone();
+    if let Err(error) = meta.validate_tiebreak_rule_scale() {
+        bail!(error);
+    }
+    Ok(())
+}
+
 impl Store {
     pub fn open(path: &str) -> Result<Self> {
         let conn = Connection::open(path).with_context(|| format!("open {}", path))?;
@@ -97,7 +126,7 @@ impl Store {
                id INTEGER PRIMARY KEY, tournament_id INTEGER NOT NULL,
                round INTEGER NOT NULL, white_id INTEGER NOT NULL,
                black_id INTEGER, result TEXT, moves TEXT,
-               white_points REAL, black_points REAL,
+               white_points REAL, black_points REAL, bye_type TEXT,
                bracket TEXT, grp TEXT,
                UNIQUE(tournament_id, round, white_id));
              CREATE TABLE IF NOT EXISTS rating_lists(
@@ -160,6 +189,7 @@ impl Store {
         ensure_column(&conn, "tournaments", "admin_json", "admin_json TEXT")?;
         ensure_column(&conn, "games", "moves", "moves TEXT")?;
         ensure_column(&conn, "games", "white_points", "white_points REAL")?;
+        ensure_column(&conn, "games", "bye_type", "bye_type TEXT")?;
         ensure_column(&conn, "games", "black_points", "black_points REAL")?;
         ensure_column(&conn, "games", "bracket", "bracket TEXT")?;
         ensure_column(&conn, "games", "grp", "grp TEXT")?;
@@ -214,6 +244,9 @@ impl Store {
         third_place: bool,
         legs: u32,
     ) -> Result<i64> {
+        let mut admin = meta.admin.clone();
+        sanitize_tiebreaks_for_format(format, &mut admin.tiebreaks);
+        validate_tiebreak_scale_for_format(format, &admin)?;
         self.conn.execute(
             "INSERT INTO tournaments(name, format, rounds, acceleration, groups_n, third_place, legs, city, federation, start_date, end_date, chief_arbiter, deputy_arbiter, time_control, admin_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
             params![
@@ -231,7 +264,7 @@ impl Store {
                 meta.chief_arbiter,
                 meta.deputy_arbiter,
                 meta.time_control,
-                serde_json::to_string(&meta.admin).ok()
+                serde_json::to_string(&admin).ok()
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
@@ -272,7 +305,8 @@ impl Store {
 
     /// Report metadata for a tournament.
     pub fn tournament_meta(&self, tid: i64) -> Result<TournamentMeta> {
-        self.conn
+        let mut meta: TournamentMeta = self
+            .conn
             .query_row(
                 "SELECT name, city, federation, start_date, end_date, chief_arbiter, deputy_arbiter, time_control, rounds, format, acceleration, admin_json FROM tournaments WHERE id=?1",
                 params![tid],
@@ -298,7 +332,12 @@ impl Store {
                     })
                 },
             )
-            .with_context(|| format!("tournament {} not found", tid))
+            .with_context(|| format!("tournament {} not found", tid))?;
+        sanitize_tiebreaks_for_format(
+            meta.format.unwrap_or(Format::Swiss),
+            &mut meta.admin.tiebreaks,
+        );
+        Ok(meta)
     }
 
     /// Format creation options needed to reproduce deterministic schedules in
@@ -443,6 +482,9 @@ impl Store {
         if admin.tiebreaks.is_empty() {
             admin.tiebreaks = crate::types::default_tiebreaks();
         }
+        let (_, format, _, _) = self.tournament(tid)?;
+        sanitize_tiebreaks_for_format(format, &mut admin.tiebreaks);
+        validate_tiebreak_scale_for_format(format, &admin)?;
         self.conn.execute(
             "UPDATE tournaments SET admin_json=?2 WHERE id=?1",
             params![tid, serde_json::to_string(&admin)?],
@@ -522,19 +564,20 @@ impl Store {
     /// Players with points and per-player game history.
     pub fn tournament_players(&self, tid: i64) -> Result<Vec<TournamentPlayer>> {
         let players = self.players(tid)?;
-        let (_, format, _, _) = self.tournament(tid)?;
-        let admin = self.tournament_meta(tid)?.admin;
-        let team_match_points = format.is_team() && admin.team_points != "gamepoints";
+        let meta = self.tournament_meta(tid)?;
+        let scoring = meta.tiebreak_context(0);
         let scale = move |points: f64| {
-            if team_match_points {
-                points * 2.0
+            if points >= 1.0 - f64::EPSILON {
+                scoring.win_points
+            } else if (points - 0.5).abs() < f64::EPSILON {
+                scoring.draw_points
             } else {
-                points
+                0.0
             }
         };
         // (round, white_id, black_id, result, moves, explicit white/black points)
         let mut st = self.conn.prepare(
-            "SELECT round, white_id, black_id, result, moves, white_points, black_points FROM games WHERE tournament_id=?1 ORDER BY round, id",
+            "SELECT round, white_id, black_id, result, moves, white_points, black_points, bye_type FROM games WHERE tournament_id=?1 ORDER BY round, id",
         )?;
         let rows: Vec<StoredGameRow> = st
             .query_map(params![tid], |r| {
@@ -546,6 +589,7 @@ impl Store {
                     r.get(4)?,
                     r.get(5)?,
                     r.get(6)?,
+                    r.get(7)?,
                 ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -566,7 +610,7 @@ impl Store {
             .map(|(i, p)| (p.player.id, i))
             .collect();
 
-        for (round, w, b, result, moves, white_points, black_points) in rows {
+        for (round, w, b, result, moves, white_points, black_points, bye_type) in rows {
             if let Some(&wi) = idx.get(&w) {
                 let tp = &mut out[wi];
                 match b {
@@ -588,6 +632,7 @@ impl Store {
                                 .as_deref()
                                 .map(GameResultKind::from_stored_result)
                                 .unwrap_or_default(),
+                            bye_type: bye_type.as_deref().and_then(ByeType::parse),
                             moves: moves.clone(),
                         });
                     }
@@ -606,6 +651,7 @@ impl Store {
                                     .as_deref()
                                     .map(GameResultKind::from_stored_result)
                                     .unwrap_or_default(),
+                                bye_type: None,
                                 moves: moves.clone(),
                             });
                         }
@@ -629,6 +675,7 @@ impl Store {
                                 .as_deref()
                                 .map(GameResultKind::from_stored_result)
                                 .unwrap_or_default(),
+                            bye_type: None,
                             moves: moves.clone(),
                         });
                     }
@@ -650,7 +697,7 @@ impl Store {
         bracket: Option<&str>,
         grp: Option<&str>,
     ) -> Result<()> {
-        self.insert_game_scored(tid, round, white, black, result, bracket, grp, None)
+        self.insert_game_scored(tid, round, white, black, result, bracket, grp, None, None)
     }
 
     /// Insert one game row, optionally preserving exact side points when they
@@ -667,6 +714,7 @@ impl Store {
         bracket: Option<&str>,
         grp: Option<&str>,
         points: Option<(Option<f64>, Option<f64>)>,
+        bye_type: Option<ByeType>,
     ) -> Result<()> {
         // games.white_id is NOT NULL in v1 schema; byes use white_id with
         // black NULL. For TBD slots (shouldn't happen post-resolution)
@@ -674,8 +722,8 @@ impl Store {
         let Some(w) = white else { return Ok(()) };
         let (white_points, black_points) = points.unwrap_or((None, None));
         self.conn.execute(
-            "INSERT INTO games(tournament_id, round, white_id, black_id, result, white_points, black_points, bracket, grp) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-            params![tid, round as i64, w, black, result, white_points, black_points, bracket, grp],
+            "INSERT INTO games(tournament_id, round, white_id, black_id, result, white_points, black_points, bracket, grp, bye_type) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            params![tid, round as i64, w, black, result, white_points, black_points, bracket, grp, bye_type.map(ByeType::as_str)],
         )?;
         Ok(())
     }
@@ -842,7 +890,15 @@ impl Store {
                 .then_some(Self::stored_result_for_bye(configured_bye_points));
             let points = p.bye.then_some((Some(configured_bye_points), None));
             self.insert_game_scored(
-                tid, round, p.white_id, p.black_id, result, None, None, points,
+                tid,
+                round,
+                p.white_id,
+                p.black_id,
+                result,
+                None,
+                None,
+                points,
+                p.bye.then_some(ByeType::PairingAllocated),
             )?;
         }
         self.set_round(tid, round)?;
@@ -898,6 +954,7 @@ impl Store {
                         None,
                         pair.group.as_deref(),
                         Some((Some(bye_points), None)),
+                        Some(ByeType::PairingAllocated),
                     )?;
                     out.push(Pairing {
                         round,
@@ -1001,6 +1058,7 @@ impl Store {
             None,
             None,
             Some((Some(points), None)),
+            Some(ByeType::Requested),
         )
     }
 
@@ -1008,18 +1066,58 @@ impl Store {
     /// results for tiebreaks and reports.
     pub fn exclude_player(&self, tid: i64, player: &str, round: Option<u32>) -> Result<()> {
         let pid = self.player_id(tid, player)?;
+        let inferred_round = match round {
+            Some(round) => Some(round),
+            None => {
+                let (_, _, _, current_round) = self.tournament(tid)?;
+                if current_round == 0 {
+                    Some(1)
+                } else {
+                    let pending: i64 = self.conn.query_row(
+                        "SELECT COUNT(*) FROM games WHERE tournament_id=?1 AND round=?2 AND black_id IS NOT NULL AND result IS NULL",
+                        params![tid, current_round as i64],
+                        |row| row.get(0),
+                    )?;
+                    Some(if pending > 0 {
+                        current_round
+                    } else {
+                        current_round + 1
+                    })
+                }
+            }
+        };
+        // A player can withdraw, re-enter, and withdraw again. Keep the
+        // earliest first-missed round unless the arbiter explicitly supplies a
+        // correction; the tie-break analyzer skips rounds for which real games
+        // exist, so retaining the full history is exact rather than cumulative.
+        let stored_round: Option<i64> = self.conn.query_row(
+            "SELECT withdrawn_round FROM players WHERE tournament_id=?1 AND id=?2",
+            params![tid, pid],
+            |row| row.get(0),
+        )?;
+        let effective_round = match round {
+            Some(explicit) => Some(explicit),
+            None => match (stored_round.map(|value| value as u32), inferred_round) {
+                (Some(stored), Some(inferred)) => Some(stored.min(inferred)),
+                (Some(stored), None) => Some(stored),
+                (None, inferred) => inferred,
+            },
+        };
         self.conn.execute(
             "UPDATE players SET active=0, withdrawn_round=?3 WHERE tournament_id=?1 AND id=?2",
-            params![tid, pid, round.map(|r| r as i64)],
+            params![tid, pid, effective_round.map(|r| r as i64)],
         )?;
         Ok(())
     }
 
-    /// Re-include a previously excluded player in future pairings.
+    /// Re-include a previously excluded player in future pairings. The first
+    /// withdrawal round is retained as history: if the player missed rounds
+    /// before rejoining, those missing rounds are still voluntary zero-point
+    /// unplayed rounds for tie-break purposes.
     pub fn continue_player(&self, tid: i64, player: &str) -> Result<()> {
         let pid = self.player_id(tid, player)?;
         self.conn.execute(
-            "UPDATE players SET active=1, withdrawn_round=NULL WHERE tournament_id=?1 AND id=?2",
+            "UPDATE players SET active=1 WHERE tournament_id=?1 AND id=?2",
             params![tid, pid],
         )?;
         Ok(())
@@ -1136,11 +1234,14 @@ impl Store {
                 bail!("custom aggregate points must be finite non-negative numbers");
             }
         }
-        let team_match_points =
-            format.is_team() && self.tournament_meta(tid)?.admin.team_points != "gamepoints";
-        let multiplier = if team_match_points { 2.0 } else { 1.0 };
-        let (white_points, black_points) =
-            explicit_points.unwrap_or((score * multiplier, (1.0 - score) * multiplier));
+        // Standard win/draw/loss results remain symbolic in the `result`
+        // column so the tournament's configured scoring scale is applied when
+        // standings history is materialized. Exact aggregate points are stored
+        // only for game-points team matches where the compact result token is
+        // insufficient (for example 4.5-3.5).
+        let (white_points, black_points) = explicit_points
+            .map(|(white, black)| (Some(white), Some(black)))
+            .unwrap_or((None, None));
         let n = self.conn.execute(
             "UPDATE games SET result=?4, moves=?6, white_points=?7, black_points=?8 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?5",
             params![tid, round as i64, wid, result, bid, moves, white_points, black_points],
@@ -1223,6 +1324,7 @@ impl Store {
                     color: Color::White,
                     points: 0.0,
                     kind: GameResultKind::Pending,
+                    bye_type: None,
                     moves: None,
                 });
             }
@@ -1234,6 +1336,7 @@ impl Store {
                     color: Color::Black,
                     points: 0.0,
                     kind: GameResultKind::Pending,
+                    bye_type: None,
                     moves: None,
                 });
             }
@@ -1291,7 +1394,20 @@ impl Store {
     pub fn standings(&self, tid: i64) -> Result<Vec<Standing>> {
         let players = self.tournament_players(tid)?;
         let meta = self.tournament_meta(tid)?;
-        Ok(tiebreak::ordered_standings(&players, &meta.admin.tiebreaks))
+        // `tournaments.current_round` is the latest paired round, which can be
+        // ahead of the results actually included in the table (especially in
+        // Swiss events after the next round has been published). Withdrawal
+        // synthesis must stop at the latest entered/awarded result instead.
+        let standings_round: Option<i64> = self.conn.query_row(
+            "SELECT MAX(round) FROM games WHERE tournament_id=?1 AND result IS NOT NULL",
+            params![tid],
+            |row| row.get(0),
+        )?;
+        Ok(tiebreak::ordered_standings_with_context(
+            &players,
+            &meta.admin.tiebreaks,
+            meta.tiebreak_context(standings_round.unwrap_or(0).max(0) as u32),
+        ))
     }
 
     /// Store or replace SAN movetext for an existing pairing row.
@@ -1321,9 +1437,10 @@ impl Store {
         moves: Option<&str>,
         white_points: Option<f64>,
         black_points: Option<f64>,
+        bye_type: Option<ByeType>,
     ) -> Result<()> {
         self.conn.execute(
-            "INSERT OR REPLACE INTO games(tournament_id,round,white_id,black_id,result,moves,white_points,black_points) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            "INSERT OR REPLACE INTO games(tournament_id,round,white_id,black_id,result,moves,white_points,black_points,bye_type) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             params![
                 tid,
                 round as i64,
@@ -1332,7 +1449,8 @@ impl Store {
                 result,
                 moves,
                 white_points,
-                black_points
+                black_points,
+                bye_type.map(ByeType::as_str)
             ],
         )?;
         Ok(())
@@ -1422,6 +1540,7 @@ impl Store {
                     game.moves.as_deref(),
                     completed.then_some(game.points),
                     black_points.filter(|_| completed),
+                    game.bye_type,
                 )?;
             }
         }

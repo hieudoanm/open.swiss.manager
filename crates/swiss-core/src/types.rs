@@ -71,7 +71,10 @@ impl Format {
     }
 
     pub fn is_round_robin(self) -> bool {
-        matches!(self, Self::RoundRobin | Self::TeamRoundRobin)
+        matches!(
+            self,
+            Self::RoundRobin | Self::TeamRoundRobin | Self::DoubleRoundRobin
+        )
     }
 
     pub fn is_team(self) -> bool {
@@ -143,6 +146,7 @@ pub enum TiebreakKey {
     ProgressiveScore,
     DirectEncounter,
     Wins,
+    GamesWon,
     WinsWithBlack,
     GamesWithBlack,
     Rating,
@@ -155,6 +159,19 @@ pub enum TiebreakKey {
 }
 
 impl TiebreakKey {
+    /// Buchholz-family tie-breaks are defined only for Swiss tournaments under
+    /// FIDE 2026 Article 8 and must not be used in round-robins.
+    pub fn is_buchholz_family(self) -> bool {
+        matches!(
+            self,
+            Self::Buchholz
+                | Self::BuchholzCut1
+                | Self::BuchholzCut2
+                | Self::MedianBuchholz
+                | Self::AverageOpponentBuchholz
+        )
+    }
+
     pub fn parse(input: &str) -> Option<Self> {
         let normalized = input
             .trim()
@@ -171,7 +188,8 @@ impl TiebreakKey {
             "progress" => Self::Progress,
             "progressive_score" | "progressive" | "cumulative" => Self::ProgressiveScore,
             "direct_encounter" | "head_to_head" | "h2h" => Self::DirectEncounter,
-            "wins" | "won" => Self::Wins,
+            "wins" | "win" => Self::Wins,
+            "games_won" | "won" | "gameswon" => Self::GamesWon,
             "wins_with_black" | "black_wins" => Self::WinsWithBlack,
             "games_with_black" | "black_games" => Self::GamesWithBlack,
             "rating" | "elo" => Self::Rating,
@@ -198,6 +216,7 @@ impl TiebreakKey {
             Self::ProgressiveScore => "progressive_score",
             Self::DirectEncounter => "direct_encounter",
             Self::Wins => "wins",
+            Self::GamesWon => "games_won",
             Self::WinsWithBlack => "wins_with_black",
             Self::GamesWithBlack => "games_with_black",
             Self::Rating => "rating",
@@ -211,6 +230,336 @@ impl TiebreakKey {
     }
 }
 
+/// How unplayed rounds affect opponent-score tie-breaks. The default follows
+/// the FIDE Tie-Break Regulations effective 1 March 2026; the other modes are
+/// explicit tournament/federation overrides permitted by Article 16.6.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum UnplayedRoundPolicy {
+    /// Full FIDE Article 16 handling: terminal voluntary rounds count as
+    /// draws for opponents, dummy opponents are used for the player's own
+    /// tie-break, and the cut-1 VUR exception is applied.
+    #[default]
+    Fide2026,
+    /// Historical OpenSwissManager behavior: use awarded points and final
+    /// opponent scores exactly as recorded, with no withdrawal synthesis.
+    ActualOpponentScore,
+    /// Ignore unplayed rounds as tie-break schedule rows and subtract their
+    /// awarded points from opponent scores used by other participants.
+    ExcludeUnplayed,
+    /// Article 16.6 alternative: omit bye rows (rounds without a scheduled
+    /// opponent) while retaining FIDE handling for forfeits. Awarded bye
+    /// points are removed from adjusted scores used by other participants.
+    ExcludeByes,
+    /// Article 16.6 alternative: omit forfeit rows while retaining FIDE
+    /// handling for byes. Awarded forfeit points are removed from adjusted
+    /// scores used by other participants.
+    ExcludeForfeits,
+}
+
+impl UnplayedRoundPolicy {
+    pub fn parse(input: &str) -> Option<Self> {
+        let normalized = input
+            .trim()
+            .to_ascii_lowercase()
+            .replace(['-', ' ', '/'], "_");
+        Some(match normalized.as_str() {
+            "fide" | "fide2026" | "fide_2026" | "article16" | "article_16" => Self::Fide2026,
+            "actual" | "actual_opponent_score" | "legacy" | "awarded" => Self::ActualOpponentScore,
+            "exclude" | "exclude_unplayed" | "ignore_unplayed" => Self::ExcludeUnplayed,
+            "exclude_byes" | "without_byes" | "no_byes" => Self::ExcludeByes,
+            "exclude_forfeits" | "without_forfeits" | "no_forfeits" => Self::ExcludeForfeits,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fide2026 => "fide2026",
+            Self::ActualOpponentScore => "actual_opponent_score",
+            Self::ExcludeUnplayed => "exclude_unplayed",
+            Self::ExcludeByes => "exclude_byes",
+            Self::ExcludeForfeits => "exclude_forfeits",
+        }
+    }
+}
+
+/// Whether forfeits count as direct encounters. `Fide` is context-dependent:
+/// Swiss forfeits are excluded by default while pre-determined-pairing
+/// tournaments treat them as regular games under Article 15.2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectEncounterForfeitPolicy {
+    #[default]
+    Fide,
+    Include,
+    Exclude,
+}
+
+impl DirectEncounterForfeitPolicy {
+    pub fn parse(input: &str) -> Option<Self> {
+        Some(
+            match input
+                .trim()
+                .to_ascii_lowercase()
+                .replace(['-', ' '], "_")
+                .as_str()
+            {
+                "fide" | "default" | "article_6" => Self::Fide,
+                "include" | "included" | "count" => Self::Include,
+                "exclude" | "excluded" | "ignore" => Self::Exclude,
+                _ => return None,
+            },
+        )
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fide => "fide",
+            Self::Include => "include",
+            Self::Exclude => "exclude",
+        }
+    }
+}
+
+/// Round-robin handling of Swiss-Manager-style participant status markers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RoundRobinWithdrawalPolicy {
+    /// `-` results are retained for rating/history but excluded from final
+    /// scores and tie-breaks; `+` points count but the participant is
+    /// placed below normally ranked participants.
+    #[default]
+    StatusMarkers,
+    /// Rank every participant strictly by score and tie-breaks.
+    CountNormally,
+}
+
+impl RoundRobinWithdrawalPolicy {
+    pub fn parse(input: &str) -> Option<Self> {
+        Some(
+            match input
+                .trim()
+                .to_ascii_lowercase()
+                .replace(['-', ' '], "_")
+                .as_str()
+            {
+                "status" | "status_markers" | "swiss_manager" | "markers" => Self::StatusMarkers,
+                "count" | "count_normally" | "normal" | "ignore_status" => Self::CountNormally,
+                _ => return None,
+            },
+        )
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::StatusMarkers => "status_markers",
+            Self::CountNormally => "count_normally",
+        }
+    }
+}
+
+/// Per-tie-break unplayed-round policy. Cut and median Buchholz variants use
+/// the Buchholz policy. Average opponent Buchholz has a separate policy
+/// because it is an indirect opponent-score tie-break.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TiebreakUnplayedRules {
+    pub buchholz: UnplayedRoundPolicy,
+    pub sonneborn_berger: UnplayedRoundPolicy,
+    pub average_opponent_buchholz: UnplayedRoundPolicy,
+}
+
+impl Default for TiebreakUnplayedRules {
+    fn default() -> Self {
+        Self {
+            buchholz: UnplayedRoundPolicy::Fide2026,
+            sonneborn_berger: UnplayedRoundPolicy::Fide2026,
+            average_opponent_buchholz: UnplayedRoundPolicy::Fide2026,
+        }
+    }
+}
+
+/// Tournament/federation tie-break regulations. These settings are data, not
+/// code feature flags, so the same tournament document produces identical
+/// standings in the CLI, WASM engine, desktop application, and reports.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TiebreakRules {
+    pub unplayed: TiebreakUnplayedRules,
+    pub direct_encounter_forfeits: DirectEncounterForfeitPolicy,
+    pub round_robin_withdrawals: RoundRobinWithdrawalPolicy,
+    /// Optional federation/team scoring override. When absent, individual
+    /// tournaments use 1/0.5 and team match-point tournaments use 2/1.
+    pub win_points: Option<f64>,
+    pub draw_points: Option<f64>,
+}
+
+impl TiebreakRules {
+    /// Validate explicit federation/team scoring-scale overrides against the
+    /// scale that would be used when an override is absent. Invalid partial
+    /// input is rejected rather than silently reinterpreted: for example a
+    /// win value below the implicit draw value cannot form a scoring scale.
+    pub fn validate_point_overrides(
+        &self,
+        default_win_points: f64,
+        default_draw_points: f64,
+    ) -> Result<(), String> {
+        if self
+            .win_points
+            .is_some_and(|points| !points.is_finite() || points <= 0.0)
+        {
+            return Err("tie-break win points must be positive".to_string());
+        }
+        if self
+            .draw_points
+            .is_some_and(|points| !points.is_finite() || points < 0.0)
+        {
+            return Err("tie-break draw points must not be negative".to_string());
+        }
+        let win = self.win_points.unwrap_or(default_win_points);
+        let draw = self.draw_points.unwrap_or(default_draw_points);
+        if draw > win {
+            return Err(format!(
+                "tie-break draw points ({draw}) must not exceed win points ({win})"
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl Default for TiebreakRules {
+    fn default() -> Self {
+        Self {
+            unplayed: TiebreakUnplayedRules::default(),
+            direct_encounter_forfeits: DirectEncounterForfeitPolicy::Fide,
+            round_robin_withdrawals: RoundRobinWithdrawalPolicy::StatusMarkers,
+            win_points: None,
+            draw_points: None,
+        }
+    }
+}
+
+/// Pairing topology relevant to tie-break law. Round-robin tournaments have
+/// pre-determined pairings (FIDE Article 15); Swiss tournaments use Article 16.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TiebreakPairingScheme {
+    #[default]
+    Swiss,
+    RoundRobin,
+}
+
+fn default_tiebreak_win_points() -> f64 {
+    1.0
+}
+
+fn default_tiebreak_draw_points() -> f64 {
+    0.5
+}
+
+/// Runtime information needed for exact tie-break semantics but not present in
+/// a player's game history alone (for example the number of scheduled rounds).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TiebreakContext {
+    pub pairing_scheme: TiebreakPairingScheme,
+    pub rules: TiebreakRules,
+    /// Current/latest round included in the standings. Missing rounds after a
+    /// withdrawal are synthesized only up to this round, never into the future.
+    pub standings_round: u32,
+    /// Total number of rounds scheduled for the tournament.
+    pub scheduled_rounds: u32,
+    #[serde(default = "default_tiebreak_win_points")]
+    pub win_points: f64,
+    #[serde(default = "default_tiebreak_draw_points")]
+    pub draw_points: f64,
+}
+
+impl Default for TiebreakContext {
+    fn default() -> Self {
+        Self {
+            pairing_scheme: TiebreakPairingScheme::Swiss,
+            rules: TiebreakRules::default(),
+            standings_round: 0,
+            scheduled_rounds: 0,
+            win_points: 1.0,
+            draw_points: 0.5,
+        }
+    }
+}
+
+impl TiebreakContext {
+    pub fn individual(rounds: u32, standings_round: u32, rules: TiebreakRules) -> Self {
+        let mut context = Self {
+            scheduled_rounds: rounds,
+            standings_round,
+            rules,
+            ..Default::default()
+        };
+        context.apply_rule_point_overrides();
+        context
+    }
+
+    pub fn team_match_points(rounds: u32, standings_round: u32, rules: TiebreakRules) -> Self {
+        let mut context = Self::individual(rounds, standings_round, rules);
+        context.win_points = 2.0;
+        context.draw_points = 1.0;
+        context.apply_rule_point_overrides();
+        context
+    }
+
+    pub fn round_robin(mut self) -> Self {
+        self.pairing_scheme = TiebreakPairingScheme::RoundRobin;
+        self
+    }
+
+    pub fn apply_rule_point_overrides(&mut self) {
+        let default_win = self.win_points;
+        let default_draw = self.draw_points;
+        let valid_win = self
+            .rules
+            .win_points
+            .is_some_and(|points| points.is_finite() && points > 0.0);
+        let valid_draw = self
+            .rules
+            .draw_points
+            .is_some_and(|points| points.is_finite() && points >= 0.0);
+        if valid_win {
+            self.win_points = self.rules.win_points.unwrap_or(default_win);
+        }
+        if valid_draw {
+            self.draw_points = self.rules.draw_points.unwrap_or(default_draw);
+        }
+        if self.draw_points > self.win_points {
+            // An incompatible explicit draw is discarded first. If the
+            // format's default draw is still impossible under an explicit
+            // win scale (for example win=0.25 with the standard draw=0.5),
+            // the win override is discarded as well so the resulting scale
+            // always satisfies 0 <= draw <= win.
+            if valid_draw {
+                self.draw_points = default_draw;
+            }
+            if self.draw_points > self.win_points {
+                self.win_points = default_win;
+                self.draw_points = default_draw;
+            }
+        }
+    }
+}
+
+/// How a participant is disposed in a round-robin final ranking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RankingDisposition {
+    /// Points count, but tournament regulations place the participant last
+    /// among ranked participants (Swiss-Manager status `+`).
+    CountedLast,
+    /// Results are retained but the participant is outside the final ranking
+    /// (Swiss-Manager status `-`).
+    UnrankedWithdrawn,
+}
+
 pub fn default_tiebreaks() -> Vec<TiebreakKey> {
     vec![
         TiebreakKey::Points,
@@ -220,6 +569,28 @@ pub fn default_tiebreaks() -> Vec<TiebreakKey> {
         TiebreakKey::Progress,
         TiebreakKey::Rating,
     ]
+}
+
+/// Default off-the-board sequence for pre-determined round-robin formats.
+/// FIDE 2026 Article 8 explicitly says Buchholz-family tie-breaks must not be
+/// used in round-robins, so the round-robin default uses encounter/result
+/// based criteria instead.
+pub fn default_round_robin_tiebreaks() -> Vec<TiebreakKey> {
+    vec![
+        TiebreakKey::Points,
+        TiebreakKey::DirectEncounter,
+        TiebreakKey::SonnebornBerger,
+        TiebreakKey::GamesWon,
+        TiebreakKey::Rating,
+    ]
+}
+
+pub fn default_tiebreaks_for_format(format: Format) -> Vec<TiebreakKey> {
+    if format.is_round_robin() {
+        default_round_robin_tiebreaks()
+    } else {
+        default_tiebreaks()
+    }
 }
 
 /// Administrative player fields used by Swiss-Manager-style workflows but
@@ -306,6 +677,9 @@ pub struct MoneyPrize {
 pub struct TournamentAdmin {
     #[serde(default = "default_tiebreaks")]
     pub tiebreaks: Vec<TiebreakKey>,
+    /// Federation/tournament-specific tie-break regulations.
+    #[serde(default)]
+    pub tiebreak_rules: TiebreakRules,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remarks: Option<String>,
     #[serde(default)]
@@ -329,6 +703,10 @@ pub struct TournamentAdmin {
     /// matchpoints | gamepoints for team Swiss pairing/standings.
     #[serde(default = "default_team_points")]
     pub team_points: String,
+    /// Board count needed to determine the game-points scoring scale in team
+    /// tournaments. `None` means one board for individual-like serialization.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_count: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub statusline: Option<String>,
     #[serde(default)]
@@ -356,6 +734,7 @@ impl Default for TournamentAdmin {
     fn default() -> Self {
         Self {
             tiebreaks: default_tiebreaks(),
+            tiebreak_rules: TiebreakRules::default(),
             remarks: None,
             sites: Vec::new(),
             round_dates: Vec::new(),
@@ -366,6 +745,7 @@ impl Default for TournamentAdmin {
             sorting: default_sorting(),
             check_board_order: false,
             team_points: default_team_points(),
+            board_count: None,
             statusline: None,
             min_games_board_list: 0,
             rating_categories: Vec::new(),
@@ -528,6 +908,33 @@ impl GameResultKind {
     }
 }
 
+/// Administrative origin of a bye. Article 16.2.1 covers pairing-allocated
+/// byes regardless of their configured score, while half/zero-point requested
+/// byes belong to Articles 16.2.3/16.2.5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ByeType {
+    PairingAllocated,
+    Requested,
+}
+
+impl ByeType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PairingAllocated => "pairing_allocated",
+            Self::Requested => "requested",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "pairing_allocated" | "pairing-allocated" | "pab" => Some(Self::PairingAllocated),
+            "requested" | "request" => Some(Self::Requested),
+            _ => None,
+        }
+    }
+}
+
 /// One completed (or pending) game for a player.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameRecord {
@@ -540,6 +947,10 @@ pub struct GameRecord {
     /// Whether the score was played or produced by a forfeit.
     #[serde(default)]
     pub kind: GameResultKind,
+    /// Administrative bye origin. `None` means a real game or legacy data;
+    /// legacy byes fall back to score-based Article 16 classification.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bye_type: Option<ByeType>,
     /// Optional PGN movetext in SAN form, without the final result token.
     #[serde(default)]
     pub moves: Option<String>,
@@ -590,8 +1001,24 @@ pub struct Standing {
     pub drawn: usize,
     pub lost: usize,
     pub rank: usize,
+    /// Round-robin withdrawal/status disposition. Absent means normally ranked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ranking_disposition: Option<RankingDisposition>,
     /// Values in the configured tournament tie-break order, useful for
     /// rendering user-selectable columns without recomputing them.
     #[serde(default)]
     pub tiebreak_values: Vec<f64>,
+}
+
+impl Standing {
+    /// Display rank used in final ranking lists. A `-` round-robin withdrawal
+    /// is outside the ranking even though the struct retains a deterministic
+    /// numeric ordering key for sorting/interchange.
+    pub fn rank_label(&self) -> String {
+        if self.ranking_disposition == Some(RankingDisposition::UnrankedWithdrawn) {
+            "-".to_string()
+        } else {
+            self.rank.to_string()
+        }
+    }
 }

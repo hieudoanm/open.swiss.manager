@@ -61,10 +61,20 @@ export const PairingsView: FC<PairingsViewProps> = ({
     [matches, activeRound]
   );
 
+  const participantNames = useMemo(
+    () =>
+      new Map(
+        participants.map((participant) => [participant.id, participant.name])
+      ),
+    [participants]
+  );
+  const activeParticipants = useMemo(
+    () => participants.filter((p) => p.active ?? true),
+    [participants]
+  );
+
   const name = (id: string | null) =>
-    id
-      ? (participants.find((p) => p.id === id)?.name ?? t('common.tbd'))
-      : t('common.tbd');
+    id ? (participantNames.get(id) ?? t('common.tbd')) : t('common.tbd');
 
   const persist = async (updated: Match) => {
     setSaving(updated.id);
@@ -83,8 +93,6 @@ export const PairingsView: FC<PairingsViewProps> = ({
       setSaving(null);
     }
   };
-
-  const activeParticipants = participants.filter((p) => p.active ?? true);
 
   const assignedElsewhere = (matchId: string): Set<string> =>
     new Set(

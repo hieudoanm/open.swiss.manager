@@ -165,6 +165,14 @@ export const toWasmPlayers = (
   const index = new Map(participants.map((p, i) => [p.id, i + 1]));
   const name = new Map(participants.map((p, i) => [i + 1, p.name]));
   const games = new Map<number, WasmGame[]>();
+  const pushGame = (playerIndex: number, game: WasmGame): void => {
+    const existing = games.get(playerIndex);
+    if (existing) {
+      existing.push(game);
+    } else {
+      games.set(playerIndex, [game]);
+    }
+  };
 
   for (const m of matches) {
     if (m.status !== 'completed' && m.status !== 'walkover') continue;
@@ -183,19 +191,16 @@ export const toWasmPlayers = (
         m.winnerId === m.participant1Id || m.status === 'walkover';
       const byePoints = explicitScore ?? (automaticWin ? winPoints : null);
       if (byePoints != null) {
-        games.set(w, [
-          ...(games.get(w) ?? []),
-          {
-            round: m.round,
-            opponent_id: -1,
-            opponent_name: 'BYE',
-            color: 'White',
-            points: byePoints,
-            // Generated null-participant slots are pairing-allocated byes;
-            // explicit manual bye assignments carry `requested` on the match.
-            bye_type: m.byeType ?? 'pairing_allocated',
-          },
-        ]);
+        pushGame(w, {
+          round: m.round,
+          opponent_id: -1,
+          opponent_name: 'BYE',
+          color: 'White',
+          points: byePoints,
+          // Generated null-participant slots are pairing-allocated byes;
+          // explicit manual bye assignments carry `requested` on the match.
+          bye_type: m.byeType ?? 'pairing_allocated',
+        });
       }
       continue;
     }
@@ -242,30 +247,24 @@ export const toWasmPlayers = (
       useEnteredGamePoints && hasP2Score
         ? (m.participant2Score as number)
         : fallbackP2Points;
-    games.set(w, [
-      ...(games.get(w) ?? []),
-      {
-        round: m.round,
-        opponent_id: b,
-        opponent_name: name.get(b) ?? '',
-        color: 'White',
-        points: p1Points,
-        kind,
-        moves: m.movesPgn?.trim() || undefined,
-      },
-    ]);
-    games.set(b, [
-      ...(games.get(b) ?? []),
-      {
-        round: m.round,
-        opponent_id: w,
-        opponent_name: name.get(w) ?? '',
-        color: 'Black',
-        points: p2Points,
-        kind,
-        moves: m.movesPgn?.trim() || undefined,
-      },
-    ]);
+    pushGame(w, {
+      round: m.round,
+      opponent_id: b,
+      opponent_name: name.get(b) ?? '',
+      color: 'White',
+      points: p1Points,
+      kind,
+      moves: m.movesPgn?.trim() || undefined,
+    });
+    pushGame(b, {
+      round: m.round,
+      opponent_id: w,
+      opponent_name: name.get(w) ?? '',
+      color: 'Black',
+      points: p2Points,
+      kind,
+      moves: m.movesPgn?.trim() || undefined,
+    });
   }
 
   return participants.map((p, i) => {

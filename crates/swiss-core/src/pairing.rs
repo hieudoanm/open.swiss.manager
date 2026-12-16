@@ -1,5 +1,5 @@
 use crate::types::{Acceleration, Color, GameResultKind, Pairing, TournamentPlayer};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Options affecting Swiss pairing. The defaults reproduce the standard,
 /// non-accelerated system with White as the round-one initial colour.
@@ -78,13 +78,6 @@ fn real_games(p: &TournamentPlayer) -> impl Iterator<Item = &crate::types::GameR
         .filter(|g| g.opponent_id != -1 && g.kind == GameResultKind::Played)
 }
 
-fn color_difference(p: &TournamentPlayer) -> i64 {
-    real_games(p).fold(0_i64, |diff, g| match g.color {
-        Color::White => diff + 1,
-        Color::Black => diff - 1,
-    })
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum PreferenceStrength {
     None,
@@ -99,53 +92,85 @@ struct ColorPreference {
     strength: PreferenceStrength,
 }
 
-fn color_preference(p: &TournamentPlayer) -> ColorPreference {
-    let games: Vec<_> = real_games(p).collect();
-    if games.is_empty() {
-        return ColorPreference {
+#[derive(Debug, Clone, Copy)]
+struct ColorHistory {
+    preference: ColorPreference,
+    diff: i64,
+    trailing_white: i64,
+    trailing_black: i64,
+}
+
+fn compute_color_history(p: &TournamentPlayer) -> ColorHistory {
+    let mut diff = 0_i64;
+    let mut count = 0_usize;
+    let mut last: Option<Color> = None;
+    let mut previous: Option<Color> = None;
+    let mut trailing_white = 0_i64;
+    let mut trailing_black = 0_i64;
+    for game in real_games(p) {
+        diff += match game.color {
+            Color::White => 1,
+            Color::Black => -1,
+        };
+        if game.color == Color::White {
+            trailing_white += 1;
+            trailing_black = 0;
+        } else {
+            trailing_black += 1;
+            trailing_white = 0;
+        }
+        previous = last;
+        last = Some(game.color);
+        count += 1;
+    }
+
+    let preference = if let Some(last_color) = last {
+        let last_two_same = count >= 2 && previous == Some(last_color);
+        if diff.abs() > 1 || last_two_same {
+            let color = if last_two_same {
+                last_color.other()
+            } else if diff > 0 {
+                Color::Black
+            } else {
+                Color::White
+            };
+            ColorPreference {
+                color: Some(color),
+                strength: PreferenceStrength::Absolute,
+            }
+        } else if diff == 1 {
+            ColorPreference {
+                color: Some(Color::Black),
+                strength: PreferenceStrength::Strong,
+            }
+        } else if diff == -1 {
+            ColorPreference {
+                color: Some(Color::White),
+                strength: PreferenceStrength::Strong,
+            }
+        } else {
+            ColorPreference {
+                color: Some(last_color.other()),
+                strength: PreferenceStrength::Mild,
+            }
+        }
+    } else {
+        ColorPreference {
             color: None,
             strength: PreferenceStrength::None,
-        };
-    }
+        }
+    };
 
-    let diff = color_difference(p);
-    let last_two_same =
-        games.len() >= 2 && games[games.len() - 1].color == games[games.len() - 2].color;
-    if diff.abs() > 1 || last_two_same {
-        let color = if last_two_same {
-            games[games.len() - 1].color.other()
-        } else if diff > 0 {
-            Color::Black
-        } else {
-            Color::White
-        };
-        return ColorPreference {
-            color: Some(color),
-            strength: PreferenceStrength::Absolute,
-        };
-    }
-
-    if diff == 1 {
-        return ColorPreference {
-            color: Some(Color::Black),
-            strength: PreferenceStrength::Strong,
-        };
-    }
-    if diff == -1 {
-        return ColorPreference {
-            color: Some(Color::White),
-            strength: PreferenceStrength::Strong,
-        };
-    }
-
-    ColorPreference {
-        color: games.last().map(|g| g.color.other()),
-        strength: PreferenceStrength::Mild,
+    ColorHistory {
+        preference,
+        diff,
+        trailing_white,
+        trailing_black,
     }
 }
 
-fn preference_miss(p: &TournamentPlayer, assigned: Color) -> i64 {
-    let pref = color_preference(p);
+fn preference_miss_history(history: &ColorHistory, assigned: Color) -> i64 {
+    let pref = history.preference;
     if pref.color.is_none_or(|c| c == assigned) {
         return 0;
     }
@@ -157,24 +182,34 @@ fn preference_miss(p: &TournamentPlayer, assigned: Color) -> i64 {
     }
 }
 
-fn would_exceed_color_limits(p: &TournamentPlayer, assigned: Color) -> i64 {
-    let diff = color_difference(p) + if assigned == Color::White { 1 } else { -1 };
-    let mut penalty = if diff.abs() > 2 { 25 } else { 0 };
-    let games: Vec<_> = real_games(p).collect();
-    if games.len() >= 2
-        && games[games.len() - 1].color == assigned
-        && games[games.len() - 2].color == assigned
-    {
-        penalty += 20;
+fn would_exceed_color_limits_history(history: &ColorHistory, assigned: Color) -> i64 {
+    let diff = history.diff + if assigned == Color::White { 1 } else { -1 };
+    let trailing_same = if assigned == Color::White {
+        history.trailing_white
+    } else {
+        history.trailing_black
+    };
+    // Flat penalties are enough to mark a violation, but they do not
+    // distinguish a first unavoidable colour error from repeatedly assigning
+    // that same error to one participant. Scale the penalty with severity so
+    // constrained brackets distribute unavoidable violations instead of
+    // producing pathological colour histories at very large scale.
+    let mut penalty = if diff.abs() > 2 {
+        25 * (diff.abs() - 2)
+    } else {
+        0
+    };
+    if trailing_same >= 2 {
+        penalty += 20 * (trailing_same - 1);
     }
     penalty
 }
 
-fn orientation_penalty(white: &TournamentPlayer, black: &TournamentPlayer) -> i64 {
-    preference_miss(white, Color::White)
-        + preference_miss(black, Color::Black)
-        + would_exceed_color_limits(white, Color::White)
-        + would_exceed_color_limits(black, Color::Black)
+fn orientation_penalty_histories(white: &ColorHistory, black: &ColorHistory) -> i64 {
+    preference_miss_history(white, Color::White)
+        + preference_miss_history(black, Color::Black)
+        + would_exceed_color_limits_history(white, Color::White)
+        + would_exceed_color_limits_history(black, Color::Black)
 }
 
 fn color_in_round(p: &TournamentPlayer, round: u32) -> Option<Color> {
@@ -185,9 +220,15 @@ fn color_in_round(p: &TournamentPlayer, round: u32) -> Option<Color> {
 /// strength dominates; exact ties use the latest round in which the players
 /// had opposite colours, then the higher-ranked player's preference, then TPN
 /// parity and the initial colour.
-fn choose_a_white(a: &TournamentPlayer, b: &TournamentPlayer, initial_color: Color) -> bool {
-    let a_white = orientation_penalty(a, b);
-    let b_white = orientation_penalty(b, a);
+fn choose_a_white_with_histories(
+    a: &TournamentPlayer,
+    b: &TournamentPlayer,
+    a_history: &ColorHistory,
+    b_history: &ColorHistory,
+    initial_color: Color,
+) -> bool {
+    let a_white = orientation_penalty_histories(a_history, b_history);
+    let b_white = orientation_penalty_histories(b_history, a_history);
     if a_white != b_white {
         return a_white < b_white;
     }
@@ -207,12 +248,10 @@ fn choose_a_white(a: &TournamentPlayer, b: &TournamentPlayer, initial_color: Col
         }
     }
 
-    let pref_a = color_preference(a);
-    if let Some(color) = pref_a.color {
+    if let Some(color) = a_history.preference.color {
         return color == Color::White;
     }
-    let pref_b = color_preference(b);
-    if let Some(color) = pref_b.color {
+    if let Some(color) = b_history.preference.color {
         return color == Color::Black;
     }
 
@@ -222,35 +261,105 @@ fn choose_a_white(a: &TournamentPlayer, b: &TournamentPlayer, initial_color: Col
     (initial_color == Color::White) == higher_gets_initial
 }
 
+fn color_orientation_with_histories(
+    a: &TournamentPlayer,
+    b: &TournamentPlayer,
+    a_history: &ColorHistory,
+    b_history: &ColorHistory,
+    initial_color: Color,
+) -> (bool, i64) {
+    let a_is_white = choose_a_white_with_histories(a, b, a_history, b_history, initial_color);
+    let penalty = if a_is_white {
+        orientation_penalty_histories(a_history, b_history)
+    } else {
+        orientation_penalty_histories(b_history, a_history)
+    };
+    (a_is_white, penalty)
+}
+
 fn color_orientation(
     a: &TournamentPlayer,
     b: &TournamentPlayer,
     initial_color: Color,
 ) -> (bool, i64) {
-    let a_is_white = choose_a_white(a, b, initial_color);
-    let penalty = if a_is_white {
-        orientation_penalty(a, b)
-    } else {
-        orientation_penalty(b, a)
-    };
-    (a_is_white, penalty)
+    let a_history = compute_color_history(a);
+    let b_history = compute_color_history(b);
+    color_orientation_with_histories(a, b, &a_history, &b_history, initial_color)
+}
+
+fn played_opponents(p: &TournamentPlayer) -> HashSet<i64> {
+    // A forfeit is not a played game for the absolute no-rematch criterion;
+    // the same players may be paired again later.
+    p.games
+        .iter()
+        .filter(|g| g.kind == GameResultKind::Played)
+        .map(|g| g.opponent_id)
+        .collect()
 }
 
 fn have_met(a: &TournamentPlayer, b_id: i64) -> bool {
-    // A forfeit is not a played game for the absolute no-rematch criterion;
-    // the same players may be paired again later.
     a.games
         .iter()
         .any(|g| g.opponent_id == b_id && g.kind == GameResultKind::Played)
 }
 
-fn incompatible_absolute_colors(a: &TournamentPlayer, b: &TournamentPlayer) -> bool {
-    let pa = color_preference(a);
-    let pb = color_preference(b);
-    pa.strength == PreferenceStrength::Absolute
-        && pb.strength == PreferenceStrength::Absolute
-        && pa.color.is_some()
-        && pa.color == pb.color
+/// Indexed pairing-pool analysis. Colour summaries and rematch bitsets are
+/// computed once per pool instead of rescanning game histories for every
+/// dynamic-programming state. This is especially important in the exact
+/// matcher, where the same candidate edge is considered in many masks.
+struct PoolAnalysis<'a> {
+    players: &'a [TournamentPlayer],
+    color_histories: Vec<ColorHistory>,
+    met: Vec<u64>,
+}
+
+impl<'a> PoolAnalysis<'a> {
+    fn new(players: &'a [TournamentPlayer]) -> Self {
+        let color_histories: Vec<_> = players.iter().map(compute_color_history).collect();
+        let opponents: Vec<_> = players.iter().map(played_opponents).collect();
+        let n = players.len();
+        let words = n.div_ceil(64);
+        let mut met = vec![0_u64; n * words];
+        for i in 0..n {
+            for j in (i + 1)..n {
+                let a_id = players[i].player.id;
+                let b_id = players[j].player.id;
+                if opponents[i].contains(&b_id) || opponents[j].contains(&a_id) {
+                    met[i * words + j / 64] |= 1_u64 << (j % 64);
+                    met[j * words + i / 64] |= 1_u64 << (i % 64);
+                }
+            }
+        }
+        Self {
+            players,
+            color_histories,
+            met,
+        }
+    }
+
+    fn has_met(&self, i: usize, j: usize) -> bool {
+        let words = self.players.len().div_ceil(64);
+        self.met[i * words + j / 64] & (1_u64 << (j % 64)) != 0
+    }
+
+    fn incompatible_absolute_colors(&self, i: usize, j: usize) -> bool {
+        let pa = self.color_histories[i].preference;
+        let pb = self.color_histories[j].preference;
+        pa.strength == PreferenceStrength::Absolute
+            && pb.strength == PreferenceStrength::Absolute
+            && pa.color.is_some()
+            && pa.color == pb.color
+    }
+
+    fn color_orientation(&self, i: usize, j: usize, initial_color: Color) -> (bool, i64) {
+        color_orientation_with_histories(
+            &self.players[i],
+            &self.players[j],
+            &self.color_histories[i],
+            &self.color_histories[j],
+            initial_color,
+        )
+    }
 }
 
 /// (hard violations, downfloat score penalty, colour penalty, shape penalty).
@@ -266,50 +375,68 @@ fn add_cost(a: Cost, b: Cost) -> Cost {
     (a.0 + b.0, a.1 + b.1, a.2 + b.2, a.3 + b.3)
 }
 
-fn pair_cost(pool: &[TournamentPlayer], i: usize, j: usize, initial_color: Color) -> Cost {
+fn pair_cost(analysis: &PoolAnalysis<'_>, i: usize, j: usize, initial_color: Color) -> Cost {
+    let pool = analysis.players;
     let a = &pool[i];
     let b = &pool[j];
-    let hard = i64::from(have_met(a, b.player.id) || have_met(b, a.player.id))
-        + i64::from(incompatible_absolute_colors(a, b));
-    let (_, color_penalty) = color_orientation(a, b, initial_color);
+    let hard =
+        i64::from(analysis.has_met(i, j)) + i64::from(analysis.incompatible_absolute_colors(i, j));
+    let (_, color_penalty) = analysis.color_orientation(i, j, initial_color);
     // In a homogeneous Dutch bracket the first half initially meets the second
     // half. Preferring distance `len/2` reproduces that structure while still
     // allowing the matcher to transpose pairings for colours/rematches.
     let ideal = (pool.len() / 2).max(1) as i64;
     let distance = (j as i64 - i as i64).abs();
-    let shape = (distance - ideal).abs() * 2;
+    // Index distance reproduces homogeneous-bracket transposition order.
+    // Add a modest explicit score-separation term for heterogeneous repair
+    // and downfloat pools so colour/shape conveniences cannot silently pair
+    // participants several score groups apart when a nearer opponent exists.
+    let score_separation = ((a.points - b.points).abs() * 50.0).round() as i64;
+    let shape = (distance - ideal).abs() * 2 + score_separation;
     (hard, 0, color_penalty, shape)
 }
 
-type MatchSolution = Option<(Cost, Vec<(usize, usize)>)>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MatchChoice {
+    Skip(usize),
+    Pair(usize),
+}
+
+/// Compact dynamic-programming decision table for the exact bracket matcher.
+/// The previous implementation stored the complete pair vector in every memo
+/// entry. Large events contain many small score brackets, and cloning those
+/// partial solutions made even a 16-player bracket disproportionately costly.
+type MatchDecision = Option<(Cost, MatchChoice)>;
 
 struct Matcher<'a> {
-    pool: &'a [TournamentPlayer],
+    analysis: PoolAnalysis<'a>,
     initial_color: Color,
-    memo: HashMap<(u32, bool), MatchSolution>,
+    memo: HashMap<(u32, bool), MatchDecision>,
 }
 
 impl<'a> Matcher<'a> {
     fn new(pool: &'a [TournamentPlayer], initial_color: Color) -> Self {
         Self {
-            pool,
+            analysis: PoolAnalysis::new(pool),
             initial_color,
             memo: HashMap::new(),
         }
     }
 
-    fn solve(&mut self, mask: u32, skipped: bool) -> Option<(Cost, Vec<(usize, usize)>)> {
+    fn solve(&mut self, mask: u32, skipped: bool) -> Option<(Cost, MatchChoice)> {
         if mask == 0 {
-            return Some((zero_cost(), Vec::new()));
+            // The terminal decision is never reconstructed; the marker index
+            // is only a compact placeholder for the dynamic-programming table.
+            return Some((zero_cost(), MatchChoice::Pair(usize::MAX)));
         }
         let key = (mask, skipped);
         if let Some(cached) = self.memo.get(&key) {
-            return cached.clone();
+            return *cached;
         }
 
-        let n = self.pool.len();
+        let n = self.analysis.players.len();
         let first = (0..n).find(|&i| mask & (1 << i) != 0)?;
-        let mut best: Option<(Cost, Vec<(usize, usize)>)> = None;
+        let mut best: Option<(Cost, MatchChoice)> = None;
 
         // In an odd bracket exactly one player remains as a downfloater. Every
         // candidate is considered: lower scores float first, and the tiny index
@@ -319,12 +446,12 @@ impl<'a> Matcher<'a> {
                 if mask & (1 << skip) == 0 {
                     continue;
                 }
-                let skip_penalty =
-                    (self.pool[skip].points * 1000.0).round() as i64 - skip.min(500) as i64;
-                if let Some((rest_cost, rest_pairs)) = self.solve(mask & !(1 << skip), true) {
+                let skip_penalty = (self.analysis.players[skip].points * 1000.0).round() as i64
+                    - skip.min(500) as i64;
+                if let Some((rest_cost, _)) = self.solve(mask & !(1 << skip), true) {
                     let cost = add_cost((0, skip_penalty, 0, 0), rest_cost);
                     if best.as_ref().is_none_or(|(best_cost, _)| cost < *best_cost) {
-                        best = Some((cost, rest_pairs));
+                        best = Some((cost, MatchChoice::Skip(skip)));
                     }
                 }
             }
@@ -335,20 +462,46 @@ impl<'a> Matcher<'a> {
                 continue;
             }
             let next_mask = mask & !(1 << first) & !(1 << other);
-            if let Some((rest_cost, mut rest_pairs)) = self.solve(next_mask, skipped) {
+            if let Some((rest_cost, _)) = self.solve(next_mask, skipped) {
                 let cost = add_cost(
-                    pair_cost(self.pool, first, other, self.initial_color),
+                    pair_cost(&self.analysis, first, other, self.initial_color),
                     rest_cost,
                 );
-                rest_pairs.push((first, other));
                 if best.as_ref().is_none_or(|(best_cost, _)| cost < *best_cost) {
-                    best = Some((cost, rest_pairs));
+                    best = Some((cost, MatchChoice::Pair(other)));
                 }
             }
         }
 
-        self.memo.insert(key, best.clone());
+        self.memo.insert(key, best);
         best
+    }
+
+    fn pairs(&mut self, mask: u32) -> Option<Vec<(usize, usize)>> {
+        self.solve(mask, false)?;
+        let mut current = mask;
+        let mut skipped = false;
+        let mut selected = Vec::new();
+        while current != 0 {
+            let (_, choice) = self.memo.get(&(current, skipped)).copied().flatten()?;
+            match choice {
+                MatchChoice::Skip(skip) => {
+                    current &= !(1 << skip);
+                    skipped = true;
+                }
+                MatchChoice::Pair(other) => {
+                    let first =
+                        (0..self.analysis.players.len()).find(|&i| current & (1 << i) != 0)?;
+                    selected.push((first, other));
+                    current &= !(1 << first) & !(1 << other);
+                }
+            }
+        }
+        // The recursive implementation appended a pair after solving the rest
+        // of the bracket. Reverse reconstruction order to preserve its exact
+        // deterministic output ordering.
+        selected.reverse();
+        Some(selected)
     }
 }
 
@@ -369,7 +522,7 @@ fn pair_pool_exact(
         (1_u32 << pool.len()) - 1
     };
     let mut matcher = Matcher::new(pool, initial_color);
-    let (_, pairs) = matcher.solve(mask, false)?;
+    let pairs = matcher.pairs(mask)?;
     let mut paired = vec![false; pool.len()];
     let mut out = Vec::new();
     for (i, j) in pairs {
@@ -392,12 +545,13 @@ fn pair_pool_greedy(
     initial_color: Color,
 ) -> (Vec<Pairing>, Vec<TournamentPlayer>) {
     let mut indexes: Vec<usize> = (0..pool.len()).collect();
+    let analysis = PoolAnalysis::new(pool);
     let mut out = Vec::new();
     while indexes.len() > 1 {
         let i = indexes.remove(0);
         let mut best: Option<(usize, Cost)> = None;
         for (pos, &j) in indexes.iter().enumerate() {
-            let cost = pair_cost(pool, i, j, initial_color);
+            let cost = pair_cost(&analysis, i, j, initial_color);
             if best.as_ref().is_none_or(|(_, old)| cost < *old) {
                 best = Some((pos, cost));
             }
@@ -456,11 +610,11 @@ fn emit_bye(p: &TournamentPlayer, round: u32) -> Pairing {
 /// an odd field the lowest seed receives the pairing-allocated bye. Board-one
 /// colour follows `initial_color`; colours alternate down the pairing list.
 fn pair_first_round(
-    players: &[TournamentPlayer],
+    players: Vec<TournamentPlayer>,
     round: u32,
     initial_color: Color,
 ) -> Vec<Pairing> {
-    let mut ordered = players.to_vec();
+    let mut ordered = players;
     sort_initial_order(&mut ordered);
     let mut bye_player: Option<TournamentPlayer> = None;
     if ordered.len() % 2 == 1 {
@@ -513,12 +667,127 @@ fn take_pairing_allocated_bye(players: &mut Vec<TournamentPlayer>) -> Option<Tou
     Some(players.remove(index))
 }
 
-fn pair_score_groups(
+fn ids_have_met(players: &HashMap<i64, &TournamentPlayer>, a: i64, b: i64) -> bool {
+    players.get(&a).is_some_and(|player| have_met(player, b))
+        || players.get(&b).is_some_and(|player| have_met(player, a))
+}
+
+/// Deterministically repair rematches left by bracket-local matching. The
+/// Dutch system allows transpositions/downfloats across neighbouring score
+/// brackets. Re-pairing a small local window with the exact matcher preserves
+/// score locality much better than exchanging partners with an arbitrarily
+/// distant board, while still giving the matcher enough freedom to eliminate
+/// a rematch when a compliant nearby configuration exists. Byes are not moved.
+fn repair_rematches(
     players: &[TournamentPlayer],
+    pairs: &mut [Pairing],
+    round: u32,
+    initial_color: Color,
+) {
+    let by_id: HashMap<i64, &TournamentPlayer> = players
+        .iter()
+        .map(|player| (player.player.id, player))
+        .collect();
+    let rematches_in = |indices: &[usize], pairs: &[Pairing]| -> usize {
+        indices
+            .iter()
+            .filter(|index| !pairs[**index].bye)
+            .filter(|index| {
+                let a = pairs[**index].white_id.expect("non-bye white");
+                let b = pairs[**index].black_id.expect("non-bye black");
+                ids_have_met(&by_id, a, b)
+            })
+            .count()
+    };
+
+    for _ in 0..pairs.len() {
+        let mut changed = false;
+        for index in 0..pairs.len() {
+            if pairs[index].bye {
+                continue;
+            }
+            let a = pairs[index].white_id.expect("non-bye white");
+            let b = pairs[index].black_id.expect("non-bye black");
+            if !ids_have_met(&by_id, a, b) {
+                continue;
+            }
+
+            // Use up to eight neighbouring non-bye boards (sixteen players),
+            // the exact matcher's supported upper bound. Pairings are ordered
+            // by score bracket, so this window normally stays within the same
+            // or immediately adjacent score groups.
+            let mut indices = vec![index];
+            let mut left = index;
+            let mut right = index + 1;
+            while indices.len() < 8 && (left > 0 || right < pairs.len()) {
+                if left > 0 {
+                    left -= 1;
+                    if !pairs[left].bye {
+                        indices.push(left);
+                    }
+                }
+                if indices.len() < 8 && right < pairs.len() {
+                    if !pairs[right].bye {
+                        indices.push(right);
+                    }
+                    right += 1;
+                }
+            }
+            indices.sort_unstable();
+            if indices.len() < 2 {
+                continue;
+            }
+            let before = rematches_in(&indices, pairs);
+            if before == 0 {
+                continue;
+            }
+
+            let mut pool: Vec<TournamentPlayer> = indices
+                .iter()
+                .flat_map(|pair_index| {
+                    [pairs[*pair_index].white_id, pairs[*pair_index].black_id]
+                        .into_iter()
+                        .flatten()
+                })
+                .filter_map(|id| by_id.get(&id).map(|player| (*player).clone()))
+                .collect();
+            if pool.len() != indices.len() * 2 || pool.len() > 16 {
+                continue;
+            }
+            sort_pairing_order(&mut pool);
+            let Some((repaired, leftovers)) = pair_pool_exact(&pool, round, initial_color) else {
+                continue;
+            };
+            if !leftovers.is_empty() || repaired.len() != indices.len() {
+                continue;
+            }
+            let after = repaired
+                .iter()
+                .filter(|pair| {
+                    let white = pair.white_id.expect("non-bye white");
+                    let black = pair.black_id.expect("non-bye black");
+                    ids_have_met(&by_id, white, black)
+                })
+                .count();
+            if after >= before {
+                continue;
+            }
+            for (pair_index, repaired_pair) in indices.iter().zip(repaired) {
+                pairs[*pair_index] = repaired_pair;
+            }
+            changed = true;
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
+fn pair_score_groups(
+    mut active: Vec<TournamentPlayer>,
     round: u32,
     initial_color: Color,
 ) -> Vec<Pairing> {
-    let mut active = players.to_vec();
     sort_pairing_order(&mut active);
     let pab = take_pairing_allocated_bye(&mut active);
 
@@ -641,13 +910,26 @@ pub fn pair_round_with_options(
         return Vec::new();
     }
     if round == 1 && options.acceleration == Acceleration::None {
-        return pair_first_round(&active, round, options.initial_color);
+        return pair_first_round(active, round, options.initial_color);
     }
     let pairing_players = match options.acceleration {
         Acceleration::None => active,
         Acceleration::Baku => apply_baku(&active, round, options.total_rounds, options.win_points),
     };
-    pair_score_groups(&pairing_players, round, options.initial_color)
+    // Baku virtual points affect score ordering/separation but are never
+    // written back to real tournament history. Retain that adjusted view for
+    // rematch repair as well; non-accelerated events can use the original
+    // player slice without another large clone.
+    let accelerated_players =
+        (options.acceleration == Acceleration::Baku).then(|| pairing_players.clone());
+    let mut pairs = pair_score_groups(pairing_players, round, options.initial_color);
+    repair_rematches(
+        accelerated_players.as_deref().unwrap_or(players),
+        &mut pairs,
+        round,
+        options.initial_color,
+    );
+    pairs
 }
 
 /// Circle-method round-robin schedule (n-1 rounds even, n rounds odd).

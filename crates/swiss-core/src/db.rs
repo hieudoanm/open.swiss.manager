@@ -141,6 +141,8 @@ impl Store {
                federation TEXT, sex TEXT, birth_date TEXT, club TEXT,
                national_id TEXT, admin_json TEXT,
                FOREIGN KEY(list_id) REFERENCES rating_lists(id));
+             CREATE INDEX IF NOT EXISTS idx_players_tournament_seed ON players(tournament_id, seed);
+             CREATE INDEX IF NOT EXISTS idx_players_lower_name ON players(tournament_id, lower(name));
              CREATE INDEX IF NOT EXISTS idx_rating_entries_name ON rating_entries(name);
              CREATE INDEX IF NOT EXISTS idx_rating_entries_fide ON rating_entries(fide_id);
              CREATE INDEX IF NOT EXISTS idx_rating_entries_national ON rating_entries(national_id)",
@@ -1127,6 +1129,21 @@ impl Store {
     }
 
     /// Record a played result for a pairing in `round`.
+    /// Resolve the first player with a case-insensitive ASCII name match.
+    /// This mirrors the historical in-memory `eq_ignore_ascii_case` search
+    /// (players are ordered by id) without loading the complete participant
+    /// list for every entered result — an important linear-to-constant
+    /// improvement in thousand-player events.
+    fn player_id_by_name(&self, tid: i64, name: &str) -> Result<Option<i64>> {
+        use rusqlite::OptionalExtension;
+        let mut statement = self.conn.prepare_cached(
+            "SELECT id FROM players WHERE tournament_id=?1 AND lower(name)=lower(?2) ORDER BY id LIMIT 1",
+        )?;
+        Ok(statement
+            .query_row(params![tid, name], |row| row.get(0))
+            .optional()?)
+    }
+
     /// score: 1 | 0.5 | 0 from White's perspective.
     pub fn record_result(
         &self,
@@ -1204,19 +1221,8 @@ impl Store {
             bail!("score does not match forfeit result kind");
         }
         let result = kind.stored_result(score);
-        let names: Vec<(i64, String)> = self
-            .players(tid)?
-            .into_iter()
-            .map(|p| (p.id, p.name))
-            .collect();
-        let wid = names
-            .iter()
-            .find(|(_, n)| n.eq_ignore_ascii_case(white))
-            .map(|(i, _)| *i);
-        let bid = names
-            .iter()
-            .find(|(_, n)| n.eq_ignore_ascii_case(black))
-            .map(|(i, _)| *i);
+        let wid = self.player_id_by_name(tid, white)?;
+        let bid = self.player_id_by_name(tid, black)?;
         let (wid, bid) = match (wid, bid) {
             (Some(w), Some(b)) => (w, b),
             _ => bail!("player not found (white={:?} black={:?})", white, black),
@@ -1245,10 +1251,19 @@ impl Store {
         let (white_points, black_points) = explicit_points
             .map(|(white, black)| (Some(white), Some(black)))
             .unwrap_or((None, None));
-        let n = self.conn.execute(
+        let mut update = self.conn.prepare_cached(
             "UPDATE games SET result=?4, moves=?6, white_points=?7, black_points=?8 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?5",
-            params![tid, round as i64, wid, result, bid, moves, white_points, black_points],
         )?;
+        let n = update.execute(params![
+            tid,
+            round as i64,
+            wid,
+            result,
+            bid,
+            moves,
+            white_points,
+            black_points
+        ])?;
         if n == 0 {
             bail!("no pairing for {} vs {} in round {}", white, black, round);
         }
@@ -1267,19 +1282,25 @@ impl Store {
         score: f64,
         kind: GameResultKind,
     ) -> Result<()> {
-        let players = self.players(tid)?;
-        let white = players
-            .iter()
-            .find(|p| p.seed == Some(white_seed))
+        use rusqlite::OptionalExtension;
+        let player_by_seed = |seed: i64| -> Result<Option<i64>> {
+            Ok(self
+                .conn
+                .query_row(
+                    "SELECT id FROM players WHERE tournament_id=?1 AND seed=?2 ORDER BY id LIMIT 1",
+                    params![tid, seed],
+                    |row| row.get(0),
+                )
+                .optional()?)
+        };
+        let white = player_by_seed(white_seed)?
             .ok_or_else(|| anyhow::anyhow!("no player with starting number {}", white_seed))?;
-        let black = players
-            .iter()
-            .find(|p| p.seed == Some(black_seed))
+        let black = player_by_seed(black_seed)?
             .ok_or_else(|| anyhow::anyhow!("no player with starting number {}", black_seed))?;
         let result = kind.stored_result(score);
         let n = self.conn.execute(
             "UPDATE games SET result=?4 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?5",
-            params![tid, round as i64, white.id, result, black.id],
+            params![tid, round as i64, white, result, black],
         )?;
         if n == 0 {
             bail!(

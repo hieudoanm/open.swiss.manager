@@ -100,7 +100,7 @@ export function pair_round_options_json(
 ): string;
 
 /**
- * Adjust PGN metadata against a tournament and return normalized PGN text.
+ * Adjust PGN metadata against a tournament and return annotation-preserving PGN text.
  */
 export function pgn_adjust_text(
   meta_json: string,
@@ -110,14 +110,39 @@ export function pgn_adjust_text(
 ): string;
 
 /**
- * Serialize completed games as result-only PGN.
+ * Build a structured, validated PGN import plan against tournament game
+ * histories (including pending pairings when supplied by the caller).
+ */
+export function pgn_import_plan_json(
+  players_json: string,
+  input: string,
+  lenient: boolean
+): string;
+
+/**
+ * Serialize completed games as annotation-preserving PGN.
  */
 export function pgn_json(meta_json: string, players_json: string): string;
 
 /**
- * Parse PGN into normalized game/tag JSON for offline import workflows.
+ * Parse and validate PGN into annotation-preserving game/tag JSON.
  */
 export function pgn_parse_json(input: string): string;
+
+/**
+ * Validate standalone movetext against an externally supplied tournament
+ * result and return the structured game/diagnostics as JSON.
+ */
+export function pgn_validate_movetext_for_result_json(
+  input: string,
+  expected_result: string
+): string;
+
+/**
+ * Validate one standalone movetext fragment and return its structured game,
+ * diagnostics, and canonical annotation-preserving text as JSON.
+ */
+export function pgn_validate_movetext_json(input: string): string;
 
 /**
  * Generate round-specific professional print layouts.
@@ -308,6 +333,13 @@ export interface InitOutput {
     f: number,
     g: number
   ) => [number, number, number, number];
+  readonly pgn_import_plan_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number
+  ) => [number, number, number, number];
   readonly pgn_json: (
     a: number,
     b: number,
@@ -315,6 +347,16 @@ export interface InitOutput {
     d: number
   ) => [number, number, number, number];
   readonly pgn_parse_json: (
+    a: number,
+    b: number
+  ) => [number, number, number, number];
+  readonly pgn_validate_movetext_for_result_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number
+  ) => [number, number, number, number];
+  readonly pgn_validate_movetext_json: (
     a: number,
     b: number
   ) => [number, number, number, number];

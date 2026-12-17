@@ -1,5 +1,6 @@
 import type { FC } from 'react';
 import { useI18n } from '@/lib/i18n';
+import type { SwissPgnDiagnostic } from '@/lib/swiss-types';
 
 interface ScoreEditorProps {
   score1: string;
@@ -10,6 +11,7 @@ interface ScoreEditorProps {
   onMovesPgnChange: (value: string) => void;
   onSave: () => void;
   saving: boolean;
+  diagnostics: SwissPgnDiagnostic[];
 }
 
 export const ScoreEditor: FC<ScoreEditorProps> = ({
@@ -21,6 +23,7 @@ export const ScoreEditor: FC<ScoreEditorProps> = ({
   onMovesPgnChange,
   onSave,
   saving,
+  diagnostics,
 }) => {
   const { t } = useI18n();
   return (
@@ -67,6 +70,30 @@ export const ScoreEditor: FC<ScoreEditorProps> = ({
         <span className="label-text-alt text-base-content/50 mt-1">
           {t('match.movesPgnHint')}
         </span>
+        {diagnostics.length > 0 ? (
+          <div className="mt-2 space-y-1" aria-live="polite">
+            {diagnostics.slice(0, 4).map((diagnostic, index) => (
+              <p
+                key={index}
+                className={
+                  diagnostic.severity === 'error'
+                    ? 'text-error text-xs'
+                    : 'text-warning text-xs'
+                }>
+                {diagnostic.severity} {diagnostic.line}:{diagnostic.column}
+                {diagnostic.context ? ` [${diagnostic.context}]` : ''}:{' '}
+                {diagnostic.message}
+              </p>
+            ))}
+            {diagnostics.length > 4 ? (
+              <p className="text-base-content/60 text-xs">
+                {t('match.pgnFurtherDiagnostics', {
+                  count: String(diagnostics.length - 4),
+                })}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </label>
     </div>
   );

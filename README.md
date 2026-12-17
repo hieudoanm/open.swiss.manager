@@ -35,7 +35,7 @@ OpenSwissManager is an open-source alternative to [swiss-manager.at](https://swi
 - **Administrative print repertoire** — alphabetical and starting-rank lists, pairing/result lists, Swiss and round-robin cross-tables, match cards, category/prize-allocation lists, prize audits and certificates, pairing checklists, team-composition and board-performance lists, team board-order validation, indicative title-norm tables, and batch printing.
 - **Offline tournament state** — implementation-neutral JSON export/import, deterministic merge with player-ID remapping, human-readable diffs, and desktop/CLI round-trips without a live service.
 - **Scale validation** — automated stress/regression coverage for a 2,000-player/23-round Swiss simulation, large team events, 150-round round-robin calendars, pairing validity invariants, SQLite result entry/standings recalculation, administrative reports, offline packages, indexed rating refresh, large desktop participant/pairing rendering, and end-to-end desktop report generation.
-- **PGN utilities** — SAN movetext recording, PGN export/import into matching pairings, comment/variation normalization, metadata correction against tournament data, and multi-game parsing.
+- **PGN utilities** — annotation-preserving parsing/export of comments, rest-of-line comments, NAGs, suffix annotations, symbols, and recursive variations; legal chess move generation with SAN, ambiguity, check/checkmate, en-passant, promotion, castling, and FEN validation; strict/lenient multi-game import into matching pairings; metadata correction; duplicate/reversed-color/result/round mismatch diagnostics; and validated desktop movetext entry.
 - **SQLite storage** — All tournaments, players, rounds, and games are persisted in a single SQLite database (`swiss-manager.db` by default, configurable via `--db`).
 - **CLI (`swiss-manager`)** — Fast static Rust binary for tournament administration, rating lists, offline state, PGN workflows, pairing/results/standings, reports, and JSON/TRF/XML/PGN export.
 - **Desktop app** — Cross-platform Tauri 2 + Next.js 16 application backed by SQLite via `tauri-plugin-sql`, with manual pairing/bye controls, walkovers/double forfeits, withdrawal/re-entry, participant chess/federation metadata editing, local rating-library search/import, configurable tournament templates, report downloads/printing/batch printing, offline-state synchronization, PGN import/adjustment, chess-results round-HTML synchronization, cross-window data refresh, tournament cloning/splitting, and a 40-language machine-assisted UI catalogue with English fallback for untranslated specialist chess-administration strings.
@@ -173,12 +173,13 @@ Options:
 | `export-state`              | Export the complete implementation-neutral offline tournament package                                        |
 | `import-state`              | Import an offline tournament-state package as a new tournament                                               |
 | `diff-state`                | Compare local state with an offline package without changing data                                            |
-| `import-pgn`                | Import SAN movetext from PGN into matching existing pairings                                                 |
-| `adjust-pgn`                | Correct PGN metadata/results against tournament data and print normalized PGN                                |
+| `validate-pgn`              | Validate multi-game PGN structure, annotations, FEN positions, and SAN moves with line/column diagnostics    |
+| `import-pgn`                | Strictly or leniently import validated annotation-preserving movetext into matching existing pairings        |
+| `adjust-pgn`                | Correct PGN metadata/results against tournament data and print annotation-preserving PGN                     |
 | `export-trf`                | Export tournament as FIDE TRF16 fixed-width text                                                             |
 | `report`                    | Print text, detailed HTML/Excel, administrative, prize, validation, DWZ, ECF, pairing-sheet, or slip reports |
 | `prizes`                    | Allocate configured prizes and print either the recipient table or complete allocation/audit JSON            |
-| `export-pgn`                | Export completed games as PGN, including recorded SAN movetext                                               |
+| `export-pgn`                | Export completed games as annotation-preserving PGN, including recorded SAN movetext                         |
 | `export-swiss-manager-xml`  | Export documented Swiss-Manager player or result XML interchange data                                        |
 | `export-chess-results-xml`  | Export one round in the chess-results.com result-upload XML shape                                            |
 | `download-chess-results`    | Download public chess-results round results and merge them into matching local pairings                      |
@@ -243,7 +244,18 @@ swiss-manager diff-state 1 tournament-state.json
 swiss-manager import-state tournament-state.json
 ```
 
-PGN workflows are offline as well: `import-pgn` copies movetext into matching existing pairings, while `adjust-pgn` normalizes external PGN metadata/results against tournament data without requiring a live game database.
+PGN workflows are offline as well and do not flatten game annotations. The parser preserves brace/rest-of-line comments, NAGs, suffix annotations, common assessment symbols, recursive variations, move numbers, escaped tag values, and multi-game databases; byte-order marks and percent escape lines are accepted as container data. SAN is validated against a legal chess position rather than treated as plain text: the engine handles ordinary legal move generation, castling, en passant, promotion, ambiguity/disambiguation, check/checkmate markers, move-number consistency, terminal checkmate/stalemate results, and structural FEN validation. Diagnostics carry line and column positions where practical.
+
+```sh
+swiss-manager validate-pgn games.pgn
+swiss-manager import-pgn 1 games.pgn           # strict: reject invalid/mismatched games
+swiss-manager import-pgn 1 games.pgn --lenient # import matching games despite validation errors
+swiss-manager import-pgn 1 games.pgn --overwrite # explicitly replace existing annotated movetext
+swiss-manager adjust-pgn 1 games.pgn > adjusted.pgn
+swiss-manager export-pgn 1 > tournament.pgn
+```
+
+Generated PGN uses deterministic tag ordering and token-boundary line wrapping without splitting brace comments or moving text onto the wrong side of newline-sensitive rest-of-line comments. Strict `import-pgn` rejects games with PGN/SAN errors or tournament-data mismatches. Lenient mode still reports those problems but imports games that can be matched safely. In both modes the importer detects duplicate games, unknown or ambiguous roster names, reversed colors, missing/incorrect rounds, ambiguous repeated pairings, and conflicts with already recorded tournament results. Only movetext matched to an existing oriented pairing is stored; result-only games cannot overwrite existing movetext. Pairings that already contain movetext are skipped unless the CLI `--overwrite` flag or the desktop overwrite checkbox is explicitly enabled, preventing accidental loss of existing comments/variations/NAGs. Comments, variations, NAGs, and annotations round-trip through import/export. `adjust-pgn` corrects authoritative pairing and tournament metadata (event, site, dates, names, round, ratings, and result) for matched games without stripping annotations; unmatched games are retained and receive only missing defaults. The desktop Reports tab shows the same validation plan before/while merging games, including ready, rejected, duplicate, warning, overwrite, and local-update-failure details. The desktop score editor validates entered SAN continuously, checks it against the entered game result, and refuses to silently save illegal movetext. CLI `result --moves` applies the same validation before storage, and recording or correcting a result does not erase movetext that was imported separately.
 
 ## chess-results.com workflow
 

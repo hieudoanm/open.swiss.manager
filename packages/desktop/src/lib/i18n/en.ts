@@ -139,6 +139,7 @@ export const en = {
   'match.movesPgn': 'Moves (PGN/SAN)',
   'match.movesPgnHint':
     'Optional movetext included in PGN export; the final result is added automatically.',
+  'match.pgnFurtherDiagnostics': '… {count} further diagnostic(s)',
   'match.sets': 'Games',
   'match.winner': 'Winner',
   'match.walkoverFor': 'Walkover for',
@@ -394,10 +395,20 @@ export const en = {
   'tournament.report.title-norms': 'Title-norm report',
   'tournament.pgnWorkflow': 'PGN import and adjustment',
   'tournament.pgnWorkflowHelp':
-    'Import external PGN games, match them to tournament pairings by player names/round, merge movetext into local games, and download normalized tournament-adjusted PGN.',
+    'Import external PGN games, validate SAN against chess rules, match them to tournament pairings by player names/round, merge annotation-preserving movetext into local games, and download tournament-adjusted PGN.',
   'tournament.importPgn': 'Import/adjust PGN',
   'tournament.pgnImportDone':
     'Merged movetext for {count} of {games} PGN games; adjusted PGN downloaded',
+  'tournament.pgnLenientMode':
+    'Lenient mode (import despite validation errors)',
+  'tournament.pgnOverwriteMode': 'Overwrite existing movetext',
+  'tournament.pgnValidationSummary':
+    'PGN validation: {total} games, {ready} ready, {imported} imported, {invalid} invalid, {mismatched} mismatched, {duplicates} duplicate, {noMovetext} without movetext',
+  'tournament.pgnOverwriteSkipped': ', {count} existing movetext skipped',
+  'tournament.pgnLocalUpdateFailures': ', {count} local update failures',
+  'tournament.pgnGame': 'Game',
+  'tournament.pgnOverwriteExisting': 'existing moves present',
+  'tournament.pgnFurtherDiagnostics': '… {count} further diagnostic(s)',
   'tournament.offlineState': 'Offline tournament synchronization',
   'tournament.offlineStateHelp':
     'Export or import a complete implementation-neutral tournament-state package. Importing deterministically merges results, movetext, and missing player metadata without a live service.',

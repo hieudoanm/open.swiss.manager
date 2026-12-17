@@ -394,3 +394,62 @@ export interface SwissImportedPlayer {
   status?: string | null;
   source?: string | null;
 }
+
+export type SwissPgnSeverity = 'error' | 'warning';
+
+export interface SwissPgnDiagnostic {
+  severity: SwissPgnSeverity;
+  message: string;
+  line: number;
+  column: number;
+  context?: string | null;
+}
+
+export type SwissPgnImportStatus =
+  | 'ready'
+  | 'rejected_invalid'
+  | 'rejected_mismatch'
+  | 'duplicate'
+  | 'unmatched_players'
+  | 'unmatched_pairing'
+  | 'ambiguous_pairing'
+  | 'no_movetext';
+
+export interface SwissPgnImportPlanItem {
+  game_index: number;
+  white: string;
+  black: string;
+  round?: number | null;
+  white_id?: number | null;
+  black_id?: number | null;
+  target_round?: number | null;
+  movetext: string;
+  result: string;
+  status: SwissPgnImportStatus;
+  reason?: string | null;
+  overwrite_existing: boolean;
+  error_count: number;
+  warning_count: number;
+  diagnostics: SwissPgnDiagnostic[];
+}
+
+export interface SwissPgnImportPlan {
+  total_games: number;
+  ready: number;
+  rejected_invalid: number;
+  rejected_mismatch: number;
+  duplicates: number;
+  unmatched_players: number;
+  unmatched_pairings: number;
+  ambiguous_pairings: number;
+  no_movetext: number;
+  items: SwissPgnImportPlanItem[];
+}
+
+export interface SwissValidatedMovetext {
+  tags: Record<string, string>;
+  movetext: string;
+  result: string;
+  diagnostics: SwissPgnDiagnostic[];
+  valid: boolean;
+}

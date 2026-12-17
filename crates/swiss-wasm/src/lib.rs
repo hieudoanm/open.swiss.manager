@@ -196,13 +196,52 @@ pub fn prize_allocation_json(meta_json: &str, players_json: &str) -> Result<Stri
     to_json(&swiss_core::prizes::allocate_prizes(&meta, &players))
 }
 
-/// Parse PGN into normalized game/tag JSON for offline import workflows.
+/// Parse and validate PGN into annotation-preserving game/tag JSON.
 #[wasm_bindgen]
 pub fn pgn_parse_json(input: &str) -> Result<String, JsValue> {
     to_json(&swiss_core::pgn::parse_pgn(input))
 }
 
-/// Adjust PGN metadata against a tournament and return normalized PGN text.
+/// Validate one standalone movetext fragment and return its structured game,
+/// diagnostics, and canonical annotation-preserving text as JSON.
+#[wasm_bindgen]
+pub fn pgn_validate_movetext_json(input: &str) -> Result<String, JsValue> {
+    to_json(&swiss_core::pgn::validate_movetext(input))
+}
+
+/// Validate standalone movetext against an externally supplied tournament
+/// result and return the structured game/diagnostics as JSON.
+#[wasm_bindgen]
+pub fn pgn_validate_movetext_for_result_json(
+    input: &str,
+    expected_result: &str,
+) -> Result<String, JsValue> {
+    let expected = (!expected_result.trim().is_empty()).then_some(expected_result);
+    to_json(&swiss_core::pgn::validate_movetext_for_result(
+        input, expected,
+    ))
+}
+
+/// Build a structured, validated PGN import plan against tournament game
+/// histories (including pending pairings when supplied by the caller).
+#[wasm_bindgen]
+pub fn pgn_import_plan_json(
+    players_json: &str,
+    input: &str,
+    lenient: bool,
+) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let mode = if lenient {
+        swiss_core::pgn::PgnImportMode::Lenient
+    } else {
+        swiss_core::pgn::PgnImportMode::Strict
+    };
+    to_json(&swiss_core::pgn::parse_and_plan_pgn_import(
+        &players, input, mode,
+    ))
+}
+
+/// Adjust PGN metadata against a tournament and return annotation-preserving PGN text.
 #[wasm_bindgen]
 pub fn pgn_adjust_text(
     meta_json: &str,
@@ -368,7 +407,7 @@ pub fn trf16_json(meta_json: &str, players_json: &str) -> Result<String, JsValue
     ))
 }
 
-/// Serialize completed games as result-only PGN.
+/// Serialize completed games as annotation-preserving PGN.
 #[wasm_bindgen]
 pub fn pgn_json(meta_json: &str, players_json: &str) -> Result<String, JsValue> {
     let players = load_players(players_json)?;

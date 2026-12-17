@@ -14,6 +14,8 @@ import type {
   SwissTiebreakKey,
   SwissTiebreakRules,
   SwissPrizeAllocationReport,
+  SwissPgnImportPlan,
+  SwissValidatedMovetext,
   SwissTournamentMeta,
   SwissTournamentPlayer,
 } from './swiss-types';
@@ -40,7 +42,10 @@ import init, {
   offline_package_with_options_json,
   pgn_adjust_text,
   pgn_json,
+  pgn_import_plan_json,
   pgn_parse_json,
+  pgn_validate_movetext_for_result_json,
+  pgn_validate_movetext_json,
   print_layout_json,
   prize_allocation_json,
   resolve_slot_json,
@@ -57,6 +62,8 @@ import init, {
 export type {
   SwissFormat,
   SwissPrizeAllocationReport,
+  SwissPgnImportPlan,
+  SwissValidatedMovetext,
   SwissSchedule,
   SwissScheduleOpts,
   SwissSlot,
@@ -341,6 +348,7 @@ const toWasmPlayersWithPending = (
       color: 'White',
       points: 0,
       kind: 'pending',
+      moves: m.movesPgn?.trim() || undefined,
     });
     blackPlayer.games.push({
       round: m.round,
@@ -349,6 +357,7 @@ const toWasmPlayersWithPending = (
       color: 'Black',
       points: 0,
       kind: 'pending',
+      moves: m.movesPgn?.trim() || undefined,
     });
   }
   return players;
@@ -372,6 +381,25 @@ export const playersJson = (
 ): string =>
   JSON.stringify(
     toWasmPlayers(
+      participants,
+      matches,
+      groupName,
+      teamMatchPoints,
+      scoringScale
+    )
+  );
+
+/// JSON string of TournamentPlayer[] including pending pairings. PGN import
+/// needs pending fixtures because movetext is usually imported before results.
+export const playersJsonWithPending = (
+  participants: AppParticipant[],
+  matches: AppMatch[],
+  groupName?: (groupId: string) => string | undefined,
+  teamMatchPoints: SwissTeamPointScoring = false,
+  scoringScale?: SwissScoringScale
+): string =>
+  JSON.stringify(
+    toWasmPlayersWithPending(
       participants,
       matches,
       groupName,
@@ -1116,6 +1144,65 @@ export const swissParsePgn = async (input: string): Promise<unknown[]> => {
   return JSON.parse(pgn_parse_json(input)) as unknown[];
 };
 
+/// Validate standalone movetext entered in the desktop UI. Empty input is
+/// valid and produces no diagnostics.
+export const swissValidateMovetext = async (
+  input: string,
+  expectedResult?: '1-0' | '0-1' | '1/2-1/2' | '*'
+): Promise<SwissValidatedMovetext> => {
+  if (!input.trim()) {
+    return {
+      tags: {},
+      movetext: '',
+      result: expectedResult ?? '*',
+      diagnostics: [],
+      valid: true,
+    };
+  }
+  await ensureWasm();
+  const raw = expectedResult
+    ? pgn_validate_movetext_for_result_json(input, expectedResult)
+    : pgn_validate_movetext_json(input);
+  const parsed = JSON.parse(raw) as
+    | (Partial<SwissValidatedMovetext> &
+        Pick<SwissValidatedMovetext, 'movetext'>)
+    | null;
+  return {
+    tags: parsed?.tags ?? {},
+    movetext: parsed?.movetext ?? input,
+    result: parsed?.result ?? expectedResult ?? '*',
+    diagnostics: parsed?.diagnostics ?? [],
+    valid: parsed?.valid ?? true,
+  };
+};
+
+/// Validate PGN and build a non-mutating tournament import plan. The WASM
+/// ids are one-based positions in the supplied participant array.
+export const swissPlanPgnImport = async (
+  participants: AppParticipant[],
+  matches: AppMatch[],
+  input: string,
+  lenient = false,
+  groupName?: (groupId: string) => string | undefined,
+  teamMatchPoints: SwissTeamPointScoring = false,
+  scoringScale?: SwissScoringScale
+): Promise<SwissPgnImportPlan> => {
+  await ensureWasm();
+  return JSON.parse(
+    pgn_import_plan_json(
+      playersJsonWithPending(
+        participants,
+        matches,
+        groupName,
+        teamMatchPoints,
+        scoringScale
+      ),
+      input,
+      lenient
+    )
+  ) as SwissPgnImportPlan;
+};
+
 /// Adjust external PGN metadata against the current tournament.
 export const swissAdjustPgn = async (
   tournament: import('@/types').Tournament,
@@ -1129,7 +1216,7 @@ export const swissAdjustPgn = async (
   await ensureWasm();
   return pgn_adjust_text(
     JSON.stringify(swissTournamentMeta(tournament, format)),
-    playersJson(
+    playersJsonWithPending(
       participants,
       matches,
       groupName,

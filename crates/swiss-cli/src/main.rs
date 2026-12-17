@@ -429,8 +429,19 @@ enum Commands {
     ImportState { path: String },
     /// Compare local tournament state with an offline package without changing data
     DiffState { tournament: i64, path: String },
-    /// Import SAN movetext from a PGN file into matching existing pairings
-    ImportPgn { tournament: i64, path: String },
+    /// Validate PGN structure, annotations, and SAN moves against chess rules
+    ValidatePgn { path: String },
+    /// Import validated SAN movetext from a PGN file into matching existing pairings
+    ImportPgn {
+        tournament: i64,
+        path: String,
+        /// Import games even when chess-rules validation fails; diagnostics are still reported
+        #[arg(long)]
+        lenient: bool,
+        /// Replace existing movetext instead of skipping pairings that already have annotations
+        #[arg(long)]
+        overwrite: bool,
+    },
     /// Adjust PGN metadata against this tournament and print the corrected PGN
     AdjustPgn {
         tournament: i64,
@@ -800,6 +811,46 @@ fn parse_result_score(input: &str) -> Result<(f64, GameResultKind)> {
         "d" | "-:-" | "double-forfeit" => (0.0, GameResultKind::DoubleForfeit),
         _ => anyhow::bail!("unknown result '{}' (use 1, 0.5, 0, +, -, or D)", input),
     })
+}
+
+fn validate_entered_movetext(moves: Option<&str>, points: f64, kind: GameResultKind) -> Result<()> {
+    let Some(moves) = moves.filter(|moves| !moves.trim().is_empty()) else {
+        return Ok(());
+    };
+    let expected = match (kind, points) {
+        (GameResultKind::Played, 1.0) => Some("1-0"),
+        (GameResultKind::Played, 0.5) => Some("1/2-1/2"),
+        (GameResultKind::Played, 0.0) => Some("0-1"),
+        _ => None,
+    };
+    let Some(game) = swiss_core::pgn::validate_movetext_for_result(moves, expected) else {
+        return Ok(());
+    };
+    let mut errors = 0usize;
+    for diagnostic in &game.diagnostics {
+        eprintln!(
+            "movetext {}:{}: {:?}{}: {}",
+            diagnostic.line,
+            diagnostic.column,
+            diagnostic.severity,
+            diagnostic
+                .context
+                .as_deref()
+                .map(|context| format!(" [{}]", context))
+                .unwrap_or_default(),
+            diagnostic.message
+        );
+        if diagnostic.severity == swiss_core::pgn::PgnSeverity::Error {
+            errors += 1;
+        }
+    }
+    if errors > 0 {
+        anyhow::bail!(
+            "movetext contains {} validation error(s); use validate-pgn for details",
+            errors
+        );
+    }
+    Ok(())
 }
 
 fn json_input(json: Option<String>, file: Option<String>) -> Result<String> {
@@ -1425,6 +1476,7 @@ fn main() -> Result<()> {
             black_points,
         } => {
             let (points, kind) = parse_result_score(&score)?;
+            validate_entered_movetext(moves.as_deref(), points, kind)?;
             let explicit_points = white_points.zip(black_points);
             store.record_result_with_kind_moves_and_points(
                 tournament,
@@ -1593,58 +1645,137 @@ fn main() -> Result<()> {
                 }
             }
         }
-        Commands::ImportPgn { tournament, path } => {
+        Commands::ValidatePgn { path } => {
             let input = std::fs::read_to_string(&path)
                 .with_context(|| format!("could not read PGN file {}", path))?;
             let games = swiss_core::pgn::parse_pgn(&input);
             if games.is_empty() {
                 anyhow::bail!("no PGN games found in {}", path);
             }
-            let keys = swiss_core::pgn::game_keys(&games);
-            let players = store.players(tournament)?;
-            let histories = store.tournament_players(tournament)?;
-            let mut imported = 0usize;
-            let mut skipped = 0usize;
-            for (key, moves) in keys {
-                let Some(white) = players
-                    .iter()
-                    .find(|player| swiss_core::pgn::names_match(&player.name, &key.white))
-                else {
-                    skipped += 1;
-                    continue;
-                };
-                let Some(black) = players
-                    .iter()
-                    .find(|player| swiss_core::pgn::names_match(&player.name, &key.black))
-                else {
-                    skipped += 1;
-                    continue;
-                };
-                let inferred_round = key.round.or_else(|| {
-                    histories
-                        .iter()
-                        .find(|player| player.player.id == white.id)
-                        .and_then(|player| {
-                            player
-                                .games
-                                .iter()
-                                .find(|game| game.opponent_id == black.id)
-                                .map(|game| game.round)
-                        })
-                });
-                let Some(round) = inferred_round else {
-                    skipped += 1;
-                    continue;
-                };
-                if store.update_game_moves(tournament, round, white.id, black.id, &moves)? {
-                    imported += 1;
-                } else {
-                    skipped += 1;
+            let mut invalid = 0usize;
+            let mut errors = 0usize;
+            let mut warnings = 0usize;
+            for (index, game) in games.iter().enumerate() {
+                if !game.valid {
+                    invalid += 1;
+                }
+                for diagnostic in &game.diagnostics {
+                    match diagnostic.severity {
+                        swiss_core::pgn::PgnSeverity::Error => errors += 1,
+                        swiss_core::pgn::PgnSeverity::Warning => warnings += 1,
+                    }
+                    println!(
+                        "game {} {}:{}: {:?}{}: {}",
+                        index + 1,
+                        diagnostic.line,
+                        diagnostic.column,
+                        diagnostic.severity,
+                        diagnostic
+                            .context
+                            .as_deref()
+                            .map(|context| format!(" [{}]", context))
+                            .unwrap_or_default(),
+                        diagnostic.message
+                    );
                 }
             }
             println!(
-                "imported movetext for {} games ({} skipped)",
-                imported, skipped
+                "validated {} PGN games: {} valid, {} invalid, {} errors, {} warnings",
+                games.len(),
+                games.len() - invalid,
+                invalid,
+                errors,
+                warnings
+            );
+            if invalid > 0 {
+                anyhow::bail!("PGN validation failed");
+            }
+        }
+        Commands::ImportPgn {
+            tournament,
+            path,
+            lenient,
+            overwrite,
+        } => {
+            let input = std::fs::read_to_string(&path)
+                .with_context(|| format!("could not read PGN file {}", path))?;
+            let players = store.tournament_players_with_pending(tournament)?;
+            let mode = if lenient {
+                swiss_core::pgn::PgnImportMode::Lenient
+            } else {
+                swiss_core::pgn::PgnImportMode::Strict
+            };
+            let plan = swiss_core::pgn::parse_and_plan_pgn_import(&players, &input, mode);
+            if plan.total_games == 0 {
+                anyhow::bail!("no PGN games found in {}", path);
+            }
+            let mut imported = 0usize;
+            let mut store_failures = 0usize;
+            let mut overwrite_skipped = 0usize;
+            for item in &plan.items {
+                for diagnostic in &item.diagnostics {
+                    eprintln!(
+                        "game {} {:?} {}:{}{}: {}",
+                        item.game_index + 1,
+                        diagnostic.severity,
+                        diagnostic.line,
+                        diagnostic.column,
+                        diagnostic
+                            .context
+                            .as_deref()
+                            .map(|context| format!(" [{}]", context))
+                            .unwrap_or_default(),
+                        diagnostic.message
+                    );
+                }
+                if item.status != swiss_core::pgn::PgnImportStatus::Ready {
+                    if let Some(reason) = &item.reason {
+                        eprintln!("game {} skipped: {}", item.game_index + 1, reason);
+                    }
+                    continue;
+                }
+                let (Some(round), Some(white), Some(black)) =
+                    (item.target_round, item.white_id, item.black_id)
+                else {
+                    store_failures += 1;
+                    continue;
+                };
+                if item.overwrite_existing && !overwrite {
+                    overwrite_skipped += 1;
+                    eprintln!(
+                        "game {} skipped: pairing already has movetext (pass --overwrite to replace it)",
+                        item.game_index + 1
+                    );
+                    continue;
+                }
+                if store.update_game_moves(tournament, round, white, black, &item.movetext)? {
+                    imported += 1;
+                } else {
+                    store_failures += 1;
+                }
+            }
+            println!(
+                "imported movetext for {} of {} games ({} ready, {} rejected invalid, {} mismatched, {} duplicate, {} unmatched players, {} unmatched pairings, {} ambiguous pairings, {} without movetext{}{})",
+                imported,
+                plan.total_games,
+                plan.ready,
+                plan.rejected_invalid,
+                plan.rejected_mismatch,
+                plan.duplicates,
+                plan.unmatched_players,
+                plan.unmatched_pairings,
+                plan.ambiguous_pairings,
+                plan.no_movetext,
+                if overwrite_skipped > 0 {
+                    format!(", {} existing movetext skipped", overwrite_skipped)
+                } else {
+                    String::new()
+                },
+                if store_failures > 0 {
+                    format!(", {} store update failures", store_failures)
+                } else {
+                    String::new()
+                }
             );
         }
         Commands::AdjustPgn {
@@ -1654,8 +1785,36 @@ fn main() -> Result<()> {
         } => {
             let input = std::fs::read_to_string(&path)
                 .with_context(|| format!("could not read PGN file {}", path))?;
+            let validation = swiss_core::pgn::parse_pgn(&input);
+            let mut errors = 0usize;
+            for (index, game) in validation.iter().enumerate() {
+                for diagnostic in &game.diagnostics {
+                    eprintln!(
+                        "game {} {}:{}: {:?}{}: {}",
+                        index + 1,
+                        diagnostic.line,
+                        diagnostic.column,
+                        diagnostic.severity,
+                        diagnostic
+                            .context
+                            .as_deref()
+                            .map(|context| format!(" [{}]", context))
+                            .unwrap_or_default(),
+                        diagnostic.message
+                    );
+                    if diagnostic.severity == swiss_core::pgn::PgnSeverity::Error {
+                        errors += 1;
+                    }
+                }
+            }
+            if errors > 0 {
+                anyhow::bail!(
+                    "PGN adjustment refused because the input contains {} validation error(s)",
+                    errors
+                );
+            }
             let meta = store.tournament_meta(tournament)?;
-            let players = store.tournament_players(tournament)?;
+            let players = store.tournament_players_with_pending(tournament)?;
             print!(
                 "{}",
                 swiss_core::pgn::adjust_pgn(&meta, &players, &input, ignore_round)

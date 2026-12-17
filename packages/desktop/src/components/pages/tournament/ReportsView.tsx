@@ -12,7 +12,7 @@ import {
   swissChessResultsXml,
   swissOfflineMerge,
   swissOfflinePackage,
-  swissParsePgn,
+  swissPlanPgnImport,
   swissEcfReport,
   swissManagerXml,
   swissPgn,
@@ -39,25 +39,17 @@ const safeName = (name: string): string =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '') || 'tournament';
 
-interface ParsedPgnGame {
-  tags: Record<string, string>;
-  movetext: string;
-  result: string;
-}
-
 interface OfflinePackageFile {
   format: string;
   players: import('@/lib/swiss-types').SwissTournamentPlayer[];
 }
 
-const normalizedName = (input: string): string =>
-  input
-    .toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
-    .split(/\s+/)
-    .sort()
-    .join(' ');
+interface PgnImportFeedback {
+  plan: import('@/lib/swiss-types').SwissPgnImportPlan;
+  imported: number;
+  updateFailures: number;
+  skippedOverwrites: number;
+}
 
 const bodyOfHtml = (html: string): string => {
   const match = /<body[^>]*>([\s\S]*)<\/body>/i.exec(html);
@@ -79,6 +71,11 @@ export const ReportsView: FC<ReportsViewProps> = ({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pgnLenient, setPgnLenient] = useState(false);
+  const [pgnOverwrite, setPgnOverwrite] = useState(false);
+  const [pgnFeedback, setPgnFeedback] = useState<PgnImportFeedback | null>(
+    null
+  );
   const [chessResultsNumber, setChessResultsNumber] = useState('');
   const [chessResultsSecurityId, setChessResultsSecurityId] = useState('');
   const latestRound = matches.reduce((max, m) => Math.max(max, m.round), 1);
@@ -487,30 +484,55 @@ export const ReportsView: FC<ReportsViewProps> = ({
     if (!file) return;
     await run('pgn-import', async () => {
       const input = await readFileAsText(file);
-      const games = (await swissParsePgn(input)) as ParsedPgnGame[];
-      let merged = 0;
-      for (const game of games) {
-        const white = participants.find(
-          (participant) =>
-            normalizedName(participant.name) ===
-            normalizedName(game.tags.White ?? '')
-        );
-        const black = participants.find(
-          (participant) =>
-            normalizedName(participant.name) ===
-            normalizedName(game.tags.Black ?? '')
-        );
-        if (!white || !black) continue;
-        const round = Number.parseInt(game.tags.Round ?? '', 10);
+      const plan = await swissPlanPgnImport(
+        participants,
+        matches,
+        input,
+        pgnLenient,
+        groupName
+      );
+      if (plan.total_games === 0) {
+        throw new Error('No PGN games found in the selected file');
+      }
+      let imported = 0;
+      let updateFailures = 0;
+      let skippedOverwrites = 0;
+      for (const item of plan.items) {
+        if (item.status !== 'ready' || !item.movetext.trim()) continue;
+        if (item.overwrite_existing && !pgnOverwrite) {
+          skippedOverwrites += 1;
+          continue;
+        }
+        const white =
+          typeof item.white_id === 'number'
+            ? participants[item.white_id - 1]
+            : undefined;
+        const black =
+          typeof item.black_id === 'number'
+            ? participants[item.black_id - 1]
+            : undefined;
+        if (!white || !black) {
+          updateFailures += 1;
+          continue;
+        }
         const match = matches.find(
           (candidate) =>
-            (!Number.isFinite(round) || candidate.round === round) &&
+            candidate.round === item.target_round &&
             candidate.participant1Id === white.id &&
             candidate.participant2Id === black.id
         );
-        if (!match || !game.movetext.trim()) continue;
-        await updateMatch({ ...match, movesPgn: game.movetext });
-        merged += 1;
+        if (!match) {
+          updateFailures += 1;
+          continue;
+        }
+        try {
+          if ((match.movesPgn ?? '') !== item.movetext) {
+            await updateMatch({ ...match, movesPgn: item.movetext });
+          }
+          imported += 1;
+        } catch {
+          updateFailures += 1;
+        }
       }
       const adjusted = await swissAdjustPgn(
         tournament,
@@ -526,10 +548,11 @@ export const ReportsView: FC<ReportsViewProps> = ({
         `${base}-adjusted.pgn`,
         'application/x-chess-pgn;charset=utf-8'
       );
+      setPgnFeedback({ plan, imported, updateFailures, skippedOverwrites });
       setNotice(
         t('tournament.pgnImportDone', {
-          count: String(merged),
-          games: String(games.length),
+          count: String(imported),
+          games: String(plan.total_games),
         })
       );
     });
@@ -1261,15 +1284,115 @@ export const ReportsView: FC<ReportsViewProps> = ({
             aria-label={t('tournament.importPgn')}
             onChange={(event) => void importPgn(event)}
           />
-          <button
-            onClick={() => pgnInputRef.current?.click()}
-            disabled={busy !== null || participants.length === 0}
-            className="btn btn-outline btn-sm">
-            {busy === 'pgn-import' ? (
-              <span className="loading loading-spinner loading-xs" />
-            ) : null}
-            {t('tournament.importPgn')}
-          </button>
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <button
+              onClick={() => pgnInputRef.current?.click()}
+              disabled={busy !== null || participants.length === 0}
+              className="btn btn-outline btn-sm">
+              {busy === 'pgn-import' ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : null}
+              {t('tournament.importPgn')}
+            </button>
+            <label className="label cursor-pointer gap-2 py-0">
+              <input
+                type="checkbox"
+                className="checkbox checkbox-sm"
+                checked={pgnLenient}
+                onChange={(event) => setPgnLenient(event.target.checked)}
+              />
+              <span className="label-text text-xs">
+                {t('tournament.pgnLenientMode')}
+              </span>
+            </label>
+            <label className="label cursor-pointer gap-2 py-0">
+              <input
+                type="checkbox"
+                className="checkbox checkbox-sm"
+                checked={pgnOverwrite}
+                onChange={(event) => setPgnOverwrite(event.target.checked)}
+              />
+              <span className="label-text text-xs">
+                {t('tournament.pgnOverwriteMode')}
+              </span>
+            </label>
+          </div>
+          {pgnFeedback ? (
+            <div className="border-base-content/10 bg-base-100 rounded-xl border p-3 text-xs">
+              <p className="font-semibold">
+                {t('tournament.pgnValidationSummary', {
+                  total: String(pgnFeedback.plan.total_games),
+                  ready: String(pgnFeedback.plan.ready),
+                  imported: String(pgnFeedback.imported),
+                  invalid: String(pgnFeedback.plan.rejected_invalid),
+                  mismatched: String(pgnFeedback.plan.rejected_mismatch),
+                  duplicates: String(pgnFeedback.plan.duplicates),
+                  noMovetext: String(pgnFeedback.plan.no_movetext),
+                })}
+                {pgnFeedback.skippedOverwrites > 0
+                  ? t('tournament.pgnOverwriteSkipped', {
+                      count: String(pgnFeedback.skippedOverwrites),
+                    })
+                  : ''}
+                {pgnFeedback.updateFailures > 0
+                  ? t('tournament.pgnLocalUpdateFailures', {
+                      count: String(pgnFeedback.updateFailures),
+                    })
+                  : ''}
+              </p>
+              <div className="mt-2 max-h-56 overflow-auto">
+                {pgnFeedback.plan.items.map((item) => (
+                  <div
+                    key={item.game_index}
+                    className="border-base-content/10 border-t py-2 first:border-t-0">
+                    <p>
+                      <span className="font-medium">
+                        {t('tournament.pgnGame')} {item.game_index + 1}:{' '}
+                        {item.white} – {item.black}
+                      </span>{' '}
+                      <span className="badge badge-xs">
+                        {item.status.replaceAll('_', ' ')}
+                      </span>
+                      {item.target_round ? (
+                        <span>
+                          {' '}
+                          {t('common.round')} {item.target_round}
+                        </span>
+                      ) : null}
+                      {item.overwrite_existing ? (
+                        <span> ({t('tournament.pgnOverwriteExisting')})</span>
+                      ) : null}
+                    </p>
+                    {item.reason ? (
+                      <p className="text-base-content/70">{item.reason}</p>
+                    ) : null}
+                    {item.diagnostics.slice(0, 3).map((diagnostic, index) => (
+                      <p
+                        key={index}
+                        className={
+                          diagnostic.severity === 'error'
+                            ? 'text-error'
+                            : 'text-warning'
+                        }>
+                        {diagnostic.severity} {diagnostic.line}:
+                        {diagnostic.column}
+                        {diagnostic.context
+                          ? ` [${diagnostic.context}]`
+                          : ''}: {diagnostic.message}
+                      </p>
+                    ))}
+                    {item.diagnostics.length > 3 ? (
+                      <p className="text-base-content/60">
+                        {t('tournament.pgnFurtherDiagnostics', {
+                          count: String(item.diagnostics.length - 3),
+                        })}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <div className="border-base-content/10 bg-base-200 rounded-2xl border p-4">

@@ -7,7 +7,9 @@ import Link from 'next/link';
 import { useData } from '@/providers/DataProvider';
 import { resolvePendingMatches, syncSchedule } from '@/lib/schedule';
 import { getAggregateScores, resolveMatchResult } from '@/lib/match-rules';
+import { swissValidateMovetext } from '@/lib/swiss';
 import type { Match, MatchSet } from '@/types';
+import type { SwissPgnDiagnostic } from '@/lib/swiss-types';
 import { MatchParticipants } from './MatchParticipants';
 import { ScoreEditor } from './ScoreEditor';
 import { SetEditor, type SetRow } from './SetEditor';
@@ -24,6 +26,18 @@ type MatchPatch = Partial<
 
 const parseOptionalNumber = (value: string): number | null =>
   value === '' ? null : Number(value);
+
+const resultForScores = (
+  score1: string,
+  score2: string
+): '1-0' | '0-1' | '1/2-1/2' | undefined => {
+  const p1 = parseOptionalNumber(score1);
+  const p2 = parseOptionalNumber(score2);
+  if (p1 === null || p2 === null) return undefined;
+  if (p1 > p2) return '1-0';
+  if (p2 > p1) return '0-1';
+  return '1/2-1/2';
+};
 
 const MatchDetailPageContent: FC = () => {
   const { t } = useI18n();
@@ -67,6 +81,9 @@ const MatchDetailPageContent: FC = () => {
   const [score1, setScore1] = useState<string>('');
   const [score2, setScore2] = useState<string>('');
   const [movesPgn, setMovesPgn] = useState<string>('');
+  const [movesDiagnostics, setMovesDiagnostics] = useState<
+    SwissPgnDiagnostic[]
+  >([]);
   const [sets, setSets] = useState<SetRow[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -94,6 +111,36 @@ const MatchDetailPageContent: FC = () => {
       setSets(existing);
     }
   }, [match, isTeamMatch, boardCount]);
+
+  useEffect(() => {
+    if (!movesPgn.trim()) {
+      setMovesDiagnostics([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void swissValidateMovetext(movesPgn, resultForScores(score1, score2))
+        .then((validation) => {
+          if (!cancelled) setMovesDiagnostics(validation.diagnostics);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setMovesDiagnostics([
+              {
+                severity: 'warning',
+                message: 'PGN validation is temporarily unavailable',
+                line: 1,
+                column: 1,
+              },
+            ]);
+          }
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [movesPgn, score1, score2]);
 
   const advanceAndPersist = async (patch: MatchPatch): Promise<void> => {
     if (!match) return;
@@ -192,6 +239,36 @@ const MatchDetailPageContent: FC = () => {
   const handleSaveScore = async (): Promise<void> => {
     if (!match) return;
     setSaving(true);
+    if (!useSetsEntry && movesPgn.trim()) {
+      const validation = await swissValidateMovetext(
+        movesPgn,
+        resultForScores(score1, score2)
+      ).catch(() => ({
+        tags: {},
+        movetext: movesPgn,
+        result: '*',
+        valid: false,
+        diagnostics: [
+          {
+            severity: 'error' as const,
+            message: 'PGN validation is unavailable; movetext was not saved',
+            line: 1,
+            column: 1,
+          },
+        ],
+      }));
+      setMovesDiagnostics(validation?.diagnostics ?? []);
+      if (
+        validation?.diagnostics.some(
+          (diagnostic) => diagnostic.severity === 'error'
+        )
+      ) {
+        setSaving(false);
+        return;
+      }
+    } else {
+      setMovesDiagnostics([]);
+    }
     await advanceAndPersist(
       useSetsEntry ? buildSetsPatch() : buildStandardPatch()
     );
@@ -296,6 +373,7 @@ const MatchDetailPageContent: FC = () => {
             onMovesPgnChange={setMovesPgn}
             onSave={handleSaveScore}
             saving={saving}
+            diagnostics={movesDiagnostics}
           />
         )}
 

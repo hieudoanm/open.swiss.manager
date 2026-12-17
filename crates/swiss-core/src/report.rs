@@ -1556,7 +1556,7 @@ pub fn swiss_manager_results_xml(players: &[TournamentPlayer]) -> String {
 }
 
 fn pgn_tag_escape(input: &str) -> String {
-    input.replace('\\', "\\\\").replace('"', "\\\"")
+    crate::pgn::escape_tag_value(input)
 }
 
 fn pgn_tag(name: &str, value: &str) -> String {
@@ -1580,44 +1580,26 @@ fn pgn_date(date: Option<&str>) -> String {
         .unwrap_or_else(|| "????.??.??".to_string())
 }
 
-fn pgn_result_token(token: &str) -> bool {
-    matches!(token, "1-0" | "0-1" | "1/2-1/2" | "*")
-}
-
 fn normalized_movetext(moves: Option<&str>, result: &str) -> String {
-    let mut tokens: Vec<&str> = moves.unwrap_or("").split_whitespace().collect();
-    while tokens.last().is_some_and(|token| pgn_result_token(token)) {
-        tokens.pop();
+    let movetext = crate::pgn::canonicalize_movetext(moves.unwrap_or(""));
+    if movetext.is_empty() {
+        result.to_string()
+    } else if movetext.ends_with(char::is_whitespace) {
+        format!("{}{}", movetext, result)
+    } else {
+        format!("{} {}", movetext, result)
     }
-    tokens.push(result);
-    tokens.join(" ")
 }
 
-fn push_wrapped_pgn(out: &mut String, movetext: &str) {
-    let mut line_len = 0usize;
-    for token in movetext.split(' ').filter(|token| !token.is_empty()) {
-        let extra = if line_len == 0 {
-            token.len()
-        } else {
-            token.len() + 1
-        };
-        if line_len > 0 && line_len + extra > 80 {
-            out.push('\n');
-            line_len = 0;
-        }
-        if line_len > 0 {
-            out.push(' ');
-            line_len += 1;
-        }
-        out.push_str(token);
-        line_len += token.len();
-    }
+fn push_pgn_movetext(out: &mut String, movetext: &str) {
+    out.push_str(&crate::pgn::wrap_pgn_movetext(movetext));
     out.push_str("\n\n");
 }
 
-/// Export completed games in Portable Game Notation. Recorded SAN movetext is
-/// normalized and included before the canonical result token; games without
-/// moves remain valid result-only skeleton PGNs.
+/// Export completed games in Portable Game Notation. Recorded movetext is
+/// canonicalized without stripping annotations and included before the
+/// authoritative result token; games without moves remain valid result-only
+/// skeleton PGNs.
 pub fn pgn_export(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String {
     let by_id: HashMap<i64, &TournamentPlayer> = players.iter().map(|p| (p.player.id, p)).collect();
     let mut seen = std::collections::BTreeSet::new();
@@ -1683,7 +1665,7 @@ pub fn pgn_export(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String
 ",
         );
         let movetext = normalized_movetext(game.moves.as_deref(), result);
-        push_wrapped_pgn(&mut out, &movetext);
+        push_pgn_movetext(&mut out, &movetext);
     }
     out
 }

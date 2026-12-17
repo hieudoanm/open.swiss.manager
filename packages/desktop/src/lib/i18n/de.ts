@@ -140,6 +140,7 @@ export const de: Record<I18nKey, string> = {
   'match.movesPgn': 'Züge (PGN/SAN)',
   'match.movesPgnHint':
     'Optionaler Movetext für den PGN-Export; das Endresultat wird automatisch ergänzt.',
+  'match.pgnFurtherDiagnostics': '… {count} weitere Diagnose(n)',
   'match.sets': 'Partien',
   'match.winner': 'Sieger',
   'match.walkoverFor': 'Wertung für',
@@ -438,6 +439,17 @@ export const de: Record<I18nKey, string> = {
   'tournament.importPgn': 'PGN importieren/anpassen',
   'tournament.pgnImportDone':
     'Notation für {count} von {games} PGN-Partien übernommen; angepasste PGN heruntergeladen',
+  'tournament.pgnLenientMode':
+    'Toleranter Modus (trotz Validierungsfehlern importieren)',
+  'tournament.pgnOverwriteMode': 'Vorhandene Notation überschreiben',
+  'tournament.pgnValidationSummary':
+    'PGN-Validierung: {total} Partien, {ready} bereit, {imported} importiert, {invalid} ungültig, {mismatched} abweichend, {duplicates} doppelt, {noMovetext} ohne Notation',
+  'tournament.pgnOverwriteSkipped':
+    ', {count} vorhandene Notationen übersprungen',
+  'tournament.pgnLocalUpdateFailures': ', {count} lokale Aktualisierungsfehler',
+  'tournament.pgnGame': 'Partie',
+  'tournament.pgnOverwriteExisting': 'vorhandene Notation vorhanden',
+  'tournament.pgnFurtherDiagnostics': '… {count} weitere Diagnose(n)',
   'tournament.offlineState': 'Offline-Turniersynchronisation',
   'tournament.offlineStateHelp':
     'Vollständiges Turnierzustandspaket exportieren/importieren. Ergebnisse, Notation und fehlende Metadaten werden deterministisch ohne Onlinedienst zusammengeführt.',

@@ -13,8 +13,9 @@ SQLite store. No binary of its own.
   validation, board-performance reports, and indicative title-norm calculations
 - `src/prizes.rs` — deterministic prize eligibility, tie-sharing,
   one-prize-per-player redistribution, manual allocations, and audit output
-- `src/offline.rs` / `src/pgn.rs` — offline state packages/merges and PGN
-  parse/import/adjustment utilities
+- `src/offline.rs` / `src/pgn.rs` / `src/chess.rs` — offline state
+  packages/merges, annotation-preserving PGN parse/import/adjustment utilities,
+  and the internal legal-chess/SAN validation engine
 - `src/schedule.rs` — `schedule(format, players, opts) -> Schedule`:
   `PlannedRound`s of `PlannedPair`s whose `Slot`s (`player` / `winner` /
   `loser` / `group_top`) resolve via `Ctx::resolve` against recorded games.

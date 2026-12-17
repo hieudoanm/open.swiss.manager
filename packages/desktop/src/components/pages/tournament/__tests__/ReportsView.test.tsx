@@ -10,7 +10,7 @@ import {
   swissManagerXml,
   swissOfflineMerge,
   swissOfflinePackage,
-  swissParsePgn,
+  swissPlanPgnImport,
   swissPgn,
   swissPrintLayout,
   swissPrizeAllocation,
@@ -28,7 +28,7 @@ jest.mock('@/lib/swiss', () => ({
   swissAdjustPgn: jest.fn(),
   swissOfflineMerge: jest.fn(),
   swissOfflinePackage: jest.fn(),
-  swissParsePgn: jest.fn(),
+  swissPlanPgnImport: jest.fn(),
   swissPgn: jest.fn(),
   swissReport: jest.fn(),
   swissTrf16: jest.fn(),
@@ -74,8 +74,8 @@ const mockedOfflineMerge = swissOfflineMerge as jest.MockedFunction<
 const mockedOfflinePackage = swissOfflinePackage as jest.MockedFunction<
   typeof swissOfflinePackage
 >;
-const mockedParsePgn = swissParsePgn as jest.MockedFunction<
-  typeof swissParsePgn
+const mockedPlanPgnImport = swissPlanPgnImport as jest.MockedFunction<
+  typeof swissPlanPgnImport
 >;
 const mockedPgn = swissPgn as jest.MockedFunction<typeof swissPgn>;
 const mockedReport = swissReport as jest.MockedFunction<typeof swissReport>;
@@ -166,7 +166,18 @@ describe('ReportsView', () => {
       })
     );
     mockedOfflineMerge.mockResolvedValue([]);
-    mockedParsePgn.mockResolvedValue([]);
+    mockedPlanPgnImport.mockResolvedValue({
+      total_games: 0,
+      ready: 0,
+      rejected_invalid: 0,
+      rejected_mismatch: 0,
+      duplicates: 0,
+      unmatched_players: 0,
+      unmatched_pairings: 0,
+      ambiguous_pairings: 0,
+      no_movetext: 0,
+      items: [],
+    });
   });
 
   it('exports TRF, text, HTML, and Excel reports', async () => {
@@ -543,18 +554,53 @@ describe('ReportsView', () => {
       winnerId: null,
       status: 'scheduled' as const,
     };
-    mockedParsePgn.mockResolvedValue([
-      {
-        tags: { White: 'Alice', Black: 'Bob', Round: '1' },
-        movetext: '1. e4 e5',
-        result: '1-0',
-      },
-      {
-        tags: { White: 'Unknown', Black: 'Missing', Round: '1' },
-        movetext: '1. d4',
-        result: '1-0',
-      },
-    ] as never);
+    mockedPlanPgnImport.mockResolvedValue({
+      total_games: 2,
+      ready: 1,
+      rejected_invalid: 0,
+      rejected_mismatch: 0,
+      duplicates: 0,
+      unmatched_players: 1,
+      unmatched_pairings: 0,
+      ambiguous_pairings: 0,
+      no_movetext: 0,
+      items: [
+        {
+          game_index: 0,
+          white: 'Alice',
+          black: 'Bob',
+          round: 1,
+          white_id: 1,
+          black_id: 2,
+          target_round: 1,
+          movetext: '1. e4 e5',
+          result: '1-0',
+          status: 'ready',
+          reason: null,
+          overwrite_existing: false,
+          error_count: 0,
+          warning_count: 0,
+          diagnostics: [],
+        },
+        {
+          game_index: 1,
+          white: 'Unknown',
+          black: 'Missing',
+          round: 1,
+          white_id: null,
+          black_id: null,
+          target_round: null,
+          movetext: '1. d4',
+          result: '1-0',
+          status: 'unmatched_players',
+          reason: 'player name does not match the tournament roster',
+          overwrite_existing: false,
+          error_count: 0,
+          warning_count: 0,
+          diagnostics: [],
+        },
+      ],
+    });
     render(
       <ReportsView
         tournament={tournament}
@@ -594,6 +640,89 @@ describe('ReportsView', () => {
         'Merged movetext for 1 of 2 PGN games; adjusted PGN downloaded'
       )
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(/2 games, 1 ready, 1 imported/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('player name does not match the tournament roster')
+    ).toBeInTheDocument();
+    expect(screen.getByText('unmatched players')).toBeInTheDocument();
+  });
+
+  it('does not overwrite annotated movetext unless explicitly enabled', async () => {
+    const players = [
+      { ...participant, name: 'Alice', seed: 1 },
+      { id: 'p2', tournamentId: 't1', name: 'Bob', seed: 2 },
+    ];
+    const pairedMatch = {
+      ...match,
+      participant2Id: 'p2',
+      participant1Score: null,
+      participant2Score: null,
+      winnerId: null,
+      status: 'scheduled' as const,
+      movesPgn: '1. d4! {existing}',
+    };
+    mockedPlanPgnImport.mockResolvedValue({
+      total_games: 1,
+      ready: 1,
+      rejected_invalid: 0,
+      rejected_mismatch: 0,
+      duplicates: 0,
+      unmatched_players: 0,
+      unmatched_pairings: 0,
+      ambiguous_pairings: 0,
+      no_movetext: 0,
+      items: [
+        {
+          game_index: 0,
+          white: 'Alice',
+          black: 'Bob',
+          round: 1,
+          white_id: 1,
+          black_id: 2,
+          target_round: 1,
+          movetext: '1. e4 e5',
+          result: '1-0',
+          status: 'ready',
+          reason: null,
+          overwrite_existing: true,
+          error_count: 0,
+          warning_count: 0,
+          diagnostics: [],
+        },
+      ],
+    });
+    render(
+      <ReportsView
+        tournament={tournament}
+        participants={players}
+        matches={[pairedMatch]}
+        groups={groups}
+      />
+    );
+
+    const chooseFile = () =>
+      fireEvent.change(screen.getByLabelText('Import/adjust PGN'), {
+        target: {
+          files: [new File(['pgn'], 'games.pgn', { type: 'text/plain' })],
+        },
+      });
+    chooseFile();
+    await waitFor(() =>
+      expect(screen.getByText(/existing movetext skipped/)).toBeInTheDocument()
+    );
+    expect(mockData.updateMatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ movesPgn: '1. e4 e5' })
+    );
+
+    fireEvent.click(screen.getByLabelText('Overwrite existing movetext'));
+    chooseFile();
+    await waitFor(() =>
+      expect(mockData.updateMatch).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'm1', movesPgn: '1. e4 e5' })
+      )
+    );
   });
 
   it('exports and merges offline state packages', async () => {

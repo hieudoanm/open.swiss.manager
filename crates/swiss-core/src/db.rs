@@ -1228,7 +1228,7 @@ impl Store {
             _ => bail!("player not found (white={:?} black={:?})", white, black),
         };
         let moves = moves.and_then(|m| {
-            let normalized = m.split_whitespace().collect::<Vec<_>>().join(" ");
+            let normalized = crate::pgn::canonicalize_movetext(m);
             (!normalized.is_empty()).then_some(normalized)
         });
         if explicit_points.is_some() && kind != GameResultKind::Played {
@@ -1252,7 +1252,7 @@ impl Store {
             .map(|(white, black)| (Some(white), Some(black)))
             .unwrap_or((None, None));
         let mut update = self.conn.prepare_cached(
-            "UPDATE games SET result=?4, moves=?6, white_points=?7, black_points=?8 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?5",
+            "UPDATE games SET result=?4, moves=COALESCE(?6, moves), white_points=?7, black_points=?8 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?5",
         )?;
         let n = update.execute(params![
             tid,
@@ -1329,17 +1329,18 @@ impl Store {
             .map(|p| (p.player.id, p.player.name.clone()))
             .collect();
         let mut st = self.conn.prepare(
-            "SELECT round, white_id, black_id FROM games WHERE tournament_id=?1 AND black_id IS NOT NULL AND result IS NULL ORDER BY round, id",
+            "SELECT round, white_id, black_id, moves FROM games WHERE tournament_id=?1 AND black_id IS NOT NULL AND result IS NULL ORDER BY round, id",
         )?;
         let rows = st.query_map(params![tid], |r| {
             Ok((
                 r.get::<_, i64>(0)? as u32,
                 r.get::<_, i64>(1)?,
                 r.get::<_, i64>(2)?,
+                r.get::<_, Option<String>>(3)?,
             ))
         })?;
         for row in rows {
-            let (round, white, black) = row?;
+            let (round, white, black, moves) = row?;
             if let Some(&wi) = idx.get(&white) {
                 out[wi].games.push(GameRecord {
                     round,
@@ -1349,7 +1350,7 @@ impl Store {
                     points: 0.0,
                     kind: GameResultKind::Pending,
                     bye_type: None,
-                    moves: None,
+                    moves: moves.clone(),
                 });
             }
             if let Some(&bi) = idx.get(&black) {
@@ -1361,7 +1362,7 @@ impl Store {
                     points: 0.0,
                     kind: GameResultKind::Pending,
                     bye_type: None,
-                    moves: None,
+                    moves,
                 });
             }
         }

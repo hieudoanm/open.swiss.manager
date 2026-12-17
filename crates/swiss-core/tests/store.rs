@@ -596,3 +596,55 @@ fn structured_prize_configuration_is_validated_and_persisted() {
         .is_err());
     cleanup(store, path);
 }
+
+#[test]
+fn pending_pairing_history_preserves_entered_movetext() {
+    let (store, path) = temp_store("pending-movetext");
+    let tid = store
+        .create_tournament("PGN", Format::Swiss, 1, 4, false, 1)
+        .expect("create tournament");
+    add_player(&store, tid, "Alice", 1);
+    add_player(&store, tid, "Bob", 2);
+    store
+        .set_pairing(tid, 1, "Alice", "Bob")
+        .expect("set pairing");
+    store
+        .update_game_moves(tid, 1, 1, 2, "1. e4 e5")
+        .expect("update pending game moves");
+
+    let players = store
+        .tournament_players_with_pending(tid)
+        .expect("players with pending pairings");
+    let alice = players.iter().find(|p| p.player.name == "Alice").unwrap();
+    let bob = players.iter().find(|p| p.player.name == "Bob").unwrap();
+    assert_eq!(alice.games[0].moves.as_deref(), Some("1. e4 e5"));
+    assert_eq!(bob.games[0].moves.as_deref(), Some("1. e4 e5"));
+    cleanup(store, path);
+}
+
+#[test]
+fn recording_a_result_does_not_erase_imported_movetext() {
+    let (store, path) = temp_store("preserve-movetext-on-result");
+    let tid = store
+        .create_tournament("PGN", Format::Swiss, 1, 4, false, 1)
+        .expect("create tournament");
+    add_player(&store, tid, "Alice", 1);
+    add_player(&store, tid, "Bob", 2);
+    store
+        .set_pairing(tid, 1, "Alice", "Bob")
+        .expect("set pairing");
+    store
+        .update_game_moves(tid, 1, 1, 2, "1. f3 e5 2. g4 Qh4# ;mate note\n")
+        .expect("import movetext");
+    store
+        .record_result(tid, 1, "Alice", "Bob", 0.0)
+        .expect("record result");
+
+    let players = store.tournament_players(tid).expect("players");
+    let alice = players.iter().find(|p| p.player.name == "Alice").unwrap();
+    assert_eq!(
+        alice.games[0].moves.as_deref(),
+        Some("1. f3 e5 2. g4 Qh4# ;mate note\n")
+    );
+    cleanup(store, path);
+}

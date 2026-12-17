@@ -13,6 +13,8 @@ import {
   swissOfflineMerge,
   swissOfflinePackage,
   swissParsePgn,
+  swissPlanPgnImport,
+  swissValidateMovetext,
   swissPrintLayout,
   swissPrizeAllocation,
   swissStandingsConfigured,
@@ -581,6 +583,81 @@ describe('swiss import/report wrappers', () => {
     );
     expect(adjusted).toContain('[Event "Open Championship"]');
     expect(adjusted).toContain('1. e4 e5');
+  });
+
+  it('validates standalone movetext and preserves annotation structure', async () => {
+    const valid = await swissValidateMovetext(
+      '1. e4! {best} e5 (1... c5 $1) 2. Nf3 Nc6'
+    );
+    expect(valid.valid).toBe(true);
+    expect(valid.movetext).toContain('{best}');
+    expect(valid.movetext).toContain('c5 $1');
+    expect(valid.diagnostics).toEqual([]);
+
+    const invalid = await swissValidateMovetext('1. e4 e5 2. Ke3');
+    expect(invalid.valid).toBe(false);
+    expect(invalid.diagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          severity: 'error',
+          message: expect.stringContaining("illegal SAN move 'Ke3'"),
+        }),
+      ])
+    );
+  });
+
+  it('builds a strict PGN import plan with annotations and mismatch details', async () => {
+    const pendingMatch: Match = {
+      ...matches[0],
+      participant1Score: null,
+      participant2Score: null,
+      winnerId: null,
+      status: 'scheduled',
+      movesPgn: undefined,
+    };
+    const input =
+      '[White "Alice"]\n[Black "Bob"]\n[Round "1"]\n[Result "*"]\n\n1. e4! {annotated} e5 *\n';
+    const plan = await swissPlanPgnImport(
+      participants,
+      [pendingMatch],
+      input,
+      false
+    );
+    expect(plan.ready).toBe(1);
+    expect(plan.items[0]).toMatchObject({
+      white_id: 1,
+      black_id: 2,
+      target_round: 1,
+      status: 'ready',
+    });
+    expect(plan.items[0].movetext).toContain('e4! {annotated}');
+
+    const badInput =
+      '[White "Alice"]\n[Black "Bob"]\n[Round "1"]\n[Result "*"]\n\n1. e4 e5 2. Ke3 *\n';
+    const strict = await swissPlanPgnImport(
+      participants,
+      [pendingMatch],
+      badInput,
+      false
+    );
+    expect(strict.rejected_invalid).toBe(1);
+    expect(strict.items[0].diagnostics[0].message).toContain('illegal SAN');
+
+    const lenient = await swissPlanPgnImport(
+      participants,
+      [pendingMatch],
+      badInput,
+      true
+    );
+    expect(lenient.ready).toBe(1);
+
+    const existingMoves = await swissPlanPgnImport(
+      participants,
+      [{ ...pendingMatch, movesPgn: '1. d4! {existing}' }],
+      input,
+      false
+    );
+    expect(existingMoves.items[0].overwrite_existing).toBe(true);
   });
 
   it('exports, diffs, and merges implementation-neutral offline state', async () => {

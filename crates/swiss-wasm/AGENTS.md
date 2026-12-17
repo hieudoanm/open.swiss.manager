@@ -10,6 +10,9 @@ by `packages/desktop` as `@swiss-manager/wasm`.
 - `pkg/` is generated (`make build-wasm`) and **committed on purpose** so
   desktop/CI builds need no wasm toolchain. Always rebuild + commit `pkg/`
   after changing `swiss-core` or this crate.
+- After `make build-wasm`, format `pkg/swiss_wasm.js`, `pkg/swiss_wasm.d.ts`,
+  and `pkg/swiss_wasm_bg.wasm.d.ts` with the desktop Prettier config so the
+  committed generated files do not acquire formatting-only churn.
 - wasm32 has no filesystem — `swiss-core`'s `db` module is cfg-gated; only
   pure functions are exported.
 - `initSync` must stay exported alongside the default async `init`.

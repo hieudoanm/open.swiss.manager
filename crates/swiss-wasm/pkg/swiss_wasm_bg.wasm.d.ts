@@ -80,6 +80,13 @@ export const pgn_adjust_text: (
   f: number,
   g: number
 ) => [number, number, number, number];
+export const pgn_import_plan_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number
+) => [number, number, number, number];
 export const pgn_json: (
   a: number,
   b: number,
@@ -87,6 +94,16 @@ export const pgn_json: (
   d: number
 ) => [number, number, number, number];
 export const pgn_parse_json: (
+  a: number,
+  b: number
+) => [number, number, number, number];
+export const pgn_validate_movetext_for_result_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number
+) => [number, number, number, number];
+export const pgn_validate_movetext_json: (
   a: number,
   b: number
 ) => [number, number, number, number];

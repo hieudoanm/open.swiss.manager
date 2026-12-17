@@ -140,6 +140,52 @@ describe('MatchDetailPage', () => {
     );
   });
 
+  it('rejects illegal SAN movetext instead of saving it silently', async () => {
+    mockSearchParams = { id: 'm1' };
+    mockData.matches = [match()];
+    render(<MatchDetailPage />);
+    fireEvent.change(screen.getByLabelText('Moves (PGN/SAN)'), {
+      target: { value: '1. e4 e5 2. Ke3' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(
+      await screen.findByText(/illegal SAN move 'Ke3'/)
+    ).toBeInTheDocument();
+    expect(mockData.updateMatch).not.toHaveBeenCalled();
+  });
+
+  it('checks mate movetext against the entered tournament result', async () => {
+    mockSearchParams = { id: 'm1' };
+    mockData.matches = [match()];
+    render(<MatchDetailPage />);
+    const inputs = screen.getAllByRole('spinbutton');
+    fireEvent.change(inputs[0], { target: { value: '1' } });
+    fireEvent.change(inputs[1], { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText('Moves (PGN/SAN)'), {
+      target: { value: '1. f3 e5 2. g4 Qh4#' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(
+      await screen.findByText(/final position is checkmate/)
+    ).toBeInTheDocument();
+    expect(mockData.updateMatch).not.toHaveBeenCalled();
+
+    fireEvent.change(inputs[0], { target: { value: '0' } });
+    fireEvent.change(inputs[1], { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mockData.updateMatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          participant1Score: 0,
+          participant2Score: 1,
+          movesPgn: '1. f3 e5 2. g4 Qh4#',
+        })
+      )
+    );
+  });
+
   it('saves a null score when left blank', async () => {
     mockSearchParams = { id: 'm1' };
     mockData.matches = [match()];

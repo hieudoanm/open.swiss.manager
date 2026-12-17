@@ -2333,6 +2333,7 @@ mod tests {
             kind: GameResultKind::Pending,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         black.games.push(GameRecord {
             round: 1,
@@ -2343,6 +2344,7 @@ mod tests {
             kind: GameResultKind::Pending,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let players = vec![white, black];
         let input = "[White \"Alice\"]\n[Black \"Bob\"]\n[Round \"1\"]\n[Result \"*\"]\n\n1. e4 e5 *\n\n[White \"Alice\"]\n[Black \"Bob\"]\n[Round \"1\"]\n[Result \"*\"]\n\n1. d4 d5 *\n";

@@ -195,6 +195,34 @@ export const swiss_manager_xml_json: (
   c: number,
   d: number
 ) => [number, number, number, number];
+export const team_board_level_players_json: (
+  a: number,
+  b: number
+) => [number, number, number, number];
+export const team_board_match_validate_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number,
+  j: number,
+  k: number,
+  l: number
+) => [number, number, number, number];
+export const team_board_totals_json: (
+  a: number,
+  b: number
+) => [number, number, number, number];
+export const team_rosters_validate_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number
+) => [number, number, number, number];
 export const trf16_json: (
   a: number,
   b: number,

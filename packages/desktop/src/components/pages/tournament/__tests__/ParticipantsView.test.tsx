@@ -14,6 +14,7 @@ jest.mock('@/lib/import', () => ({
 
 jest.mock('@/lib/swiss', () => ({
   swissImportPlayers: jest.fn(),
+  swissValidateTeamRoster: jest.fn(() => Promise.resolve([])),
 }));
 
 import { importParticipantsFromCSV, readFileAsText } from '@/lib/import';
@@ -554,16 +555,31 @@ describe('ParticipantsView', () => {
       />
     );
     fireEvent.click(screen.getAllByRole('button', { name: 'Roster' })[0]);
-    fireEvent.change(screen.getByLabelText('Roster'), {
-      target: { value: 'Anna\nBoris\nCarla\nDavid' },
+    for (const name of ['Anna', 'Boris', 'Carla', 'David']) {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Add roster player' })
+      );
+    }
+    ['Anna', 'Boris', 'Carla', 'David'].forEach((name, index) => {
+      fireEvent.change(screen.getByLabelText(`Player ${index + 1}`), {
+        target: { value: name },
+      });
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
-      expect(mockData.updateParticipant).toHaveBeenCalledWith({
-        ...mockData.participants[0],
-        roster: ['Anna', 'Boris', 'Carla', 'David'],
-      })
+      expect(mockData.updateParticipant).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...mockData.participants[0],
+          roster: ['Anna', 'Boris', 'Carla', 'David'],
+          rosterPlayers: [
+            expect.objectContaining({ name: 'Anna', boardNumber: 1 }),
+            expect.objectContaining({ name: 'Boris', boardNumber: 2 }),
+            expect.objectContaining({ name: 'Carla', boardNumber: 3 }),
+            expect.objectContaining({ name: 'David', boardNumber: 4 }),
+          ],
+        })
+      )
     );
   });
 

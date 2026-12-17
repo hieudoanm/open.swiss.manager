@@ -321,6 +321,127 @@ describe('MatchDetailPage', () => {
     await waitFor(() => expect(syncSchedule).toHaveBeenCalled());
   });
 
+  it('preserves alternating-color board forfeit kinds', async () => {
+    mockSearchParams = { id: 'm1' };
+    mockData.tournaments = [
+      tournament({ format: 'team-swiss', boardCount: 2 }),
+    ];
+    mockData.participants = [
+      { ...participant('p1', 'Team A'), roster: ['Anna', 'Boris'] },
+      { ...participant('p2', 'Team B'), roster: ['Carla', 'David'] },
+    ];
+    mockData.matches = [match()];
+    render(<MatchDetailPage />);
+
+    fireEvent.change(screen.getByLabelText('Board 1 result kind'), {
+      target: { value: 'p1_forfeit_win' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 2 result kind'), {
+      target: { value: 'p1_forfeit_win' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(mockData.updateMatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          participant1Score: 2,
+          participant2Score: 0,
+          sets: [
+            expect.objectContaining({
+              board: 1,
+              kind: 'white_forfeit_win',
+              p1Score: 1,
+              p2Score: 0,
+            }),
+            expect.objectContaining({
+              board: 2,
+              kind: 'black_forfeit_win',
+              p1Score: 1,
+              p2Score: 0,
+            }),
+          ],
+        })
+      )
+    );
+  });
+
+  it('validates even-board movetext in white/black orientation rather than side orientation', async () => {
+    mockSearchParams = { id: 'm1' };
+    mockData.tournaments = [
+      tournament({ format: 'team-swiss', boardCount: 2 }),
+    ];
+    mockData.participants = [
+      { ...participant('p1', 'Team A'), roster: ['Anna', 'Boris'] },
+      { ...participant('p2', 'Team B'), roster: ['Carla', 'David'] },
+    ];
+    mockData.matches = [match()];
+    render(<MatchDetailPage />);
+
+    fireEvent.change(screen.getByLabelText('Board 1 player 1 score'), {
+      target: { value: '0.5' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 1 player 2 score'), {
+      target: { value: '0.5' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 2 player 1 score'), {
+      target: { value: '0' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 2 player 2 score'), {
+      target: { value: '1' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 2 moves'), {
+      target: { value: '1. e4 e5 2. Nf3 Nc6 1-0' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(mockData.updateMatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          participant1Score: 0.5,
+          participant2Score: 1.5,
+          sets: expect.arrayContaining([
+            expect.objectContaining({
+              board: 2,
+              movesPgn: '1. e4 e5 2. Nf3 Nc6 1-0',
+            }),
+          ]),
+        })
+      )
+    );
+  });
+
+  it('rejects invalid independent board movetext before saving', async () => {
+    mockSearchParams = { id: 'm1' };
+    mockData.tournaments = [
+      tournament({ format: 'team-swiss', boardCount: 2 }),
+    ];
+    mockData.participants = [
+      { ...participant('p1', 'Team A'), roster: ['Anna', 'Boris'] },
+      { ...participant('p2', 'Team B'), roster: ['Carla', 'David'] },
+    ];
+    mockData.matches = [match()];
+    render(<MatchDetailPage />);
+
+    fireEvent.change(screen.getByLabelText('Board 1 player 1 score'), {
+      target: { value: '1' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 2 player 1 score'), {
+      target: { value: '0.5' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 2 player 2 score'), {
+      target: { value: '0.5' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 1 moves'), {
+      target: { value: '1. e4 Ke5 1-0' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('Board 1 moves')
+    );
+    expect(mockData.updateMatch).not.toHaveBeenCalled();
+  });
+
   it('saves a team match sheet with board players and summed board points', async () => {
     mockSearchParams = { id: 'm1' };
     mockData.tournaments = [
@@ -334,16 +455,19 @@ describe('MatchDetailPage', () => {
     render(<MatchDetailPage />);
 
     fireEvent.change(screen.getByLabelText('Board 1 player 1'), {
-      target: { value: 'Anna' },
+      target: { value: 'legacy-p1-1' },
     });
     fireEvent.change(screen.getByLabelText('Board 1 player 2'), {
-      target: { value: 'Carla' },
+      target: { value: 'legacy-p2-1' },
     });
     fireEvent.change(screen.getByLabelText('Board 1 player 1 score'), {
       target: { value: '1' },
     });
     fireEvent.change(screen.getByLabelText('Board 1 player 2 score'), {
       target: { value: '0' },
+    });
+    fireEvent.change(screen.getByLabelText('Board 1 moves'), {
+      target: { value: '1. e4 e5 2. Nf3 Nc6 1-0' },
     });
     fireEvent.change(screen.getByLabelText('Board 2 player 1 score'), {
       target: { value: '0.5' },
@@ -367,6 +491,7 @@ describe('MatchDetailPage', () => {
               p2Player: 'Carla',
               p1Score: 1,
               p2Score: 0,
+              movesPgn: '1. e4 e5 2. Nf3 Nc6 1-0',
             }),
             expect.objectContaining({
               board: 2,

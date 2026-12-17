@@ -4,7 +4,8 @@ use swiss_core::report::{self, TournamentMeta};
 use swiss_core::schedule::{self, Ctx};
 use swiss_core::tiebreak;
 use swiss_core::types::{
-    Acceleration, Format, Standing, TiebreakContext, TiebreakKey, TournamentPlayer,
+    Acceleration, Format, Player, Standing, TeamBoardGame, TiebreakContext, TiebreakKey,
+    TournamentPlayer,
 };
 use wasm_bindgen::prelude::*;
 
@@ -181,6 +182,70 @@ pub fn admin_report_json(
     }
     swiss_core::admin::report_by_kind(kind, &meta, &players, round)
         .ok_or_else(|| JsValue::from_str("unknown administration report kind"))
+}
+
+/// Validate structured team rosters in a TournamentPlayer array. Returns a
+/// JSON array of human-readable problems; an empty array means validation passed.
+#[wasm_bindgen]
+pub fn team_rosters_validate_json(
+    players_json: &str,
+    board_count: Option<u32>,
+    enforce_board_order: bool,
+) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    to_json(&swiss_core::team::validate_rosters(
+        &players,
+        board_count,
+        enforce_board_order,
+    ))
+}
+
+/// Validate one structured color-accurate team-match sheet. Inputs are the
+/// first/white-on-board-one team Player object, second team Player object, and
+/// a TeamBoardGame array. Output is a JSON array of validation problems.
+#[wasm_bindgen]
+pub fn team_board_match_validate_json(
+    first_player_json: &str,
+    second_player_json: &str,
+    boards_json: &str,
+    board_count: Option<u32>,
+    enforce_board_order: bool,
+    expected_first_points: Option<f64>,
+    expected_second_points: Option<f64>,
+) -> Result<String, JsValue> {
+    let first: Player =
+        serde_json::from_str(first_player_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let second: Player =
+        serde_json::from_str(second_player_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let boards: Vec<TeamBoardGame> =
+        serde_json::from_str(boards_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let expected = expected_first_points.zip(expected_second_points);
+    to_json(&swiss_core::team::validate_board_match(
+        &first,
+        &second,
+        &boards,
+        board_count,
+        enforce_board_order,
+        expected,
+    ))
+}
+
+/// Calculate aggregate first/second team points from color-accurate board
+/// games using alternating team colors down the match sheet.
+#[wasm_bindgen]
+pub fn team_board_totals_json(boards_json: &str) -> Result<String, JsValue> {
+    let boards: Vec<TeamBoardGame> =
+        serde_json::from_str(boards_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    to_json(&swiss_core::team::team_board_totals(&boards))
+}
+
+/// Materialize independent board-level players and individual game histories
+/// from structured team rosters/results. Output is a TournamentPlayer array
+/// suitable for federation rating exports and board-performance calculations.
+#[wasm_bindgen]
+pub fn team_board_level_players_json(players_json: &str) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    to_json(&swiss_core::team::board_level_players(&players))
 }
 
 /// Allocate configured prizes and return the complete structured allocation

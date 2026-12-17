@@ -148,16 +148,48 @@ fn tournament_type(format: Option<Format>) -> &'static str {
     }
 }
 
+fn start_number_sequence(seeds: &[Option<i64>]) -> Vec<usize> {
+    let mut seed_counts = HashMap::new();
+    for seed in seeds.iter().flatten() {
+        *seed_counts.entry(*seed).or_insert(0_usize) += 1;
+    }
+
+    // Positive unique seeds are authoritative starting numbers. Duplicate,
+    // missing, zero, and negative seeds fall back to input order, skipping
+    // numbers already occupied by authoritative seeds. Assigning the seeds
+    // must happen in a first pass: otherwise a fallback row could occupy a
+    // later player's valid seed.
+    let mut assigned = vec![None::<usize>; seeds.len()];
+    let mut used = std::collections::HashSet::new();
+    for (index, seed) in seeds.iter().enumerate() {
+        if let Some(seed) = seed.filter(|seed| *seed > 0) {
+            if seed_counts.get(&seed).copied() == Some(1) {
+                let seed = seed as usize;
+                if used.insert(seed) {
+                    assigned[index] = Some(seed);
+                }
+            }
+        }
+    }
+    for (index, slot) in assigned.iter_mut().enumerate() {
+        if slot.is_none() {
+            let mut candidate = index + 1;
+            while used.contains(&candidate) {
+                candidate += 1;
+            }
+            used.insert(candidate);
+            *slot = Some(candidate);
+        }
+    }
+    assigned.into_iter().map(|seed| seed.unwrap_or(0)).collect()
+}
+
 fn start_numbers(players: &[TournamentPlayer]) -> HashMap<i64, usize> {
-    players
-        .iter()
+    let seeds: Vec<Option<i64>> = players.iter().map(|player| player.player.seed).collect();
+    start_number_sequence(&seeds)
+        .into_iter()
         .enumerate()
-        .map(|(i, p)| {
-            (
-                p.player.id,
-                p.player.seed.map(|s| s as usize).unwrap_or(i + 1),
-            )
-        })
+        .map(|(index, start)| (players[index].player.id, start))
         .collect()
 }
 
@@ -288,6 +320,14 @@ pub fn trf16(
     players: &[TournamentPlayer],
     standings: &[Standing],
 ) -> String {
+    if meta.format.is_some_and(|format| format.is_team())
+        && crate::team::has_structured_rosters(players)
+    {
+        let board_players = crate::team::board_level_players(players);
+        if !board_players.is_empty() {
+            return trf16(meta, &board_players, &[]);
+        }
+    }
     let mut lines = Vec::new();
     push_header(&mut lines, "012", Some(&meta.name));
     push_header(&mut lines, "022", meta.city.as_deref());
@@ -924,8 +964,16 @@ fn xml_text_escape(input: &str) -> String {
 /// emitted once from White's perspective.
 pub fn dwz_xml(meta: &TournamentMeta, players: &[TournamentPlayer]) -> Result<String> {
     if meta.format.is_some_and(|format| format.is_team()) {
-        bail!("DWZ XML export requires board-level individual game data; aggregate team matches are not rating games");
+        let board_players = crate::team::board_level_players(players);
+        if board_players.is_empty() || crate::team::board_level_game_count(players) == 0 {
+            bail!("DWZ XML export for team tournaments requires structured rosters and board-level individual game results");
+        }
+        return dwz_xml_players(meta, &board_players);
     }
+    dwz_xml_players(meta, players)
+}
+
+fn dwz_xml_players(meta: &TournamentMeta, players: &[TournamentPlayer]) -> Result<String> {
     if players.len() < 2 {
         bail!("DWZ XML export requires at least two players");
     }
@@ -1229,12 +1277,23 @@ pub fn ecf_rating_file(
     players: &[TournamentPlayer],
     options: &EcfReportOptions,
 ) -> Result<String> {
-    if matches!(
+    // ECF results are individual rating data even when the tournament is
+    // organized as a team competition. Use independent board-player histories
+    // materialized from structured team sheets; aggregate team matches must
+    // never be exported as if the teams themselves were chess players.
+    let board_players;
+    let players: &[TournamentPlayer] = if matches!(
         meta.format,
         Some(Format::TeamSwiss | Format::TeamRoundRobin)
     ) {
-        bail!("ECF section-results export is currently for individual tournaments");
-    }
+        board_players = crate::team::board_level_players(players);
+        if board_players.is_empty() {
+            bail!("ECF export for team tournaments requires structured team rosters");
+        }
+        &board_players
+    } else {
+        players
+    };
     let event_code = ecf_value(&options.event_code).to_uppercase();
     if event_code.is_empty()
         || event_code.len() > 20
@@ -1342,11 +1401,13 @@ pub fn ecf_rating_file(
 
     let mut ordered: Vec<&TournamentPlayer> = players.iter().collect();
     ordered.sort_by_key(|tp| tp.player.seed.unwrap_or(tp.player.id));
+    let ordered_seeds: Vec<Option<i64>> = ordered.iter().map(|tp| tp.player.seed).collect();
+    let pin_sequence = start_number_sequence(&ordered_seeds);
     ecf_line(&mut lines, "PLAYER LIST", None);
     let mut pin_by_id = HashMap::new();
-    for (fallback, tp) in ordered.iter().enumerate() {
+    for (tp, pin_sequence_number) in ordered.iter().zip(pin_sequence) {
         let player = &tp.player;
-        let pin = player.seed.unwrap_or(fallback as i64 + 1);
+        let pin = pin_sequence_number as i64;
         pin_by_id.insert(player.id, pin);
         ecf_line(&mut lines, "PIN", Some(&pin.to_string()));
         if let Some(code) = &player.national_id {
@@ -1524,7 +1585,10 @@ pub fn swiss_manager_results_xml(players: &[TournamentPlayer]) -> String {
             continue;
         };
         for game in &white.games {
-            if game.color != Color::White || game.opponent_id == -1 {
+            if game.color != Color::White
+                || game.opponent_id == -1
+                || game.kind == GameResultKind::DoubleForfeit
+            {
                 continue;
             }
             let Some(black) = players.iter().find(|p| p.player.id == game.opponent_id) else {
@@ -1596,17 +1660,132 @@ fn push_pgn_movetext(out: &mut String, movetext: &str) {
     out.push_str("\n\n");
 }
 
+fn team_roster_entry<'a>(
+    team: Option<&'a TournamentPlayer>,
+    player_id: &str,
+) -> Option<&'a crate::types::TeamPlayer> {
+    team.and_then(|team| {
+        team.player
+            .admin
+            .roster
+            .iter()
+            .find(|entry| entry.id == player_id)
+    })
+}
+
+fn push_team_board_pgn(
+    out: &mut String,
+    meta: &TournamentMeta,
+    game: &crate::types::GameRecord,
+    board: &crate::types::TeamBoardGame,
+    first_team: &TournamentPlayer,
+    second_team: &TournamentPlayer,
+) {
+    let odd = board.board % 2 == 1;
+    let (white_team, black_team) = if odd {
+        (first_team, second_team)
+    } else {
+        (second_team, first_team)
+    };
+    let white_entry = team_roster_entry(Some(white_team), &board.white_player_id);
+    let black_entry = team_roster_entry(Some(black_team), &board.black_player_id);
+    let white_name = white_entry
+        .map(|entry| entry.name.as_str())
+        .unwrap_or(board.white_player_name.as_str());
+    let black_name = black_entry
+        .map(|entry| entry.name.as_str())
+        .unwrap_or(board.black_player_name.as_str());
+    let result = if board.white_points == 1.0 {
+        "1-0"
+    } else if board.black_points == 1.0 {
+        "0-1"
+    } else {
+        "1/2-1/2"
+    };
+    let mut tags = vec![
+        pgn_tag("Event", &meta.name),
+        pgn_tag("Site", meta.city.as_deref().unwrap_or("?")),
+        pgn_tag("Date", &pgn_date(meta.start_date.as_deref())),
+        pgn_tag("Round", &game.round.to_string()),
+        pgn_tag("Board", &board.board.to_string()),
+        pgn_tag("WhiteTeam", &white_team.player.name),
+        pgn_tag("BlackTeam", &black_team.player.name),
+        pgn_tag("White", white_name),
+        pgn_tag("Black", black_name),
+        pgn_tag("Result", result),
+    ];
+    for (prefix, entry) in [("White", white_entry), ("Black", black_entry)] {
+        if let Some(entry) = entry {
+            if let Some(rating) = entry.rating {
+                tags.push(pgn_tag(&format!("{prefix}Elo"), &rating.to_string()));
+            }
+            if let Some(fide_id) = entry.fide_id {
+                tags.push(pgn_tag(&format!("{prefix}FideId"), &fide_id.to_string()));
+            }
+            if let Some(title) = &entry.title {
+                tags.push(pgn_tag(&format!("{prefix}Title"), title));
+            }
+        }
+    }
+    out.push_str(&tags.join("\n"));
+    out.push_str("\n\n");
+    let movetext = normalized_movetext(board.moves.as_deref(), result);
+    push_pgn_movetext(out, &movetext);
+}
+
+fn team_pgn_export(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String {
+    let by_id: HashMap<i64, &TournamentPlayer> = players.iter().map(|p| (p.player.id, p)).collect();
+    let mut matches = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for first in players {
+        for game in &first.games {
+            if game.color != Color::White || game.opponent_id == -1 || game.board_games.is_empty() {
+                continue;
+            }
+            let key = (game.round, first.player.id, game.opponent_id);
+            if !seen.insert(key) {
+                continue;
+            }
+            if let Some(second) = by_id.get(&game.opponent_id).copied() {
+                matches.push((game, first, second));
+            }
+        }
+    }
+    matches
+        .sort_by_key(|(game, first, _)| (game.round, first.player.seed.unwrap_or(first.player.id)));
+    let mut out = String::new();
+    for (game, first, second) in matches {
+        for board in &game.board_games {
+            // Unplayed board forfeits are administrative outcomes, not chess
+            // games. They remain in tournament data/reports but are omitted
+            // from PGN just as individual rating exports omit them.
+            if board.kind == GameResultKind::Played {
+                push_team_board_pgn(&mut out, meta, game, board, first, second);
+            }
+        }
+    }
+    out
+}
+
 /// Export completed games in Portable Game Notation. Recorded movetext is
 /// canonicalized without stripping annotations and included before the
 /// authoritative result token; games without moves remain valid result-only
-/// skeleton PGNs.
+/// skeleton PGNs. Structured team tournaments export color-accurate
+/// independent board games with team/board tags rather than meaningless
+/// team-versus-team pseudo-games.
 pub fn pgn_export(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String {
+    if meta.format.is_some_and(|format| format.is_team()) && crate::team::has_board_games(players) {
+        return team_pgn_export(meta, players);
+    }
     let by_id: HashMap<i64, &TournamentPlayer> = players.iter().map(|p| (p.player.id, p)).collect();
     let mut seen = std::collections::BTreeSet::new();
     let mut games = Vec::new();
     for white_tp in players {
         for game in &white_tp.games {
-            if game.color != Color::White || game.opponent_id == -1 {
+            if game.color != Color::White
+                || game.opponent_id == -1
+                || game.kind == GameResultKind::DoubleForfeit
+            {
                 continue;
             }
             let key = (game.round, white_tp.player.id, game.opponent_id);
@@ -1727,6 +1906,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: Some("1. e4 e5 2. Nf3 Nc6 1-0".into()),
+            board_games: Vec::new(),
         });
         let pgn = pgn_export(
             &TournamentMeta {
@@ -1756,6 +1936,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let pgn = pgn_export(
             &TournamentMeta::new("Test", Format::Swiss, 1),
@@ -1777,6 +1958,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let xml = chess_results_xml(&[white, black], "27289", "SEC&ID", 3);
         assert!(xml.contains(r#"Tournament="27289""#));
@@ -1799,6 +1981,7 @@ mod tests {
             kind: GameResultKind::WhiteForfeitWin,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let players = vec![white.clone(), black];
         let standings = vec![Standing {
@@ -1840,6 +2023,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         black.games.push(crate::types::GameRecord {
             round: 1,
@@ -1850,6 +2034,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let players = vec![white.clone(), black];
         let standings = vec![Standing {
@@ -1889,6 +2074,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         black.games.push(crate::types::GameRecord {
             round: 1,
@@ -1899,6 +2085,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let players = vec![white, black];
         let html = html_pairing_sheet(
@@ -1922,6 +2109,7 @@ mod tests {
             kind: GameResultKind::WhiteForfeitWin,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let xml = chess_results_xml(&[white, black], "27289", "SEC", 3);
         assert!(xml.contains(r#"Result="+""#));
@@ -1940,6 +2128,7 @@ mod tests {
             kind: GameResultKind::Pending,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let html = html_pairing_sheet(
             &TournamentMeta::new("Print", Format::Swiss, 3),
@@ -1964,6 +2153,7 @@ mod tests {
             kind: GameResultKind::Pending,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let html = html_result_slips(
             &TournamentMeta::new("Print", Format::Swiss, 3),
@@ -1991,6 +2181,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let xml = dwz_xml(
             &TournamentMeta {
@@ -2027,6 +2218,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let mut meta = TournamentMeta::new("ECF Open", Format::Swiss, 1);
         meta.start_date = Some("2026/05/01".into());
@@ -2093,6 +2285,7 @@ mod tests {
             kind: GameResultKind::WhiteForfeitWin,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let players_xml = swiss_manager_players_xml(&[white.clone(), black.clone()]);
         assert!(players_xml.contains("<Players>"));

@@ -144,6 +144,13 @@ export const nl: Record<I18nKey, string> = {
   'match.teamSheet': 'Teamformulier ({n} borden)',
   'match.board': 'Bord',
   'match.addBoard': 'Bord toevoegen',
+  'match.boardResultPlayed': 'Gespeeld',
+  'match.boardResultP1ForfeitWin': 'Speler 1 wint reglementair',
+  'match.boardResultP2ForfeitWin': 'Speler 2 wint reglementair',
+  'match.boardResultDoubleForfeit': 'Dubbele forfait',
+  'match.boardMovesOptional': 'Bordzetten (optioneel)',
+  'match.boardValidationFailed':
+    'Bordresultaten zijn niet opgeslagen — corrigeer de opstellings-/formulierfouten',
   'match.notFound': 'Partij niet gevonden',
   'match.reset': 'Uitslag resetten',
   'match.backToMatches': 'Terug naar partijen',

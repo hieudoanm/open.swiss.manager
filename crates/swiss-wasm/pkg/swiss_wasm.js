@@ -1525,6 +1525,209 @@ export function swiss_manager_xml_json(players_json, kind) {
 }
 
 /**
+ * Materialize independent board-level players and individual game histories
+ * from structured team rosters/results. Output is a TournamentPlayer array
+ * suitable for federation rating exports and board-performance calculations.
+ * @param {string} players_json
+ * @returns {string}
+ */
+export function team_board_level_players_json(players_json) {
+  let deferred3_0;
+  let deferred3_1;
+  try {
+    const ptr0 = passStringToWasm0(
+      players_json,
+      wasm.__wbindgen_malloc,
+      wasm.__wbindgen_realloc
+    );
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.team_board_level_players_json(ptr0, len0);
+    var ptr2 = ret[0];
+    var len2 = ret[1];
+    if (ret[3]) {
+      ptr2 = 0;
+      len2 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred3_0 = ptr2;
+    deferred3_1 = len2;
+    return getStringFromWasm0(ptr2, len2);
+  } finally {
+    wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+  }
+}
+
+/**
+ * Validate one structured color-accurate team-match sheet. Inputs are the
+ * first/white-on-board-one team Player object, second team Player object, and
+ * a TeamBoardGame array. Output is a JSON array of validation problems.
+ * @param {string} first_player_json
+ * @param {string} second_player_json
+ * @param {string} boards_json
+ * @param {number | null | undefined} board_count
+ * @param {boolean} enforce_board_order
+ * @param {number | null} [expected_first_points]
+ * @param {number | null} [expected_second_points]
+ * @returns {string}
+ */
+export function team_board_match_validate_json(
+  first_player_json,
+  second_player_json,
+  boards_json,
+  board_count,
+  enforce_board_order,
+  expected_first_points,
+  expected_second_points
+) {
+  let deferred9_0;
+  let deferred9_1;
+  try {
+    const val4 = +(isLikeNone(board_count)
+      ? Number.MAX_SAFE_INTEGER
+      : board_count >>> 0);
+    const val5 = +enforce_board_order;
+    const val6 = +(isLikeNone(expected_first_points)
+      ? 0
+      : expected_first_points);
+    const val7 = +(isLikeNone(expected_second_points)
+      ? 0
+      : expected_second_points);
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+      ptr0 = passStringToWasm0(
+        first_player_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        second_player_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len1 = WASM_VECTOR_LEN;
+      ptr2 = passStringToWasm0(
+        boards_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr2) {
+        wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+      }
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
+    const ret = wasm.team_board_match_validate_json(
+      ptr0,
+      len0,
+      ptr1,
+      len1,
+      ptr2,
+      len2,
+      val4,
+      val5,
+      !isLikeNone(expected_first_points),
+      val6,
+      !isLikeNone(expected_second_points),
+      val7
+    );
+    var ptr8 = ret[0];
+    var len8 = ret[1];
+    if (ret[3]) {
+      ptr8 = 0;
+      len8 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred9_0 = ptr8;
+    deferred9_1 = len8;
+    return getStringFromWasm0(ptr8, len8);
+  } finally {
+    wasm.__wbindgen_free(deferred9_0, deferred9_1, 1);
+  }
+}
+
+/**
+ * Calculate aggregate first/second team points from color-accurate board
+ * games using alternating team colors down the match sheet.
+ * @param {string} boards_json
+ * @returns {string}
+ */
+export function team_board_totals_json(boards_json) {
+  let deferred3_0;
+  let deferred3_1;
+  try {
+    const ptr0 = passStringToWasm0(
+      boards_json,
+      wasm.__wbindgen_malloc,
+      wasm.__wbindgen_realloc
+    );
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.team_board_totals_json(ptr0, len0);
+    var ptr2 = ret[0];
+    var len2 = ret[1];
+    if (ret[3]) {
+      ptr2 = 0;
+      len2 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred3_0 = ptr2;
+    deferred3_1 = len2;
+    return getStringFromWasm0(ptr2, len2);
+  } finally {
+    wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+  }
+}
+
+/**
+ * Validate structured team rosters in a TournamentPlayer array. Returns a
+ * JSON array of human-readable problems; an empty array means validation passed.
+ * @param {string} players_json
+ * @param {number | null | undefined} board_count
+ * @param {boolean} enforce_board_order
+ * @returns {string}
+ */
+export function team_rosters_validate_json(
+  players_json,
+  board_count,
+  enforce_board_order
+) {
+  let deferred5_0;
+  let deferred5_1;
+  try {
+    const val2 = +(isLikeNone(board_count)
+      ? Number.MAX_SAFE_INTEGER
+      : board_count >>> 0);
+    const val3 = +enforce_board_order;
+    const ptr0 = passStringToWasm0(
+      players_json,
+      wasm.__wbindgen_malloc,
+      wasm.__wbindgen_realloc
+    );
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.team_rosters_validate_json(ptr0, len0, val2, val3);
+    var ptr4 = ret[0];
+    var len4 = ret[1];
+    if (ret[3]) {
+      ptr4 = 0;
+      len4 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred5_0 = ptr4;
+    deferred5_1 = len4;
+    return getStringFromWasm0(ptr4, len4);
+  } finally {
+    wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+  }
+}
+
+/**
  * Serialize players and tournament metadata as FIDE TRF16 fixed-width text.
  * @param {string} meta_json
  * @param {string} players_json
@@ -1609,6 +1812,10 @@ function getUint8ArrayMemory0() {
     cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
   }
   return cachedUint8ArrayMemory0;
+}
+
+function isLikeNone(x) {
+  return x === undefined || x === null;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {

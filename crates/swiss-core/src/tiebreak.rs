@@ -173,6 +173,12 @@ fn fide_rating_difference(fractional_score: f64) -> i32 {
     FIDE_DP_TABLE[index.min(100)]
 }
 
+/// Public fractional-score rating difference used by independent board-level
+/// team-player statistics. Input is a fraction in the range 0..=1.
+pub fn performance_rating_difference(fractional_score: f64) -> f64 {
+    fide_rating_difference(fractional_score) as f64
+}
+
 /// FIDE Tournament Performance Rating: the rounded Average Rating of
 /// Opponents plus the table-8.1.1 rating difference for the fractional score.
 /// Byes and forfeits are excluded because they are not games played over the
@@ -1708,6 +1714,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         b.games.push(GameRecord {
             round: 1,
@@ -1718,6 +1725,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let players = vec![a, b];
         let standings = ordered_standings(&players, &[TiebreakKey::Points, TiebreakKey::Rating]);
@@ -1738,6 +1746,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         b.games.push(GameRecord {
             round: 1,
@@ -1748,6 +1757,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let standings = ordered_standings(
             &[a.clone(), b.clone()],
@@ -1768,6 +1778,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         d.games.push(GameRecord {
             round: 1,
@@ -1778,6 +1789,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let drawn = ordered_standings(&[c, d], &[TiebreakKey::Points]);
         assert_eq!(drawn[0].drawn, 1);
@@ -1794,6 +1806,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         f.games.push(GameRecord {
             round: 1,
@@ -1804,6 +1817,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let game_points = ordered_standings(&[e, f], &[TiebreakKey::Points, TiebreakKey::Wins]);
         assert_eq!(game_points[0].won, 1);
@@ -1823,6 +1837,7 @@ mod tests {
                 kind: GameResultKind::Played,
                 bye_type: None,
                 moves: None,
+                board_games: Vec::new(),
             });
         }
         // Scores after the rounds are 1, 1.5, 1.5, 2.5; progress is their
@@ -1864,6 +1879,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         assert_eq!(buchholz(&player, &[player.clone(), opponent.clone()]), 1.5);
         assert_eq!(
@@ -1890,6 +1906,7 @@ mod tests {
             kind,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         black.games.push(GameRecord {
             round,
@@ -1900,6 +1917,7 @@ mod tests {
             kind,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         white.points += white_points;
         black.points += black_points;
@@ -1916,6 +1934,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
     }
 
@@ -2121,6 +2140,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         x.games.push(GameRecord {
             round: 3,
@@ -2131,6 +2151,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         x.points = 1.5;
         let rules = TiebreakRules {
@@ -2171,6 +2192,7 @@ mod tests {
                 kind: GameResultKind::Played,
                 bye_type: None,
                 moves: None,
+                board_games: Vec::new(),
             });
             participant.games.push(GameRecord {
                 round: 2,
@@ -2181,6 +2203,7 @@ mod tests {
                 kind: GameResultKind::WhiteForfeitWin,
                 bye_type: None,
                 moves: None,
+                board_games: Vec::new(),
             });
             let scheduled = tp(2, 6.0, 2000);
             let mut observer = tp(3, 0.0, 1700);
@@ -2193,6 +2216,7 @@ mod tests {
                 kind: GameResultKind::Played,
                 bye_type: None,
                 moves: None,
+                board_games: Vec::new(),
             });
             vec![participant, scheduled, observer]
         };

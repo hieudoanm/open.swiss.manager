@@ -31,6 +31,25 @@ export type SwissTiebreakKey =
   | 'additional_points'
   | 'rank_correction';
 
+export interface SwissTeamPlayer {
+  id: string;
+  name: string;
+  title?: string | null;
+  rating?: number | null;
+  national_rating?: number | null;
+  fide_id?: number | null;
+  federation?: string | null;
+  sex?: string | null;
+  birth_date?: string | null;
+  club?: string | null;
+  national_id?: string | null;
+  chess_results_uid?: number | null;
+  family_name?: string | null;
+  given_name?: string | null;
+  board_number?: number | null;
+  active?: boolean;
+}
+
 export interface SwissPlayerAdmin {
   family_name?: string | null;
   given_name?: string | null;
@@ -47,6 +66,7 @@ export interface SwissPlayerAdmin {
   pairing_order?: number | null;
   status?: string | null;
   source?: string | null;
+  roster?: SwissTeamPlayer[];
 }
 
 export interface SwissRatingCategory {
@@ -161,10 +181,23 @@ export interface SwissPlayer {
   pairing_order?: number | null;
   status?: string | null;
   source?: string | null;
+  roster?: SwissTeamPlayer[];
 }
 
 export type SwissGameResultKind =
   'played' | 'white_forfeit_win' | 'black_forfeit_win' | 'double_forfeit';
+
+export interface SwissTeamBoardGame {
+  board: number;
+  white_player_id: string;
+  black_player_id: string;
+  white_player_name?: string;
+  black_player_name?: string;
+  white_points: number;
+  black_points: number;
+  kind?: SwissGameResultKind;
+  moves?: string | null;
+}
 
 export interface SwissGame {
   round: number;
@@ -175,6 +208,7 @@ export interface SwissGame {
   kind?: SwissGameResultKind | 'pending';
   bye_type?: 'pairing_allocated' | 'requested' | null;
   moves?: string | null;
+  board_games?: SwissTeamBoardGame[];
 }
 
 export interface SwissTournamentPlayer {

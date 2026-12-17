@@ -897,6 +897,162 @@ describe('ReportsView', () => {
     ).toBeInTheDocument();
   });
 
+  it('merges structured team rosters and board-level results from offline packages', async () => {
+    const teamTournament: Tournament = {
+      ...tournament,
+      format: 'team-swiss',
+      boardCount: 2,
+    };
+    const teamA: Participant = {
+      id: 'p1',
+      tournamentId: 't1',
+      name: 'Team A',
+      roster: ['Anna'],
+      rosterPlayers: [{ id: 'a1', name: 'Anna', boardNumber: 1, active: true }],
+    };
+    const teamB: Participant = {
+      id: 'p2',
+      tournamentId: 't1',
+      name: 'Team B',
+    };
+    const teamMatch: Match = {
+      ...match,
+      participant2Id: 'p2',
+      participant1Score: null,
+      participant2Score: null,
+      winnerId: null,
+      status: 'scheduled',
+    };
+    render(
+      <ReportsView
+        tournament={teamTournament}
+        participants={[teamA, teamB]}
+        matches={[teamMatch]}
+        groups={groups}
+      />
+    );
+
+    const rosterA = [
+      { id: 'a1', name: 'Anna', board_number: 1, active: true },
+      { id: 'a2', name: 'Boris', board_number: 2, active: true },
+    ];
+    const rosterB = [
+      { id: 'b1', name: 'Carla', board_number: 1, active: true },
+      { id: 'b2', name: 'David', board_number: 2, active: true },
+    ];
+    const boardGames = [
+      {
+        board: 1,
+        white_player_id: 'a1',
+        black_player_id: 'b1',
+        white_player_name: 'Anna',
+        black_player_name: 'Carla',
+        white_points: 1,
+        black_points: 0,
+        kind: 'played',
+      },
+      {
+        board: 2,
+        white_player_id: 'b2',
+        black_player_id: 'a2',
+        white_player_name: 'David',
+        black_player_name: 'Boris',
+        white_points: 0.5,
+        black_points: 0.5,
+        kind: 'played',
+      },
+    ];
+    const mergedA = {
+      player: { id: 1, name: 'Team A', seed: 1, roster: rosterA },
+      points: 2,
+      games: [
+        {
+          round: 1,
+          opponent_id: 2,
+          opponent_name: 'Team B',
+          color: 'White',
+          points: 2,
+          kind: 'played',
+          board_games: boardGames,
+        },
+      ],
+    };
+    const mergedB = {
+      player: { id: 2, name: 'Team B', seed: 2, roster: rosterB },
+      points: 0,
+      games: [
+        {
+          round: 1,
+          opponent_id: 1,
+          opponent_name: 'Team A',
+          color: 'Black',
+          points: 0,
+          kind: 'played',
+          board_games: boardGames,
+        },
+      ],
+    };
+    mockedOfflineMerge.mockResolvedValue([mergedA, mergedB] as never);
+    fireEvent.change(screen.getByLabelText('Import offline package'), {
+      target: {
+        files: [
+          new File(
+            [
+              JSON.stringify({
+                format: 'openswissmanager-offline-tournament',
+                players: [mergedA, mergedB],
+              }),
+            ],
+            'state.json',
+            { type: 'application/json' }
+          ),
+        ],
+      },
+    });
+
+    await waitFor(() =>
+      expect(mockData.updateParticipant).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'p1',
+          roster: ['Anna', 'Boris'],
+          rosterPlayers: [
+            expect.objectContaining({ id: 'a1', name: 'Anna' }),
+            expect.objectContaining({ id: 'a2', name: 'Boris' }),
+          ],
+        })
+      )
+    );
+    expect(mockData.updateParticipant).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'p2',
+        roster: ['Carla', 'David'],
+      })
+    );
+    expect(mockData.updateMatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'm1',
+        participant1Score: 1.5,
+        participant2Score: 0.5,
+        sets: [
+          expect.objectContaining({
+            board: 1,
+            p1PlayerId: 'a1',
+            p2PlayerId: 'b1',
+            p1Score: 1,
+            p2Score: 0,
+          }),
+          expect.objectContaining({
+            board: 2,
+            p1PlayerId: 'a2',
+            p2PlayerId: 'b2',
+            p1Score: 0.5,
+            p2Score: 0.5,
+          }),
+        ],
+      })
+    );
+  });
+
   it('creates missing offline participants and pairings during merge', async () => {
     renderView();
     const alice = {

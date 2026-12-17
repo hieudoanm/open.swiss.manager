@@ -43,6 +43,7 @@ fn record(round: u32, opponent: &TournamentPlayer, color: Color, points: f64) ->
         kind: GameResultKind::Played,
         bye_type: None,
         moves: Some("1. e4 e5 2. Nf3 Nc6".to_string()),
+        board_games: Vec::new(),
     }
 }
 
@@ -89,6 +90,7 @@ fn apply_pairing_results_with_scale(
                 kind: GameResultKind::Played,
                 bye_type: Some(ByeType::PairingAllocated),
                 moves: None,
+                board_games: Vec::new(),
             });
             players[recipient_ix].points += win_points;
             continue;

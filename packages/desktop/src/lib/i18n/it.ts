@@ -143,6 +143,13 @@ export const it: Record<I18nKey, string> = {
   'match.teamSheet': 'Referto di squadra ({n} scacchiere)',
   'match.board': 'Scacchiera',
   'match.addBoard': 'Aggiungi scacchiera',
+  'match.boardResultPlayed': 'Giocata',
+  'match.boardResultP1ForfeitWin': 'Il giocatore 1 vince a forfait',
+  'match.boardResultP2ForfeitWin': 'Il giocatore 2 vince a forfait',
+  'match.boardResultDoubleForfeit': 'Doppio forfait',
+  'match.boardMovesOptional': 'Mosse della scacchiera (facoltative)',
+  'match.boardValidationFailed':
+    'I risultati delle scacchiere non sono stati salvati — correggere gli errori di formazione/referto',
   'match.notFound': 'Partita non trovata',
   'match.reset': 'Reimposta risultato',
   'match.backToMatches': 'Torna alle partite',

@@ -166,6 +166,14 @@ export const fr: Record<I18nKey, string> = {
   'players.roster': 'Composition',
   'players.rosterHint': 'Un joueur par ligne, dans l’ordre des échiquiers',
   'players.rosterCount': '{count} joueurs',
+  'players.structuredRosterHint':
+    'Identités stables des joueurs d’échiquier, classements et données fédérales. Les lignes sont ordonnées par numéro d’échiquier.',
+  'players.renumberBoards': 'Renuméroter les échiquiers',
+  'players.addRosterPlayer': 'Ajouter un joueur de composition',
+  'players.active': 'Actif',
+  'players.rosterIdentityDetails': 'Données d’identité et de fédération',
+  'players.rosterIncomplete':
+    'Seulement {count} joueurs de composition pour {boards} échiquiers',
   'players.withdraw': 'Retirer',
   'players.reenter': 'Réintégrer',
   'players.withdrawn': 'Retiré',
@@ -188,6 +196,13 @@ export const fr: Record<I18nKey, string> = {
   'match.teamSheet': 'Feuille de match par équipe ({n} échiquiers)',
   'match.board': 'Échiquier',
   'match.addBoard': 'Ajouter un échiquier',
+  'match.boardResultPlayed': 'Jouée',
+  'match.boardResultP1ForfeitWin': 'Le joueur 1 gagne par forfait',
+  'match.boardResultP2ForfeitWin': 'Le joueur 2 gagne par forfait',
+  'match.boardResultDoubleForfeit': 'Double forfait',
+  'match.boardMovesOptional': 'Coups de l’échiquier (facultatif)',
+  'match.boardValidationFailed':
+    'Les résultats des échiquiers n’ont pas été enregistrés — corrigez les erreurs de composition/feuille',
   'match.setsBestOf': 'Manches (meilleur de {n})',
   'match.notFound': 'Partie introuvable',
   'match.goDashboard': 'Aller au tableau de bord',

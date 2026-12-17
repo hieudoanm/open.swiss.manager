@@ -45,15 +45,48 @@ export type Tiebreaker =
   | 'additional_points'
   | 'rank_correction';
 
+/** Independent player in a team participant's roster. Stable ids allow board
+ * results, rating reports, and PGN to survive substitutions and name corrections. */
+export interface TeamPlayer {
+  id: string;
+  name: string;
+  title?: string;
+  rating?: number;
+  nationalRating?: number;
+  fideId?: number;
+  federation?: string;
+  sex?: string;
+  birthDate?: string;
+  club?: string;
+  nationalId?: string;
+  chessResultsUid?: number;
+  familyName?: string;
+  givenName?: string;
+  boardNumber?: number;
+  active?: boolean;
+}
+
+/** Color-accurate result kind for one independent team board game. */
+export type TeamBoardResultKind =
+  'played' | 'white_forfeit_win' | 'black_forfeit_win' | 'double_forfeit';
+
 export interface MatchSet {
   p1Score: number;
   p2Score: number;
   /** Board number for team-match sheets. */
   board?: number;
-  /** Board player from participant/team 1's roster. */
+  /** Stable board player id from participant/team 1's roster. */
+  p1PlayerId?: string;
+  /** Stable board player id from participant/team 2's roster. */
+  p2PlayerId?: string;
+  /** Legacy/display board player name from participant/team 1's roster. */
   p1Player?: string;
-  /** Board player from participant/team 2's roster. */
+  /** Legacy/display board player name from participant/team 2's roster. */
   p2Player?: string;
+  /** Color-accurate independent board-game result kind. */
+  kind?: TeamBoardResultKind;
+  /** Optional annotation-preserving SAN movetext for this board game. */
+  movesPgn?: string;
 }
 
 export interface RatingCategory {
@@ -248,8 +281,11 @@ export interface Participant {
   playerStatus?: string;
   /** Rating-list/manual-input source marker such as FID, AUT, or manual. */
   source?: string;
-  /** Player names in board order for team participants. */
+  /** Legacy player names in board order for team participants. This is kept as
+   * a display/interchange mirror; rosterPlayers is the independent identity model. */
   roster?: string[];
+  /** Independent board-level players belonging to a team participant. */
+  rosterPlayers?: TeamPlayer[];
   /** false after withdrawal/exclusion; retained for reports and tiebreaks. */
   active?: boolean;
   withdrawnRound?: number;

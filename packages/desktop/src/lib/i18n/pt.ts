@@ -144,6 +144,13 @@ export const pt: Record<I18nKey, string> = {
   'match.teamSheet': 'Ficha de equipa ({n} tabuleiros)',
   'match.board': 'Tabuleiro',
   'match.addBoard': 'Adicionar tabuleiro',
+  'match.boardResultPlayed': 'Jogada',
+  'match.boardResultP1ForfeitWin': 'O jogador 1 vence por falta de comparência',
+  'match.boardResultP2ForfeitWin': 'O jogador 2 vence por falta de comparência',
+  'match.boardResultDoubleForfeit': 'Dupla falta de comparência',
+  'match.boardMovesOptional': 'Lances do tabuleiro (opcional)',
+  'match.boardValidationFailed':
+    'Os resultados dos tabuleiros não foram guardados — corrija os erros de alinhamento/ficha',
   'match.notFound': 'Partida não encontrada',
   'match.reset': 'Repor resultado',
   'match.backToMatches': 'Voltar às partidas',

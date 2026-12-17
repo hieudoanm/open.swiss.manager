@@ -635,6 +635,124 @@ pub struct PlayerAdmin {
     /// Rating-list/manual-input source marker such as FID, AUT, or manual.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// Independent board-level players belonging to this team participant.
+    /// The roster is flattened into player JSON as `roster` for backwards-
+    /// compatible interchange with existing player administrative metadata.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roster: Vec<TeamPlayer>,
+}
+
+/// An independent player in a team participant's roster. Unlike the legacy
+/// flat `board_number`/`team_number` participant attributes, this identity is
+/// stable across board substitutions and carries the personal/rating data
+/// needed for board statistics, PGN, and federation rating reports.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TeamPlayer {
+    /// Stable team-local identifier. It need not be globally unique; a board
+    /// game is additionally scoped by the two participating teams.
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub national_rating: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fide_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub federation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sex: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub birth_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub club: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub national_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chess_results_uid: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_number: Option<u32>,
+    #[serde(default = "default_active")]
+    pub active: bool,
+}
+
+impl Default for TeamPlayer {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            title: None,
+            rating: None,
+            national_rating: None,
+            fide_id: None,
+            federation: None,
+            sex: None,
+            birth_date: None,
+            club: None,
+            national_id: None,
+            chess_results_uid: None,
+            family_name: None,
+            given_name: None,
+            board_number: None,
+            active: true,
+        }
+    }
+}
+
+/// One color-accurate board game inside a team match. Player ids refer to the
+/// stable `TeamPlayer` identities in the two team rosters; names are retained
+/// as a display snapshot so old reports remain readable after a later roster
+/// correction. `white_points`/`black_points` are individual board points
+/// (normally 1, 0.5, or 0), not team match points.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TeamBoardGame {
+    pub board: u32,
+    pub white_player_id: String,
+    pub black_player_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub white_player_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub black_player_name: String,
+    pub white_points: f64,
+    pub black_points: f64,
+    #[serde(default)]
+    pub kind: GameResultKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moves: Option<String>,
+}
+
+impl TeamBoardGame {
+    pub fn totals(&self) -> (f64, f64) {
+        (self.white_points, self.black_points)
+    }
+
+    pub fn valid_individual_points(&self) -> bool {
+        let valid =
+            |points: f64| points.is_finite() && (points == 0.0 || points == 0.5 || points == 1.0);
+        valid(self.white_points)
+            && valid(self.black_points)
+            && match self.kind {
+                GameResultKind::WhiteForfeitWin => {
+                    self.white_points == 1.0 && self.black_points == 0.0
+                }
+                GameResultKind::BlackForfeitWin => {
+                    self.white_points == 0.0 && self.black_points == 1.0
+                }
+                GameResultKind::DoubleForfeit => {
+                    self.white_points == 0.0 && self.black_points == 0.0
+                }
+                GameResultKind::Pending => true,
+                GameResultKind::Played => {
+                    (self.white_points + self.black_points - 1.0).abs() < f64::EPSILON
+                }
+            }
+    }
 }
 
 /// Rating-category prize definition. Bounds are inclusive; omitted bounds are
@@ -1330,6 +1448,11 @@ pub struct GameRecord {
     /// Optional PGN movetext in SAN form, without the final result token.
     #[serde(default)]
     pub moves: Option<String>,
+    /// Color-accurate board-level games for team matches. This vector is empty
+    /// for individual games and for legacy team results that only preserved an
+    /// aggregate score.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub board_games: Vec<TeamBoardGame>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

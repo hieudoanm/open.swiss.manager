@@ -166,6 +166,14 @@ export const es: Record<I18nKey, string> = {
   'players.roster': 'Alineación',
   'players.rosterHint': 'Un jugador de tablero por línea, en orden de tableros',
   'players.rosterCount': '{count} jugadores',
+  'players.structuredRosterHint':
+    'Identidades estables de jugadores de tablero, ratings y datos federativos. Las filas se ordenan por número de tablero.',
+  'players.renumberBoards': 'Renumerar tableros',
+  'players.addRosterPlayer': 'Añadir jugador de alineación',
+  'players.active': 'Activo',
+  'players.rosterIdentityDetails': 'Datos de identidad y federación',
+  'players.rosterIncomplete':
+    'Solo {count} jugadores de alineación para {boards} tableros',
   'players.withdraw': 'Retirar',
   'players.reenter': 'Readmitir',
   'players.withdrawn': 'Retirado',
@@ -188,6 +196,13 @@ export const es: Record<I18nKey, string> = {
   'match.teamSheet': 'Planilla de equipo ({n} tableros)',
   'match.board': 'Tablero',
   'match.addBoard': 'Añadir tablero',
+  'match.boardResultPlayed': 'Jugada',
+  'match.boardResultP1ForfeitWin': 'El jugador 1 gana por incomparecencia',
+  'match.boardResultP2ForfeitWin': 'El jugador 2 gana por incomparecencia',
+  'match.boardResultDoubleForfeit': 'Doble incomparecencia',
+  'match.boardMovesOptional': 'Movimientos del tablero (opcional)',
+  'match.boardValidationFailed':
+    'Los resultados de tablero no se guardaron — corrige los errores de alineación/planilla',
   'match.setsBestOf': 'Juegos (mejor de {n})',
   'match.notFound': 'Partida no encontrada',
   'match.goDashboard': 'Ir al panel',

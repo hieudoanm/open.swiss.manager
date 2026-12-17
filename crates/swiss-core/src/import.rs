@@ -198,6 +198,7 @@ pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
                     pairing_order: number(get(pairing_order_i)),
                     status: text(get(status_i)),
                     source: text(get(source_i)),
+                    roster: Vec::new(),
                 },
             })
         })
@@ -299,6 +300,7 @@ pub fn parse_players_xml(input: &str) -> Vec<ImportedPlayer> {
                     pairing_order: xml_number(block, &["pairing_order", "bnopair"]),
                     status: xml_tag(block, &["status"]),
                     source: xml_tag(block, &["source"]),
+                    roster: Vec::new(),
                 },
             })
         })

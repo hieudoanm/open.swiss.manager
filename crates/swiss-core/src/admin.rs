@@ -753,6 +753,52 @@ fn team_key(player: &Player) -> String {
 }
 
 pub fn team_composition(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String {
+    let mut body = meta_table(meta);
+
+    if crate::team::has_structured_rosters(players) {
+        let board_players = crate::team::board_level_players(players);
+        let mut roster_offset = 0usize;
+        for team in players {
+            let _ = write!(body, "<h2>{}</h2>", esc(&team.player.name));
+            body.push_str("<table><thead><tr><th>Board</th><th>Player</th><th>Rating</th><th>Points</th><th>Played</th><th>Status</th></tr></thead><tbody>");
+            let roster = crate::team::sorted_roster(&team.player);
+            for (member_index, member) in roster.iter().enumerate() {
+                // board_level_players materializes current roster entries in
+                // exactly this team/sorted-roster order before appending any
+                // historical identities. Positional alignment therefore keeps
+                // statistics attached to the stable roster identity even when
+                // two players share a name or a substitute shares a board.
+                let stats = board_players
+                    .get(roster_offset + member_index)
+                    .filter(|candidate| {
+                        candidate.player.group.as_deref() == Some(team.player.name.as_str())
+                    });
+                let points = stats.map(|p| p.points).unwrap_or(0.0);
+                let played = stats.map(|p| p.games.len()).unwrap_or(0);
+                let _ =
+                    write!(
+                    body,
+                    "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                    member.board_number.map(|v| v.to_string()).unwrap_or_default(),
+                    esc(&member.name),
+                    member
+                        .rating
+                        .or(member.national_rating)
+                        .map(|v| v.to_string())
+                        .unwrap_or_default(),
+                    points_text(points),
+                    played,
+                    if member.active { "active" } else { "inactive" }
+                );
+            }
+            body.push_str("</tbody></table>");
+            roster_offset += roster.len();
+        }
+        return html_page("Team composition", &body);
+    }
+
+    // Legacy fallback for old tournaments in which board players were stored as
+    // flat participants carrying team_number/board_number attributes.
     let mut teams: BTreeMap<String, Vec<&TournamentPlayer>> = BTreeMap::new();
     for player in players {
         teams
@@ -760,7 +806,6 @@ pub fn team_composition(meta: &TournamentMeta, players: &[TournamentPlayer]) -> 
             .or_default()
             .push(player);
     }
-    let mut body = meta_table(meta);
     for (team, members) in teams {
         let mut members = members;
         members.sort_by_key(|p| p.player.admin.board_number.unwrap_or(u32::MAX));
@@ -788,6 +833,46 @@ pub fn team_composition(meta: &TournamentMeta, players: &[TournamentPlayer]) -> 
 }
 
 pub fn board_performance_list(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String {
+    let mut body = meta_table(meta);
+    if crate::team::has_structured_rosters(players) {
+        let mut rows = crate::team::board_performance_rows(players);
+        rows.retain(|row| row.played >= meta.admin.min_games_board_list);
+        rows.sort_by(|a, b| {
+            a.board.cmp(&b.board).then(
+                b.performance
+                    .partial_cmp(&a.performance)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(
+                        b.score
+                            .partial_cmp(&a.score)
+                            .unwrap_or(std::cmp::Ordering::Equal),
+                    )
+                    .then(a.player_name.cmp(&b.player_name)),
+            )
+        });
+        body.push_str("<table><thead><tr><th>Board</th><th>Player</th><th>Team</th><th>Played</th><th>Score</th><th>%</th><th>Performance</th></tr></thead><tbody>");
+        for row in rows {
+            let percentage = if row.played == 0 {
+                0.0
+            } else {
+                row.score / row.played as f64 * 100.0
+            };
+            let _ = write!(
+                body,
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.1}</td><td>{:.0}</td></tr>",
+                row.board,
+                esc(&row.player_name),
+                esc(&row.team_name),
+                row.played,
+                points_text(row.score),
+                percentage,
+                row.performance
+            );
+        }
+        body.push_str("</tbody></table>");
+        return html_page("Board performance list", &body);
+    }
+
     let mut boards: BTreeMap<u32, Vec<&TournamentPlayer>> = BTreeMap::new();
     let mut unassigned = Vec::new();
     for player in players {
@@ -800,7 +885,6 @@ pub fn board_performance_list(meta: &TournamentMeta, players: &[TournamentPlayer
     if !unassigned.is_empty() {
         boards.entry(u32::MAX).or_default().extend(unassigned);
     }
-    let mut body = meta_table(meta);
     body.push_str("<table><thead><tr><th>Board</th><th>Player</th><th>Team</th><th>Played</th><th>Score</th><th>%</th><th>Performance</th></tr></thead><tbody>");
     for (board, members) in boards {
         let mut members = members;
@@ -836,6 +920,21 @@ pub fn board_performance_list(meta: &TournamentMeta, players: &[TournamentPlayer
 /// Structural validation for team rosters. Returns human-readable problems;
 /// an empty vector means the roster data is internally consistent.
 pub fn validate_team_rosters(players: &[TournamentPlayer]) -> Vec<String> {
+    validate_team_rosters_with_options(players, None, false)
+}
+
+/// Validate structured rosters when present, with a legacy flat-player
+/// fallback for old data. Board count/order policy is supplied explicitly by
+/// report/store callers that know the tournament configuration.
+pub fn validate_team_rosters_with_options(
+    players: &[TournamentPlayer],
+    board_count: Option<u32>,
+    enforce_board_order: bool,
+) -> Vec<String> {
+    if crate::team::has_structured_rosters(players) {
+        return crate::team::validate_rosters(players, board_count, enforce_board_order);
+    }
+
     let mut teams: BTreeMap<String, Vec<&Player>> = BTreeMap::new();
     for player in players {
         teams
@@ -868,7 +967,11 @@ pub fn validate_team_rosters(players: &[TournamentPlayer]) -> Vec<String> {
 }
 
 pub fn team_validation_report(meta: &TournamentMeta, players: &[TournamentPlayer]) -> String {
-    let problems = validate_team_rosters(players);
+    let problems = validate_team_rosters_with_options(
+        players,
+        meta.admin.board_count,
+        meta.admin.check_board_order,
+    );
     let mut body = meta_table(meta);
     if problems.is_empty() {
         body.push_str("<p><strong>Board test passed:</strong> no duplicate, missing, or non-contiguous board numbers were found.</p>");
@@ -901,7 +1004,19 @@ pub struct TitleNormRow {
 /// rating-cap, zero-tolerance and federation-count rules that require arbiter
 /// review. The table supplies the underlying calculations in one place.
 pub fn title_norm_rows(meta: &TournamentMeta, players: &[TournamentPlayer]) -> Vec<TitleNormRow> {
-    players
+    // Title norms are individual achievements. In team tournaments the paired
+    // entities are teams, so use the materialized independent board-player
+    // histories rather than meaningless team-versus-team aggregate games.
+    let board_players;
+    let source: &[TournamentPlayer] = if meta.format.is_some_and(|format| format.is_team())
+        && crate::team::has_board_games(players)
+    {
+        board_players = crate::team::board_level_players(players);
+        &board_players
+    } else {
+        players
+    };
+    source
         .iter()
         .map(|player| {
             let mut opponent_federations = BTreeSet::new();
@@ -913,8 +1028,7 @@ pub fn title_norm_rows(meta: &TournamentMeta, players: &[TournamentPlayer]) -> V
                 if game.opponent_id < 0 || game.kind != GameResultKind::Played {
                     continue;
                 }
-                let Some(opponent) = players.iter().find(|p| p.player.id == game.opponent_id)
-                else {
+                let Some(opponent) = source.iter().find(|p| p.player.id == game.opponent_id) else {
                     continue;
                 };
                 games += 1;
@@ -940,7 +1054,7 @@ pub fn title_norm_rows(meta: &TournamentMeta, players: &[TournamentPlayer]) -> V
             } else {
                 score / games as f64 * 100.0
             };
-            let performance = tiebreak::performance_rating(player, players);
+            let performance = tiebreak::performance_rating(player, source);
             let indicative_norm_level = if games >= 9 && performance >= 2600.0 {
                 "possible GM-level performance".into()
             } else if games >= 9 && performance >= 2450.0 {
@@ -955,7 +1069,7 @@ pub fn title_norm_rows(meta: &TournamentMeta, players: &[TournamentPlayer]) -> V
                 games,
                 score,
                 percentage,
-                average_opponent_rating: tiebreak::average_opponent_rating(player, players),
+                average_opponent_rating: tiebreak::average_opponent_rating(player, source),
                 performance_rating: performance,
                 opponent_federations: opponent_federations.len(),
                 titled_opponents: titled,

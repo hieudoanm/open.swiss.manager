@@ -7,9 +7,19 @@ import Link from 'next/link';
 import { useData } from '@/providers/DataProvider';
 import { resolvePendingMatches, syncSchedule } from '@/lib/schedule';
 import { getAggregateScores, resolveMatchResult } from '@/lib/match-rules';
-import { swissValidateMovetext } from '@/lib/swiss';
+import {
+  swissValidateMovetext,
+  swissValidateTeamBoardMatch,
+} from '@/lib/swiss';
 import type { Match, MatchSet } from '@/types';
 import type { SwissPgnDiagnostic } from '@/lib/swiss-types';
+import {
+  boardGamesFromSets,
+  boardKindFromSideKind,
+  findTeamPlayer,
+  sideKindFromBoardKind,
+  teamRoster,
+} from '@/lib/team-model';
 import { MatchParticipants } from './MatchParticipants';
 import { ScoreEditor } from './ScoreEditor';
 import { SetEditor, type SetRow } from './SetEditor';
@@ -37,6 +47,29 @@ const resultForScores = (
   if (p1 > p2) return '1-0';
   if (p2 > p1) return '0-1';
   return '1/2-1/2';
+};
+
+const colorResultForBoard = (
+  board: number,
+  score1: string,
+  score2: string
+): '1-0' | '0-1' | '1/2-1/2' | undefined => {
+  const sideResult = resultForScores(score1, score2);
+  if (!sideResult || board % 2 === 1 || sideResult === '1/2-1/2') {
+    return sideResult;
+  }
+  return sideResult === '1-0' ? '0-1' : '1-0';
+};
+
+const defaultBoardPlayer = (
+  participant: Parameters<typeof teamRoster>[0] | undefined,
+  board: number
+): { id: string; name: string } => {
+  if (!participant) return { id: '', name: '' };
+  const roster = teamRoster(participant).filter((entry) => entry.active);
+  const player =
+    roster.find((entry) => entry.boardNumber === board) ?? roster[board - 1];
+  return { id: player?.id ?? '', name: player?.name ?? '' };
 };
 
 const MatchDetailPageContent: FC = () => {
@@ -85,6 +118,7 @@ const MatchDetailPageContent: FC = () => {
     SwissPgnDiagnostic[]
   >([]);
   const [sets, setSets] = useState<SetRow[]>([]);
+  const [boardErrors, setBoardErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -92,25 +126,46 @@ const MatchDetailPageContent: FC = () => {
     setScore1(match.participant1Score?.toString() ?? '');
     setScore2(match.participant2Score?.toString() ?? '');
     setMovesPgn(match.movesPgn ?? '');
-    const existing = (match.sets ?? []).map((s) => ({
-      p1Score: String(s.p1Score),
-      p2Score: String(s.p2Score),
-      p1Player: s.p1Player ?? '',
-      p2Player: s.p2Player ?? '',
-    }));
+    const existing = (match.sets ?? []).map((s, index) => {
+      const board = s.board ?? index + 1;
+      const roster1 = participant1 ? teamRoster(participant1) : [];
+      const roster2 = participant2 ? teamRoster(participant2) : [];
+      const player1 = findTeamPlayer(roster1, s.p1PlayerId, s.p1Player);
+      const player2 = findTeamPlayer(roster2, s.p2PlayerId, s.p2Player);
+      return {
+        board,
+        resultKind: sideKindFromBoardKind(board, s.kind),
+        p1Score: String(s.p1Score),
+        p2Score: String(s.p2Score),
+        p1PlayerId: player1?.id ?? s.p1PlayerId ?? '',
+        p2PlayerId: player2?.id ?? s.p2PlayerId ?? '',
+        p1Player: player1?.name ?? s.p1Player ?? '',
+        p2Player: player2?.name ?? s.p2Player ?? '',
+        movesPgn: s.movesPgn ?? '',
+      };
+    });
     if (existing.length === 0 && isTeamMatch) {
       setSets(
-        Array.from({ length: boardCount }, () => ({
-          p1Score: '',
-          p2Score: '',
-          p1Player: '',
-          p2Player: '',
-        }))
+        Array.from({ length: boardCount }, (_, index) => {
+          const board = index + 1;
+          const player1 = defaultBoardPlayer(participant1, board);
+          const player2 = defaultBoardPlayer(participant2, board);
+          return {
+            board,
+            resultKind: 'played' as const,
+            p1Score: '',
+            p2Score: '',
+            p1PlayerId: player1.id,
+            p2PlayerId: player2.id,
+            p1Player: player1.name,
+            p2Player: player2.name,
+          };
+        })
       );
     } else {
       setSets(existing);
     }
-  }, [match, isTeamMatch, boardCount]);
+  }, [match, isTeamMatch, boardCount, participant1, participant2]);
 
   useEffect(() => {
     if (!movesPgn.trim()) {
@@ -174,19 +229,29 @@ const MatchDetailPageContent: FC = () => {
     // Player names alone do not constitute a board result; otherwise a
     // partially filled sheet would be saved as an unintended 0-0 board.
     const rows = sets.filter(
-      (s) => s.p1Score.trim() !== '' || s.p2Score.trim() !== ''
+      (s) =>
+        s.p1Score.trim() !== '' ||
+        s.p2Score.trim() !== '' ||
+        (s.movesPgn ?? '').trim() !== ''
     );
-    const parsedSets: MatchSet[] = rows.map((s, index) => ({
-      p1Score: Number(s.p1Score) || 0,
-      p2Score: Number(s.p2Score) || 0,
-      ...(isTeamMatch
-        ? {
-            board: index + 1,
-            p1Player: s.p1Player?.trim() || undefined,
-            p2Player: s.p2Player?.trim() || undefined,
-          }
-        : {}),
-    }));
+    const parsedSets: MatchSet[] = rows.map((s, index) => {
+      const board = s.board ?? index + 1;
+      return {
+        p1Score: Number(s.p1Score) || 0,
+        p2Score: Number(s.p2Score) || 0,
+        ...(isTeamMatch
+          ? {
+              board,
+              kind: boardKindFromSideKind(board, s.resultKind ?? 'played'),
+              p1PlayerId: s.p1PlayerId?.trim() || undefined,
+              p2PlayerId: s.p2PlayerId?.trim() || undefined,
+              p1Player: s.p1Player?.trim() || undefined,
+              p2Player: s.p2Player?.trim() || undefined,
+              movesPgn: s.movesPgn?.trim() || undefined,
+            }
+          : {}),
+      };
+    });
     const aggregate = getAggregateScores({
       sets: parsedSets,
       participant1Score: null,
@@ -269,9 +334,61 @@ const MatchDetailPageContent: FC = () => {
     } else {
       setMovesDiagnostics([]);
     }
-    await advanceAndPersist(
-      useSetsEntry ? buildSetsPatch() : buildStandardPatch()
-    );
+    const patch = useSetsEntry ? buildSetsPatch() : buildStandardPatch();
+    if (useSetsEntry && isTeamMatch) {
+      if (!participant1 || !participant2) {
+        setSaving(false);
+        return;
+      }
+      const boardSets = patch.sets ?? [];
+      const boards = boardGamesFromSets(boardSets, participant1, participant2);
+      const problems = await swissValidateTeamBoardMatch(
+        participant1,
+        participant2,
+        boards,
+        boardCount,
+        tournament?.checkBoardOrder ?? false,
+        {
+          first: patch.participant1Score ?? 0,
+          second: patch.participant2Score ?? 0,
+        }
+      ).catch((error) => [
+        error instanceof Error ? error.message : String(error),
+      ]);
+      const rows = sets.filter((row) => (row.movesPgn ?? '').trim() !== '');
+      for (const row of rows) {
+        const board = row.board ?? sets.indexOf(row) + 1;
+        const validation = await swissValidateMovetext(
+          row.movesPgn ?? '',
+          colorResultForBoard(board, row.p1Score, row.p2Score)
+        ).catch(() => ({
+          valid: false,
+          diagnostics: [
+            {
+              severity: 'error' as const,
+              message: 'PGN validation is unavailable; movetext was not saved',
+              line: 1,
+              column: 1,
+            },
+          ],
+        }));
+        for (const diagnostic of validation.diagnostics ?? []) {
+          if (diagnostic.severity === 'error') {
+            problems.push(
+              `Board ${board} moves: ${diagnostic.message} (line ${diagnostic.line}, column ${diagnostic.column})`
+            );
+          }
+        }
+      }
+      setBoardErrors(problems);
+      if (problems.length > 0) {
+        setSaving(false);
+        return;
+      }
+    } else {
+      setBoardErrors([]);
+    }
+    await advanceAndPersist(patch);
     setSaving(false);
   };
 
@@ -360,8 +477,9 @@ const MatchDetailPageContent: FC = () => {
             onSave={handleSaveScore}
             saving={saving}
             boardMode={isTeamMatch}
-            participant1Roster={participant1?.roster ?? []}
-            participant2Roster={participant2?.roster ?? []}
+            participant1Roster={participant1 ? teamRoster(participant1) : []}
+            participant2Roster={participant2 ? teamRoster(participant2) : []}
+            errors={boardErrors}
           />
         ) : (
           <ScoreEditor

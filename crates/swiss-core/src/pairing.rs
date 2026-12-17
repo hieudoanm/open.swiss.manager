@@ -1104,6 +1104,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let pairs = pair_round(&players, 2);
         let bye = pairs.iter().find(|p| p.bye).expect("one bye");
@@ -1124,6 +1125,7 @@ mod tests {
             kind: GameResultKind::WhiteForfeitWin,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         players[1].games.push(GameRecord {
             round: 1,
@@ -1134,6 +1136,7 @@ mod tests {
             kind: GameResultKind::WhiteForfeitWin,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let pairs = pair_round(&players, 2);
         assert_eq!(pairs.len(), 1);
@@ -1175,6 +1178,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         players[2].games.push(GameRecord {
             round: 1,
@@ -1185,6 +1189,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let pairs = pair_round(&players, 2);
         let ids = unordered(&pairs);

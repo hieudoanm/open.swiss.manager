@@ -9,7 +9,8 @@ use swiss_core::import::parse_players;
 use swiss_core::report::{self, EcfReportOptions, TournamentMeta};
 use swiss_core::types::{
     Acceleration, DirectEncounterForfeitPolicy, Format, GameResultKind, Player, PlayerAdmin,
-    RatingListEntry, RoundRobinWithdrawalPolicy, TiebreakKey, TiebreakRules, UnplayedRoundPolicy,
+    RatingListEntry, RoundRobinWithdrawalPolicy, TeamBoardGame, TeamPlayer, TiebreakKey,
+    TiebreakRules, UnplayedRoundPolicy,
 };
 
 #[derive(Parser)]
@@ -369,7 +370,28 @@ enum Commands {
         /// Exact aggregate black/team points, for example 3.5 in a game-points team match
         #[arg(long, requires = "white_points")]
         black_points: Option<f64>,
+        /// Inline JSON array of independent board-level TeamBoardGame results
+        #[arg(long, conflicts_with = "boards_file")]
+        boards_json: Option<String>,
+        /// Path to a JSON array of independent board-level TeamBoardGame results
+        #[arg(long)]
+        boards_file: Option<String>,
     },
+    /// Replace a team participant's independent board-level roster from JSON text or a file
+    SetRoster {
+        tournament: i64,
+        team: String,
+        /// Inline JSON array of TeamPlayer objects
+        #[arg(long)]
+        json: Option<String>,
+        /// Path to a JSON array of TeamPlayer objects
+        #[arg(long)]
+        file: Option<String>,
+    },
+    /// Print a team participant's independent board-level roster as JSON
+    ShowRoster { tournament: i64, team: String },
+    /// Validate structured team rosters, board numbering, and configured board-order policy
+    ValidateTeams { tournament: i64 },
     /// Standings using the tournament's configured tie-break sequence
     Standings { tournament: i64 },
     /// Show the planned schedule (slots may be unresolved)
@@ -1611,11 +1633,22 @@ fn main() -> Result<()> {
             moves,
             white_points,
             black_points,
+            boards_json,
+            boards_file,
         } => {
             let (points, kind) = parse_result_score(&score)?;
             validate_entered_movetext(moves.as_deref(), points, kind)?;
             let explicit_points = white_points.zip(black_points);
-            store.record_result_with_kind_moves_and_points(
+            let board_input = json_input(boards_json, boards_file)?;
+            let boards: Option<Vec<TeamBoardGame>> = if board_input.trim().is_empty() {
+                None
+            } else {
+                Some(
+                    serde_json::from_str(&board_input)
+                        .context("boards JSON must be an array of TeamBoardGame objects")?,
+                )
+            };
+            store.record_result_with_kind_moves_points_and_boards(
                 tournament,
                 round,
                 &white,
@@ -1624,11 +1657,67 @@ fn main() -> Result<()> {
                 kind,
                 moves.as_deref(),
                 explicit_points,
+                boards.as_deref(),
             )?;
             println!(
                 "recorded {} - {} = {} in round {}",
                 white, black, score, round
             );
+        }
+        Commands::SetRoster {
+            tournament,
+            team,
+            json,
+            file,
+        } => {
+            let input = json_input(json, file)?;
+            if input.trim().is_empty() {
+                anyhow::bail!("provide roster JSON with --json or --file");
+            }
+            let roster: Vec<TeamPlayer> = serde_json::from_str(&input)
+                .context("roster JSON must be an array of TeamPlayer objects")?;
+            let meta = store.tournament_meta(tournament)?;
+            let player_id = find_player_id(&store, tournament, &team)?;
+            let mut players = store.players(tournament)?;
+            let player = players
+                .iter_mut()
+                .find(|player| player.id == player_id)
+                .ok_or_else(|| anyhow::anyhow!("team/player not found: {team}"))?;
+            let problems = swiss_core::team::validate_roster(
+                &player.name,
+                &roster,
+                meta.admin.board_count,
+                meta.admin.check_board_order,
+            );
+            if !problems.is_empty() {
+                anyhow::bail!("invalid team roster: {}", problems.join("; "));
+            }
+            player.admin.roster = roster;
+            store.update_player_record(player)?;
+            println!("updated roster for {}", player.name);
+        }
+        Commands::ShowRoster { tournament, team } => {
+            let player_id = find_player_id(&store, tournament, &team)?;
+            let player = store
+                .players(tournament)?
+                .into_iter()
+                .find(|player| player.id == player_id)
+                .ok_or_else(|| anyhow::anyhow!("team/player not found: {team}"))?;
+            println!("{}", serde_json::to_string_pretty(&player.admin.roster)?);
+        }
+        Commands::ValidateTeams { tournament } => {
+            let meta = store.tournament_meta(tournament)?;
+            let players = store.tournament_players(tournament)?;
+            let problems = swiss_core::admin::validate_team_rosters_with_options(
+                &players,
+                meta.admin.board_count,
+                meta.admin.check_board_order,
+            );
+            if problems.is_empty() {
+                println!("team validation passed");
+            } else {
+                anyhow::bail!("team validation failed: {}", problems.join("; "));
+            }
         }
         Commands::Standings { tournament } => {
             let standings = store.standings(tournament)?;

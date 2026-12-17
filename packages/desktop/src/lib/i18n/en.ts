@@ -133,6 +133,13 @@ export const en = {
   'players.roster': 'Roster',
   'players.rosterHint': 'One board player per line, in board order',
   'players.rosterCount': '{count} players',
+  'players.structuredRosterHint':
+    'Stable board-player identities, ratings, and federation data. Rows can be reordered by board number.',
+  'players.renumberBoards': 'Renumber boards',
+  'players.addRosterPlayer': 'Add roster player',
+  'players.active': 'Active',
+  'players.rosterIdentityDetails': 'Identity and federation details',
+  'players.rosterIncomplete': 'Only {count} roster players for {boards} boards',
 
   'match.detail': 'Match',
   'match.score': 'Score',
@@ -210,6 +217,13 @@ export const en = {
   'match.teamSheet': 'Team match sheet ({n} boards)',
   'match.board': 'Board',
   'match.addBoard': 'Add board',
+  'match.boardResultPlayed': 'Played',
+  'match.boardResultP1ForfeitWin': 'Player 1 wins by forfeit',
+  'match.boardResultP2ForfeitWin': 'Player 2 wins by forfeit',
+  'match.boardResultDoubleForfeit': 'Double forfeit',
+  'match.boardMovesOptional': 'Board moves (optional)',
+  'match.boardValidationFailed':
+    'Board results were not saved — fix the roster/board-sheet errors',
   'match.setsBestOf': 'Games (best of {n})',
   'match.notFound': 'Match not found',
   'match.goDashboard': 'Go to Dashboard',

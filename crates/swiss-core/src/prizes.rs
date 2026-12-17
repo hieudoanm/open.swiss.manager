@@ -1274,6 +1274,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         a.points += ap;
         b.games.push(GameRecord {
@@ -1285,6 +1286,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         b.points += bp;
     }

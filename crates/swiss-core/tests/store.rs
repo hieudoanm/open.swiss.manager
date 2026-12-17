@@ -2,8 +2,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use swiss_core::db::Store;
 use swiss_core::report::TournamentMeta;
 use swiss_core::types::{
-    Color, Format, GameRecord, GameResultKind, Player, RatingListEntry, TiebreakRules,
-    TournamentPlayer,
+    Color, Format, GameRecord, GameResultKind, Player, RatingListEntry, TeamBoardGame,
+    TiebreakRules, TournamentPlayer,
 };
 
 fn temp_store(name: &str) -> (Store, std::path::PathBuf) {
@@ -248,6 +248,17 @@ fn offline_import_preserves_team_game_point_scores_for_both_sides() {
     let (store, path) = temp_store("offline-team-gamepoints");
     let mut meta = TournamentMeta::new("Teams", Format::TeamSwiss, 1);
     meta.admin.team_points = "gamepoints".to_string();
+    let boards = vec![TeamBoardGame {
+        board: 1,
+        white_player_id: "a1".to_string(),
+        black_player_id: "b1".to_string(),
+        white_player_name: "Alpha One".to_string(),
+        black_player_name: "Beta One".to_string(),
+        white_points: 1.0,
+        black_points: 0.0,
+        kind: GameResultKind::Played,
+        moves: Some("1. e4 e5".to_string()),
+    }];
     let players = vec![
         TournamentPlayer {
             player: Player {
@@ -265,6 +276,7 @@ fn offline_import_preserves_team_game_point_scores_for_both_sides() {
                 kind: GameResultKind::Played,
                 bye_type: None,
                 moves: None,
+                board_games: boards.clone(),
             }],
         },
         TournamentPlayer {
@@ -283,6 +295,7 @@ fn offline_import_preserves_team_game_point_scores_for_both_sides() {
                 kind: GameResultKind::Played,
                 bye_type: None,
                 moves: None,
+                board_games: boards,
             }],
         },
     ];
@@ -298,6 +311,12 @@ fn offline_import_preserves_team_game_point_scores_for_both_sides() {
     assert_eq!(b.games[0].points, 1.5);
     assert_eq!(a.points, 2.5);
     assert_eq!(b.points, 1.5);
+    assert_eq!(a.games[0].board_games.len(), 1);
+    assert_eq!(a.games[0].board_games[0].white_player_id, "a1");
+    assert_eq!(a.games[0].board_games[0].moves.as_deref(), Some("1. e4 e5"));
+    assert_eq!(b.games[0].board_games.len(), 1);
+    let pairings = store.round_pairings(tid, 1).expect("round pairings");
+    assert_eq!(pairings[0].2.as_deref(), Some("1-0"));
     cleanup(store, path);
 }
 

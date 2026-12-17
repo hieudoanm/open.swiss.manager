@@ -28,6 +28,13 @@ import {
   type StoredPrintTemplate,
 } from '@/lib/print-templates';
 import { PrintTemplateEditor } from './PrintTemplateEditor';
+import {
+  mergeBoardSets,
+  mergeTeamRosters,
+  teamBoardTotals,
+  teamPlayerFromSwiss,
+  teamRoster,
+} from '@/lib/team-model';
 import { useData } from '@/providers/DataProvider';
 import type { Group, Match, Participant, Tournament } from '@/types';
 
@@ -727,6 +734,9 @@ export const ReportsView: FC<ReportsViewProps> = ({
 
       for (const mergedPlayer of mergedPlayers) {
         let participant = participantByPosition.get(mergedPlayer.player.id);
+        const remoteRosterPlayers = (mergedPlayer.player.roster ?? []).map(
+          teamPlayerFromSwiss
+        );
         if (!participant) {
           participant = await createParticipant({
             tournamentId: tournament.id,
@@ -756,6 +766,12 @@ export const ReportsView: FC<ReportsViewProps> = ({
               mergedPlayer.player.additional_points ?? undefined,
             pairingOrder: mergedPlayer.player.pairing_order ?? undefined,
             playerStatus: mergedPlayer.player.status ?? undefined,
+            rosterPlayers:
+              remoteRosterPlayers.length > 0 ? remoteRosterPlayers : undefined,
+            roster:
+              remoteRosterPlayers.length > 0
+                ? remoteRosterPlayers.map((player) => player.name)
+                : undefined,
             source: mergedPlayer.player.source ?? 'offline-package',
           });
           participantByPosition.set(mergedPlayer.player.id, participant);
@@ -763,6 +779,10 @@ export const ReportsView: FC<ReportsViewProps> = ({
           continue;
         }
         const existingParticipant = participant;
+        const mergedRosterPlayers = mergeTeamRosters(
+          teamRoster(existingParticipant),
+          remoteRosterPlayers
+        );
         // Offline copies are synchronized conservatively: existing local
         // values win, while metadata absent locally is filled from the remote
         // package. This mirrors swiss-core's merge_players semantics.
@@ -852,6 +872,12 @@ export const ReportsView: FC<ReportsViewProps> = ({
             existingParticipant.playerStatus ??
             mergedPlayer.player.status ??
             undefined,
+          rosterPlayers:
+            mergedRosterPlayers.length > 0 ? mergedRosterPlayers : undefined,
+          roster:
+            mergedRosterPlayers.length > 0
+              ? mergedRosterPlayers.map((player) => player.name)
+              : undefined,
           source:
             existingParticipant.source ??
             mergedPlayer.player.source ??
@@ -859,6 +885,12 @@ export const ReportsView: FC<ReportsViewProps> = ({
         };
         const changed = Object.entries(patch).some(([key, value]) => {
           const current = existingParticipant[key as keyof Participant];
+          if (key === 'rosterPlayers' || key === 'roster') {
+            return (
+              value !== undefined &&
+              JSON.stringify(current ?? null) !== JSON.stringify(value)
+            );
+          }
           return value !== undefined && current == null;
         });
         if (changed) {
@@ -950,13 +982,33 @@ export const ReportsView: FC<ReportsViewProps> = ({
             game.kind === 'white_forfeit_win' ||
             game.kind === 'black_forfeit_win' ||
             game.kind === 'double_forfeit';
+          // In match-point team tournaments swiss-core game points are 2/1/0,
+          // while desktop match rows display the board-score aggregate. The
+          // authoritative color-accurate board sheet can reconstruct that
+          // aggregate exactly for both teams.
+          const boardTotals = game.board_games?.length
+            ? teamBoardTotals(game.board_games)
+            : null;
           const updated = await updateMatch({
             ...match,
             movesPgn: match.movesPgn ?? game.moves ?? undefined,
-            participant1Score: isResult ? game.points : match.participant1Score,
+            sets:
+              isResult && black && game.board_games?.length
+                ? mergeBoardSets(
+                    match.sets,
+                    game.board_games,
+                    participant,
+                    black
+                  )
+                : match.sets,
+            participant1Score: isResult
+              ? (boardTotals?.first ?? game.points)
+              : match.participant1Score,
             participant2Score: isResult
               ? game.opponent_id >= 0
-                ? (opponentPoints ?? fallbackOpponentPoints)
+                ? (boardTotals?.second ??
+                  opponentPoints ??
+                  fallbackOpponentPoints)
                 : 0
               : match.participant2Score,
             winnerId: !isResult

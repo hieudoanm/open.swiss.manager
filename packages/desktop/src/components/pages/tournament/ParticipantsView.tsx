@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useData } from '@/providers/DataProvider';
 import { importParticipantsFromCSV, readFileAsText } from '@/lib/import';
 import { useI18n } from '@/lib/i18n';
-import { swissImportPlayers } from '@/lib/swiss';
+import { swissImportPlayers, swissValidateTeamRoster } from '@/lib/swiss';
 import {
   bestRatingEntryForIdentity,
   getRatingEntryCount,
@@ -16,8 +16,10 @@ import {
   setRatingListOrder,
   subscribeRatingLibraryChanges,
 } from '@/lib/rating-library';
-import type { RatingLibraryEntry, RatingList } from '@/types';
+import type { RatingLibraryEntry, RatingList, TeamPlayer } from '@/types';
 import { ratingNameKey } from '@/lib/rating-index';
+import { teamRoster, withTeamRoster } from '@/lib/team-model';
+import { TeamRosterEditor } from './TeamRosterEditor';
 
 interface ParticipantsViewProps {
   tournament: ReturnType<typeof useData>['tournaments'][number];
@@ -188,7 +190,9 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
   const [splitting, setSplitting] = useState(false);
   const [splitMessage, setSplitMessage] = useState('');
   const [rosterEditingId, setRosterEditingId] = useState<string | null>(null);
-  const [rosterText, setRosterText] = useState('');
+  const [rosterDraft, setRosterDraft] = useState<TeamPlayer[]>([]);
+  const [rosterErrors, setRosterErrors] = useState<string[]>([]);
+  const [rosterSaving, setRosterSaving] = useState(false);
   const [detailsEditingId, setDetailsEditingId] = useState<string | null>(null);
   const [detailsDraft, setDetailsDraft] = useState<ParticipantDraft | null>(
     null
@@ -624,22 +628,32 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
     participant: ReturnType<typeof useData>['participants'][number]
   ): void => {
     setRosterEditingId(participant.id);
-    setRosterText((participant.roster ?? []).join('\n'));
+    setRosterDraft(teamRoster(participant));
+    setRosterErrors([]);
   };
 
   const saveRosterEdit = async (
     participant: ReturnType<typeof useData>['participants'][number]
   ): Promise<void> => {
-    const roster = rosterText
-      .split('\n')
-      .map((name) => name.trim())
-      .filter(Boolean);
-    await updateParticipant({
-      ...participant,
-      roster: roster.length > 0 ? roster : undefined,
-    });
+    setRosterSaving(true);
+    const updated = withTeamRoster(participant, rosterDraft);
+    const problems = await swissValidateTeamRoster(
+      updated,
+      tournament.boardCount,
+      tournament.checkBoardOrder ?? false
+    ).catch((error) => [
+      error instanceof Error ? error.message : String(error),
+    ]);
+    if (problems.length > 0) {
+      setRosterErrors(problems);
+      setRosterSaving(false);
+      return;
+    }
+    await updateParticipant(updated);
     setRosterEditingId(null);
-    setRosterText('');
+    setRosterDraft([]);
+    setRosterErrors([]);
+    setRosterSaving(false);
   };
 
   const rankedParticipants = [...participants].sort((a, b) => {
@@ -1105,7 +1119,7 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
                 {isTeamTournament && (
                   <span className="badge badge-xs badge-neutral">
                     {t('players.rosterCount', {
-                      count: String(p.roster?.length ?? 0),
+                      count: String(teamRoster(p).length),
                     })}
                   </span>
                 )}
@@ -1191,30 +1205,20 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
               </div>
             )}
             {rosterEditingId === p.id && (
-              <div className="border-base-content/10 bg-base-200 rounded-xl border p-3">
-                <label className="text-sm font-medium">
-                  {t('players.rosterHint')}
-                </label>
-                <textarea
-                  value={rosterText}
-                  onChange={(e) => setRosterText(e.target.value)}
-                  className="textarea textarea-bordered mt-1 w-full"
-                  rows={Math.max(4, tournament.boardCount ?? 4)}
-                  aria-label={t('players.roster')}
-                />
-                <div className="mt-2 flex gap-2">
-                  <button
-                    onClick={() => saveRosterEdit(p)}
-                    className="btn btn-primary btn-xs">
-                    {t('common.save')}
-                  </button>
-                  <button
-                    onClick={() => setRosterEditingId(null)}
-                    className="btn btn-ghost btn-xs">
-                    {t('common.cancel')}
-                  </button>
-                </div>
-              </div>
+              <TeamRosterEditor
+                participantId={p.id}
+                roster={rosterDraft}
+                boardCount={tournament.boardCount ?? 4}
+                errors={rosterErrors}
+                saving={rosterSaving}
+                onChange={setRosterDraft}
+                onSave={() => void saveRosterEdit(p)}
+                onCancel={() => {
+                  setRosterEditingId(null);
+                  setRosterDraft([]);
+                  setRosterErrors([]);
+                }}
+              />
             )}
           </div>
         ))}

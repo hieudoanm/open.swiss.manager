@@ -267,6 +267,44 @@ export function swiss_manager_xml_json(
 ): string;
 
 /**
+ * Materialize independent board-level players and individual game histories
+ * from structured team rosters/results. Output is a TournamentPlayer array
+ * suitable for federation rating exports and board-performance calculations.
+ */
+export function team_board_level_players_json(players_json: string): string;
+
+/**
+ * Validate one structured color-accurate team-match sheet. Inputs are the
+ * first/white-on-board-one team Player object, second team Player object, and
+ * a TeamBoardGame array. Output is a JSON array of validation problems.
+ */
+export function team_board_match_validate_json(
+  first_player_json: string,
+  second_player_json: string,
+  boards_json: string,
+  board_count: number | null | undefined,
+  enforce_board_order: boolean,
+  expected_first_points?: number | null,
+  expected_second_points?: number | null
+): string;
+
+/**
+ * Calculate aggregate first/second team points from color-accurate board
+ * games using alternating team colors down the match sheet.
+ */
+export function team_board_totals_json(boards_json: string): string;
+
+/**
+ * Validate structured team rosters in a TournamentPlayer array. Returns a
+ * JSON array of human-readable problems; an empty array means validation passed.
+ */
+export function team_rosters_validate_json(
+  players_json: string,
+  board_count: number | null | undefined,
+  enforce_board_order: boolean
+): string;
+
+/**
  * Serialize players and tournament metadata as FIDE TRF16 fixed-width text.
  */
 export function trf16_json(meta_json: string, players_json: string): string;
@@ -460,6 +498,34 @@ export interface InitOutput {
     b: number
   ) => [number, number, number, number];
   readonly swiss_manager_xml_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number
+  ) => [number, number, number, number];
+  readonly team_board_level_players_json: (
+    a: number,
+    b: number
+  ) => [number, number, number, number];
+  readonly team_board_match_validate_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number,
+    l: number
+  ) => [number, number, number, number];
+  readonly team_board_totals_json: (
+    a: number,
+    b: number
+  ) => [number, number, number, number];
+  readonly team_rosters_validate_json: (
     a: number,
     b: number,
     c: number,

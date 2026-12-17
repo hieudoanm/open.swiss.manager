@@ -27,7 +27,7 @@ OpenSwissManager is an open-source alternative to [swiss-manager.at](https://swi
 - **Tournament formats** — individual and team Swiss, individual and team round-robin, single/double elimination, group-stage + knockout, and multi-leg round-robin scheduling.
 - **Swiss pairing workflow** — exact FIDE Dutch pairing through the external Apache-2.0 bbpPairings engine (or JaVaFo when configured), plus a deterministic built-in Dutch-style fallback with top-half/bottom-half first round, score-group transpositions, downfloat handling, color-preference allocation, repeat-pairing avoidance, forfeit-aware pairing history, configurable round counts up to 23, optional FIDE Baku acceleration, manual pairing overrides, manual byes, withdrawals, and re-entry.
 - **Player/rating-list workflows** — header-based CSV, FIDE-style XML, fixed-width TRF16 player records, and chess-results.com alphabetic XML (including the server `Uid` required for result upload); locally managed immutable rating-list versions with text/ID/federation/rating-range search and tournament-player refresh; metadata for national ratings, K-factor, clubs, player types, board/team numbers, rank corrections, and additional points.
-- **Team events** — team Swiss and team round-robin formats with configurable board counts, team rosters, board-level match sheets, half-point board results, board-score aggregation, configurable team bye points, and either 2/1/0 match-point or aggregate game-point scoring.
+- **Team events** — team Swiss and team round-robin formats with configurable board counts, structured independent roster-player identities, board-order validation, color-alternating board-level match sheets, played/forfeit board results, optional board movetext, substitution-preserving individual board histories, board-score aggregation, configurable team bye points, and either 2/1/0 match-point or aggregate game-point scoring.
 - **Tournament splitting** — split a seeded participant list into contiguous strength-band or snake-balanced draft section tournaments before play begins.
 - **FIDE reports & exports** — TRF16 fixed-width rating reports (including Baku virtual-point `XXA` records), print-ready text/HTML/Excel-compatible ranking reports with round-by-round result matrices, arbiter pairing sheets and player result slips, PGN export with optional SAN movetext, documented Swiss-Manager player/result XML interchange files, German DSB DWZ XML, and English ECF text rating files.
 - **Tournament administration** — city, federation, start/end dates, arbiters, time control, remarks, sites, round dates, age-group cutoffs, rating categories, structured money/non-money prize rules, configurable individual/team bye points, team scoring basis, and printable status lines.
@@ -162,7 +162,10 @@ Options:
 | `assign-bye`                | Manually assign a configurable-score bye                                                                     |
 | `pair`                      | Generate pairings using an external FIDE engine when configured or the built-in fallback                     |
 | `games`                     | Show pairings of a round                                                                                     |
-| `result`                    | Record played/forfeit results, optional SAN moves, and exact aggregate team points                           |
+| `result`                    | Record played/forfeit results, optional SAN moves, exact aggregate team points, and validated board sheets   |
+| `set-roster`                | Replace a team participant's structured independent board-player roster from JSON                            |
+| `show-roster`               | Print one team participant's structured roster as JSON                                                       |
+| `validate-teams`            | Validate structured team rosters, board numbering, and configured board-order policy                         |
 | `standings`                 | Standings using the tournament's configured tie-break sequence                                               |
 | `schedule`                  | Show the planned schedule (slots may be unresolved)                                                          |
 | `set-tournament-admin`      | Replace tournament administration metadata from inline/file JSON                                             |
@@ -221,6 +224,15 @@ Prize definitions support overall/category places, rating/type/sex/group/federat
 ```
 
 Structurally invalid prize definitions—negative amounts, non-positive or reversed place/rating bounds, unknown tie policies, empty manual recipients, or non-money prizes without printable award text—are rejected before persistence rather than silently reinterpreted. Allocation-time ambiguities that require arbiter review (for example mixed currencies, inconsistent series eligibility, manual rows under a non-manual policy, or manual totals differing from the prize pool) are emitted as explicit warnings/audit rows.
+
+Team participants remain the entities paired and ranked, while `roster` entries are independent team-local players with stable IDs, ratings, federation identifiers, birth data, board numbers, and active flags. Board sheets store color-accurate independent player IDs plus result kind and optional SAN movetext; team colors alternate down the sheet, with the first/aggregate-white team having White on odd boards. The CLI validates roster membership, duplicate use, active status, board completeness/order, reciprocal individual points, board movetext, and consistency with the entered team outcome before persistence. In game-points team tournaments the validated sheet supplies/preserves the exact aggregate score; in match-points team tournaments the exact board sheet is retained while team standings remain on the configured match-point scale. Historical substituted players remain in independent board histories after later roster removal. The desktop Participants tab provides a structured roster editor, and the match page provides roster selectors, alternating-color forfeit entry, per-board movetext validation, and core validation diagnostics. Example:
+
+```sh
+swiss-manager set-roster 1 "Team A" --file team-a-roster.json
+swiss-manager validate-teams 1
+swiss-manager result 1 3 "Team A" "Team B" 1 \
+  --white-points 4.5 --black-points 3.5 --boards-file round3-boards.json
+```
 
 CLI report kinds include `alphabetical`, `starting-rank`, `pairings`, `results`, `cross-table`, `round-robin-cross-table`, `match-cards`, `category-prizes`, `money-prizes`, `prize-audit`, `prize-certificates`, `pairing-checklist`, `team-composition`, `board-performance`, `team-validation`, `title-norms`, and `batch`.
 
@@ -326,11 +338,11 @@ OpenSwissManager now covers the main tournament-management workflows, but it is 
 - chess-results.com round-result upload and public round-result download-back are implemented. Initial publication is automated only for an already prepared compatible XML file because chess-results.com does not publicly document the complete initial-upload schema; OpenSwissManager does not fabricate that schema.
 - Rating-list management is offline/file-based. Direct download/update of live FIDE or national rating-list sources is intentionally outside the current offline implementation.
 - Desktop localization covers the 33-language swiss-manager.at catalogue plus additional languages (40 total), but translations beyond the core manually maintained dictionaries are machine-assisted drafts and need native chess-administration review.
-- Germany (DWZ XML) and England (ECF text) are implemented for individual rating data; other national variants remain unsupported where authoritative current schemas are proprietary or undocumented. Aggregate team matches are not valid individual rating games, so team federation rating export requires a future board-level player model.
+- Germany (DWZ XML), England (ECF text), and FIDE TRF rating data use independent board-level player histories for structured team tournaments; other national variants remain unsupported where authoritative current schemas are proprietary or undocumented. Players still need the required federation identifiers, birth data, and club metadata before submission.
 - Administrative printing now includes the main Swiss-Manager-style lists and batch output, but it does not reproduce every proprietary print-template customization, visual preview detail, or federation-specific form layout.
 - The supported tie-break criteria now use hardened FIDE 2026 semantics, but the catalogue is not exhaustive: specialized FIDE criteria such as Koya, Fore Buchholz, tournament/perfect-opponent performance combinations, and team-knockout/SSSC compositions remain separate catalogue-expansion work rather than semantic corrections to the implemented criteria.
 - Title-norm output is an indicative arbiter calculation aid, not an official FIDE norm certificate; all title-regulation conditions still require manual verification.
-- Team rosters and board results are operational match-sheet data rather than a complete independent player database for every roster member. Deep substitution history, board-color allocation, per-round eligibility, and federation-specific team-composition rules remain approximations.
+- The independent board-level team-player model preserves substitution history and supports federation rating exports, but federation-specific per-round eligibility windows, captain/lineup submission workflows, and more complex board-color allocation rules still require arbiter review or remain approximations.
 - The desktop UX supports rapid entry, cross-window refresh, cloning, splitting, templates, and offline work, but it is still not a pixel- or workflow-identical clone of the proprietary Windows multi-window interface.
 
 ## Packages

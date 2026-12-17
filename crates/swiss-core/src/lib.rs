@@ -13,5 +13,6 @@ pub mod print_template;
 pub mod prizes;
 pub mod report;
 pub mod schedule;
+pub mod team;
 pub mod tiebreak;
 pub mod types;

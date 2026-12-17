@@ -21,6 +21,7 @@ import type {
   SwissPrintTemplate,
   SwissPrintTemplateContext,
   SwissPrintTemplateValidation,
+  SwissTeamBoardGame,
 } from './swiss-types';
 import type {
   Match as AppMatch,
@@ -32,6 +33,12 @@ import {
   defaultTiebreakersForFormat,
   tiebreakersForFormat,
 } from '@/lib/match-rules';
+import {
+  boardGamesFromMatch,
+  swissTeamPlayer,
+  teamPlayerFromSwiss,
+  teamRoster,
+} from '@/lib/team-model';
 import init, {
   admin_report_json,
   chess_results_results_json,
@@ -62,6 +69,10 @@ import init, {
   standings_context_json,
   standings_json,
   swiss_manager_xml_json,
+  team_board_level_players_json,
+  team_board_match_validate_json,
+  team_board_totals_json,
+  team_rosters_validate_json,
   trf16_json,
 } from '@swiss-manager/wasm';
 
@@ -101,6 +112,7 @@ interface WasmGame {
     | 'pending';
   bye_type?: 'pairing_allocated' | 'requested';
   moves?: string;
+  board_games?: SwissTeamBoardGame[];
 }
 
 interface WasmPlayer {
@@ -119,6 +131,7 @@ interface WasmPlayer {
     birth_date?: string | null;
     club?: string | null;
     chess_results_uid?: number | null;
+    roster?: ReturnType<typeof swissTeamPlayer>[];
   };
   points: number;
   games: WasmGame[];
@@ -180,6 +193,7 @@ export const toWasmPlayers = (
   const preserveGamePoints = teamBasis === 'gamepoints';
   const index = new Map(participants.map((p, i) => [p.id, i + 1]));
   const name = new Map(participants.map((p, i) => [i + 1, p.name]));
+  const participantById = new Map(participants.map((p) => [p.id, p]));
   const games = new Map<number, WasmGame[]>();
   const pushGame = (playerIndex: number, game: WasmGame): void => {
     const existing = games.get(playerIndex);
@@ -233,6 +247,11 @@ export const toWasmPlayers = (
             ? 'white_forfeit_win'
             : 'black_forfeit_win'
         : 'played';
+    const boardGames = boardGamesFromMatch(
+      m,
+      m.participant1Id ? participantById.get(m.participant1Id) : undefined,
+      m.participant2Id ? participantById.get(m.participant2Id) : undefined
+    );
     const fallbackP1Points = doubleForfeit
       ? 0
       : draw
@@ -271,6 +290,7 @@ export const toWasmPlayers = (
       points: p1Points,
       kind,
       moves: m.movesPgn?.trim() || undefined,
+      board_games: boardGames,
     });
     pushGame(b, {
       round: m.round,
@@ -280,6 +300,7 @@ export const toWasmPlayers = (
       points: p2Points,
       kind,
       moves: m.movesPgn?.trim() || undefined,
+      board_games: boardGames,
     });
   }
 
@@ -318,6 +339,7 @@ export const toWasmPlayers = (
         pairing_order: p.pairingOrder ?? null,
         status: p.playerStatus ?? null,
         source: p.source ?? null,
+        roster: teamRoster(p).map(swissTeamPlayer),
       },
       points: gs.reduce((s, g) => s + g.points, 0),
       games: gs,
@@ -1306,6 +1328,79 @@ interface OfflineMergeInput {
 }
 
 /// Diff two serializations in the shape used by an offline-state package.
+const singleWasmPlayer = (participant: AppParticipant): unknown =>
+  toWasmPlayers([participant], [])[0]?.player;
+
+/// Validate one desktop team roster using the same swiss-core rules as CLI
+/// tournaments and generated reports.
+export const swissValidateTeamRoster = async (
+  participant: AppParticipant,
+  boardCount?: number,
+  enforceBoardOrder = false
+): Promise<string[]> => {
+  await ensureWasm();
+  const player = singleWasmPlayer(participant);
+  return JSON.parse(
+    team_rosters_validate_json(
+      JSON.stringify([{ player, points: 0, games: [] }]),
+      boardCount,
+      enforceBoardOrder
+    )
+  ) as string[];
+};
+
+/// Validate a color-accurate independent board-result sheet using swiss-core.
+export const swissValidateTeamBoardMatch = async (
+  participant1: AppParticipant,
+  participant2: AppParticipant,
+  boards: SwissTeamBoardGame[],
+  boardCount?: number,
+  enforceBoardOrder = false,
+  expectedTotals?: { first: number; second: number }
+): Promise<string[]> => {
+  await ensureWasm();
+  return JSON.parse(
+    team_board_match_validate_json(
+      JSON.stringify(singleWasmPlayer(participant1)),
+      JSON.stringify(singleWasmPlayer(participant2)),
+      JSON.stringify(boards),
+      boardCount,
+      enforceBoardOrder,
+      expectedTotals?.first,
+      expectedTotals?.second
+    )
+  ) as string[];
+};
+
+export const swissTeamBoardTotals = async (
+  boards: SwissTeamBoardGame[]
+): Promise<[number, number]> => {
+  await ensureWasm();
+  return JSON.parse(team_board_totals_json(JSON.stringify(boards))) as [
+    number,
+    number,
+  ];
+};
+
+export const swissTeamBoardLevelPlayers = async (
+  participants: AppParticipant[],
+  matches: AppMatch[],
+  teamMatchPoints: SwissTeamPointScoring = 'matchpoints',
+  scoringScale?: SwissScoringScale
+): Promise<SwissTournamentPlayer[]> => {
+  await ensureWasm();
+  const players = toWasmPlayers(
+    participants,
+    matches,
+    undefined,
+    teamMatchPoints,
+    scoringScale
+  );
+  return JSON.parse(
+    team_board_level_players_json(JSON.stringify(players))
+  ) as SwissTournamentPlayer[];
+};
+
 export const swissOfflineDiff = async (
   input: OfflineMergeInput
 ): Promise<string[]> => {

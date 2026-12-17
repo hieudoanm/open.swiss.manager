@@ -5,7 +5,7 @@ use crate::schedule::{self, Ctx, ScheduleOpts};
 use crate::tiebreak;
 use crate::types::{
     Acceleration, ByeType, Color, Format, GameRecord, GameResultKind, Pairing, Player,
-    RatingListEntry, Standing, TournamentPlayer,
+    RatingListEntry, Standing, TeamBoardGame, TournamentPlayer,
 };
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
@@ -31,6 +31,7 @@ type StoredGameRow = (
     Option<String>,
     Option<f64>,
     Option<f64>,
+    Option<String>,
     Option<String>,
 );
 
@@ -198,6 +199,7 @@ impl Store {
         ensure_column(&conn, "games", "black_points", "black_points REAL")?;
         ensure_column(&conn, "games", "bracket", "bracket TEXT")?;
         ensure_column(&conn, "games", "grp", "grp TEXT")?;
+        ensure_column(&conn, "games", "boards_json", "boards_json TEXT")?;
         ensure_column(
             &conn,
             "tournaments",
@@ -582,7 +584,7 @@ impl Store {
         };
         // (round, white_id, black_id, result, moves, explicit white/black points)
         let mut st = self.conn.prepare(
-            "SELECT round, white_id, black_id, result, moves, white_points, black_points, bye_type FROM games WHERE tournament_id=?1 ORDER BY round, id",
+            "SELECT round, white_id, black_id, result, moves, white_points, black_points, bye_type, boards_json FROM games WHERE tournament_id=?1 ORDER BY round, id",
         )?;
         let rows: Vec<StoredGameRow> = st
             .query_map(params![tid], |r| {
@@ -595,6 +597,7 @@ impl Store {
                     r.get(5)?,
                     r.get(6)?,
                     r.get(7)?,
+                    r.get(8)?,
                 ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -615,7 +618,12 @@ impl Store {
             .map(|(i, p)| (p.player.id, i))
             .collect();
 
-        for (round, w, b, result, moves, white_points, black_points, bye_type) in rows {
+        for (round, w, b, result, moves, white_points, black_points, bye_type, boards_json) in rows
+        {
+            let board_games: Vec<TeamBoardGame> = boards_json
+                .as_deref()
+                .and_then(|json| serde_json::from_str(json).ok())
+                .unwrap_or_default();
             if let Some(&wi) = idx.get(&w) {
                 let tp = &mut out[wi];
                 match b {
@@ -639,6 +647,7 @@ impl Store {
                                 .unwrap_or_default(),
                             bye_type: bye_type.as_deref().and_then(ByeType::parse),
                             moves: moves.clone(),
+                            board_games: board_games.clone(),
                         });
                     }
                     Some(bid) => {
@@ -658,6 +667,7 @@ impl Store {
                                     .unwrap_or_default(),
                                 bye_type: None,
                                 moves: moves.clone(),
+                                board_games: board_games.clone(),
                             });
                         }
                     }
@@ -682,6 +692,7 @@ impl Store {
                                 .unwrap_or_default(),
                             bye_type: None,
                             moves: moves.clone(),
+                            board_games: board_games.clone(),
                         });
                     }
                 }
@@ -1204,6 +1215,36 @@ impl Store {
         moves: Option<&str>,
         explicit_points: Option<(f64, f64)>,
     ) -> Result<()> {
+        self.record_result_with_kind_moves_points_and_boards(
+            tid,
+            round,
+            white,
+            black,
+            score,
+            kind,
+            moves,
+            explicit_points,
+            None,
+        )
+    }
+
+    /// Record a team result together with independent color-accurate board
+    /// games. Board data is validated against both structured rosters, the
+    /// configured board count/order policy, reciprocal individual results, and
+    /// the aggregate team score before it is persisted.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_result_with_kind_moves_points_and_boards(
+        &self,
+        tid: i64,
+        round: u32,
+        white: &str,
+        black: &str,
+        score: f64,
+        kind: GameResultKind,
+        moves: Option<&str>,
+        explicit_points: Option<(f64, f64)>,
+        board_games: Option<&[TeamBoardGame]>,
+    ) -> Result<()> {
         let (_, format, _, _) = self.tournament(tid)?;
         if decisive_only(format) && (score == 0.5 || kind == GameResultKind::DoubleForfeit) {
             bail!(
@@ -1221,12 +1262,75 @@ impl Store {
             bail!("score does not match forfeit result kind");
         }
         let result = kind.stored_result(score);
+        let meta = self.tournament_meta(tid)?;
         let wid = self.player_id_by_name(tid, white)?;
         let bid = self.player_id_by_name(tid, black)?;
         let (wid, bid) = match (wid, bid) {
             (Some(w), Some(b)) => (w, b),
             _ => bail!("player not found (white={:?} black={:?})", white, black),
         };
+        if let Some(boards) = board_games {
+            if !format.is_team() {
+                bail!("board-level results are only valid for team tournaments");
+            }
+            if boards.is_empty() {
+                bail!("an empty board-result array would erase existing board data; omit the boards input for an aggregate-only update");
+            }
+            let player_rows = self.players(tid)?;
+            let first = player_rows
+                .iter()
+                .find(|player| player.id == wid)
+                .ok_or_else(|| anyhow::anyhow!("white/first team row not found"))?;
+            let second = player_rows
+                .iter()
+                .find(|player| player.id == bid)
+                .ok_or_else(|| anyhow::anyhow!("black/second team row not found"))?;
+            let problems = crate::team::validate_board_match(
+                first,
+                second,
+                boards,
+                meta.admin.board_count,
+                meta.admin.check_board_order,
+                explicit_points,
+            );
+            if !problems.is_empty() {
+                bail!("invalid team board results: {}", problems.join("; "));
+            }
+            let totals = crate::team::team_board_totals(boards);
+            let outcome_valid = if (totals.0 - totals.1).abs() < 0.001 {
+                score == 0.5
+            } else if totals.0 > totals.1 {
+                score == 1.0
+            } else {
+                score == 0.0
+            };
+            if kind == GameResultKind::Played && !outcome_valid {
+                bail!(
+                    "board aggregate {:.1}-{:.1} does not match the entered team outcome",
+                    totals.0,
+                    totals.1
+                );
+            }
+            for board in boards {
+                if let Some(board_moves) = board.moves.as_deref().filter(|m| !m.trim().is_empty()) {
+                    let expected = match (board.white_points, board.black_points) {
+                        (1.0, 0.0) => Some("1-0"),
+                        (0.0, 1.0) => Some("0-1"),
+                        (0.5, 0.5) => Some("1/2-1/2"),
+                        _ => None,
+                    };
+                    let validation =
+                        crate::pgn::validate_movetext_for_result(board_moves, expected);
+                    if validation.is_none_or(|game| {
+                        game.diagnostics
+                            .iter()
+                            .any(|diagnostic| diagnostic.severity == crate::pgn::PgnSeverity::Error)
+                    }) {
+                        bail!("board {} movetext is not valid SAN", board.board);
+                    }
+                }
+            }
+        }
         let moves = moves.and_then(|m| {
             let normalized = crate::pgn::canonicalize_movetext(m);
             (!normalized.is_empty()).then_some(normalized)
@@ -1248,11 +1352,98 @@ impl Store {
         // standings history is materialized. Exact aggregate points are stored
         // only for game-points team matches where the compact result token is
         // insufficient (for example 4.5-3.5).
-        let (white_points, black_points) = explicit_points
+        // An aggregate-only correction must not silently diverge from a board
+        // sheet already stored on the pairing. Omitting `board_games` means
+        // "keep the existing sheet", so validate the new aggregate against it;
+        // callers must supply a corrected sheet when the board results change.
+        let mut existing_board_totals = None;
+        if board_games.is_none() {
+            use rusqlite::OptionalExtension;
+            let existing_json: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT boards_json FROM games WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?4",
+                    params![tid, round as i64, wid, bid],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .flatten();
+            if let Some(existing_json) = existing_json {
+                let existing_boards: Vec<TeamBoardGame> =
+                    serde_json::from_str(&existing_json).unwrap_or_default();
+                if !existing_boards.is_empty() {
+                    let totals = crate::team::team_board_totals(&existing_boards);
+                    existing_board_totals = Some(totals);
+                    if let Some((expected_white, expected_black)) = explicit_points {
+                        if (totals.0 - expected_white).abs() > 0.001
+                            || (totals.1 - expected_black).abs() > 0.001
+                        {
+                            bail!(
+                                "existing board aggregate {:.1}-{:.1} does not match the corrected team score {:.1}-{:.1}; supply corrected board results",
+                                totals.0,
+                                totals.1,
+                                expected_white,
+                                expected_black
+                            );
+                        }
+                    } else if kind == GameResultKind::Played {
+                        let outcome_valid = if (totals.0 - totals.1).abs() < 0.001 {
+                            score == 0.5
+                        } else if totals.0 > totals.1 {
+                            score == 1.0
+                        } else {
+                            score == 0.0
+                        };
+                        if !outcome_valid {
+                            bail!(
+                                "existing board aggregate {:.1}-{:.1} does not match the corrected team outcome; supply corrected board results",
+                                totals.0,
+                                totals.1
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // In game-points team tournaments a validated board sheet is the
+        // authoritative exact aggregate. Persist those totals even when the
+        // caller supplied only the compact outcome (1/0.5/0); otherwise the
+        // stored result would later be inflated to the full-board win scale.
+        let mut effective_explicit_points = if format.is_team() {
+            if meta.admin.team_points == "gamepoints" {
+                board_games
+                    .map(crate::team::team_board_totals)
+                    .or(explicit_points)
+            } else {
+                // Match-point team standings must remain 2/1/0 (or the
+                // configured match scale). Exact board aggregates are still
+                // validated and retained inside the board sheet, but they are
+                // not tournament match points and must not replace them.
+                None
+            }
+        } else {
+            explicit_points
+        };
+        if effective_explicit_points.is_none()
+            && board_games.is_none()
+            && format.is_team()
+            && meta.admin.team_points == "gamepoints"
+        {
+            // Keeping the existing board sheet also keeps the exact aggregate
+            // represented by that sheet. Rewriting the same totals here avoids
+            // erasing them with NULL when an arbiter corrects only the compact
+            // outcome or movetext.
+            effective_explicit_points = existing_board_totals;
+        }
+        let (white_points, black_points) = effective_explicit_points
             .map(|(white, black)| (Some(white), Some(black)))
             .unwrap_or((None, None));
+        let boards_json = board_games
+            .map(serde_json::to_string)
+            .transpose()
+            .context("serialize board-level team results")?;
         let mut update = self.conn.prepare_cached(
-            "UPDATE games SET result=?4, moves=COALESCE(?6, moves), white_points=?7, black_points=?8 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?5",
+            "UPDATE games SET result=?4, moves=COALESCE(?6, moves), white_points=?7, black_points=?8, boards_json=COALESCE(?9, boards_json) WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?5",
         )?;
         let n = update.execute(params![
             tid,
@@ -1262,7 +1453,8 @@ impl Store {
             bid,
             moves,
             white_points,
-            black_points
+            black_points,
+            boards_json
         ])?;
         if n == 0 {
             bail!("no pairing for {} vs {} in round {}", white, black, round);
@@ -1351,6 +1543,7 @@ impl Store {
                     kind: GameResultKind::Pending,
                     bye_type: None,
                     moves: moves.clone(),
+                    board_games: Vec::new(),
                 });
             }
             if let Some(&bi) = idx.get(&black) {
@@ -1363,6 +1556,7 @@ impl Store {
                     kind: GameResultKind::Pending,
                     bye_type: None,
                     moves,
+                    board_games: Vec::new(),
                 });
             }
         }
@@ -1463,9 +1657,15 @@ impl Store {
         white_points: Option<f64>,
         black_points: Option<f64>,
         bye_type: Option<ByeType>,
+        board_games: Option<&[TeamBoardGame]>,
     ) -> Result<()> {
+        let boards_json = board_games
+            .filter(|boards| !boards.is_empty())
+            .map(serde_json::to_string)
+            .transpose()
+            .context("serialize historical board-level team results")?;
         self.conn.execute(
-            "INSERT OR REPLACE INTO games(tournament_id,round,white_id,black_id,result,moves,white_points,black_points,bye_type) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            "INSERT OR REPLACE INTO games(tournament_id,round,white_id,black_id,result,moves,white_points,black_points,bye_type,boards_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
             params![
                 tid,
                 round as i64,
@@ -1475,7 +1675,8 @@ impl Store {
                 moves,
                 white_points,
                 black_points,
-                bye_type.map(ByeType::as_str)
+                bye_type.map(ByeType::as_str),
+                boards_json
             ],
         )?;
         Ok(())
@@ -1529,10 +1730,6 @@ impl Store {
                 if !inserted.insert(key) {
                     continue;
                 }
-                let result = match game.kind {
-                    GameResultKind::Pending => None,
-                    kind => Some(kind.stored_result(game.points)),
-                };
                 // Team game-point matches are not complements of one (for
                 // example 2.5-1.5), so preserve the reciprocal serialized
                 // score explicitly instead of reconstructing it from the
@@ -1555,6 +1752,25 @@ impl Store {
                 } else {
                     None
                 };
+                let outcome_score = if game.kind == GameResultKind::Played {
+                    if let Some(black_points) = black_points {
+                        if (game.points - black_points).abs() < 0.001 {
+                            0.5
+                        } else if game.points > black_points {
+                            1.0
+                        } else {
+                            0.0
+                        }
+                    } else {
+                        game.points
+                    }
+                } else {
+                    game.points
+                };
+                let result = match game.kind {
+                    GameResultKind::Pending => None,
+                    kind => Some(kind.stored_result(outcome_score)),
+                };
                 let completed = game.kind != GameResultKind::Pending;
                 self.insert_historical_game(
                     tid,
@@ -1566,6 +1782,7 @@ impl Store {
                     completed.then_some(game.points),
                     black_points.filter(|_| completed),
                     game.bye_type,
+                    completed.then_some(game.board_games.as_slice()),
                 )?;
             }
         }

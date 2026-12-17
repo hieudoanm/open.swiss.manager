@@ -6,7 +6,7 @@
 //! without requiring chess-results.com or another live service.
 
 use crate::report::TournamentMeta;
-use crate::types::{GameRecord, TournamentPlayer};
+use crate::types::{GameRecord, TeamPlayer, TournamentPlayer};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -95,6 +95,102 @@ fn game_key(game: &GameRecord) -> (u32, i64, String) {
     (game.round, game.opponent_id, format!("{:?}", game.color))
 }
 
+fn merge_team_player(local: &TeamPlayer, remote: &TeamPlayer) -> TeamPlayer {
+    let mut merged = local.clone();
+    macro_rules! fill {
+        ($field:ident) => {
+            if merged.$field.is_none() {
+                merged.$field = remote.$field.clone();
+            }
+        };
+    }
+    fill!(title);
+    fill!(rating);
+    fill!(national_rating);
+    fill!(fide_id);
+    fill!(federation);
+    fill!(sex);
+    fill!(birth_date);
+    fill!(club);
+    fill!(national_id);
+    fill!(chess_results_uid);
+    fill!(family_name);
+    fill!(given_name);
+    fill!(board_number);
+    merged
+}
+
+/// Union structured rosters by stable team-local player id. Existing local
+/// identity/name/active corrections win, while missing optional metadata and
+/// roster members added on another offline copy are preserved.
+fn merge_rosters(local: &[TeamPlayer], remote: &[TeamPlayer]) -> Vec<TeamPlayer> {
+    let mut merged = local.to_vec();
+    for remote_player in remote {
+        if let Some(index) = merged
+            .iter()
+            .position(|player| player.id == remote_player.id)
+        {
+            merged[index] = merge_team_player(&merged[index], remote_player);
+        } else {
+            merged.push(remote_player.clone());
+        }
+    }
+    merged.sort_by(|a, b| {
+        a.board_number
+            .unwrap_or(u32::MAX)
+            .cmp(&b.board_number.unwrap_or(u32::MAX))
+            .then(a.name.cmp(&b.name))
+            .then(a.id.cmp(&b.id))
+    });
+    merged
+}
+
+fn merge_team_board_game(
+    local: &crate::types::TeamBoardGame,
+    remote: &crate::types::TeamBoardGame,
+) -> crate::types::TeamBoardGame {
+    // As with aggregate results, local corrections win. Remote data still
+    // completes missing stable identities/display snapshots/movetext in a
+    // partially migrated local sheet.
+    let mut merged = local.clone();
+    if merged.white_player_id.trim().is_empty() {
+        merged.white_player_id = remote.white_player_id.clone();
+    }
+    if merged.black_player_id.trim().is_empty() {
+        merged.black_player_id = remote.black_player_id.clone();
+    }
+    if merged.white_player_name.trim().is_empty() {
+        merged.white_player_name = remote.white_player_name.clone();
+    }
+    if merged.black_player_name.trim().is_empty() {
+        merged.black_player_name = remote.black_player_name.clone();
+    }
+    if merged.moves.as_deref().is_none_or(str::is_empty) && remote.moves.is_some() {
+        merged.moves = remote.moves.clone();
+    }
+    merged
+}
+
+fn merge_team_board_games(
+    local: &[crate::types::TeamBoardGame],
+    remote: &[crate::types::TeamBoardGame],
+) -> Vec<crate::types::TeamBoardGame> {
+    let mut merged: BTreeMap<u32, crate::types::TeamBoardGame> = local
+        .iter()
+        .cloned()
+        .map(|board| (board.board, board))
+        .collect();
+    for remote_board in remote {
+        merged
+            .entry(remote_board.board)
+            .and_modify(|local_board| {
+                *local_board = merge_team_board_game(local_board, remote_board);
+            })
+            .or_insert_with(|| remote_board.clone());
+    }
+    merged.into_values().collect()
+}
+
 fn merge_game(local: &GameRecord, remote: &GameRecord) -> GameRecord {
     // Prefer a played/forfeit result over pending; otherwise prefer remote
     // movetext when present while retaining local result/kind information.
@@ -107,6 +203,7 @@ fn merge_game(local: &GameRecord, remote: &GameRecord) -> GameRecord {
     if merged.moves.as_deref().is_none_or(str::is_empty) && remote.moves.is_some() {
         merged.moves = remote.moves.clone();
     }
+    merged.board_games = merge_team_board_games(&merged.board_games, &remote.board_games);
     merged
 }
 
@@ -233,6 +330,10 @@ pub fn merge_players(
             fill_admin!(pairing_order);
             fill_admin!(status);
             fill_admin!(source);
+            target.player.admin.roster = merge_rosters(
+                &target.player.admin.roster,
+                &remote_player.player.admin.roster,
+            );
         } else {
             let mut copy = remote_player.clone();
             copy.player.id = target_id;
@@ -286,7 +387,7 @@ pub fn diff_players(local: &[TournamentPlayer], remote: &[TournamentPlayer]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{Color, Format, GameResultKind, Player};
+    use crate::types::{Color, Format, GameResultKind, Player, TeamPlayer};
 
     fn tp(id: i64) -> TournamentPlayer {
         TournamentPlayer {
@@ -314,12 +415,115 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: Some("1. e4".into()),
+            board_games: Vec::new(),
         });
         let encoded = encode_package(&meta, &[remote.clone()]).unwrap();
         let decoded = decode_package(&encoded).unwrap();
         assert_eq!(decoded.players[0].games[0].moves.as_deref(), Some("1. e4"));
         let merged = merge_players(&[tp(1)], &decoded.players);
         assert_eq!(merged[0].points, 1.0);
+    }
+
+    #[test]
+    fn merge_preserves_board_games_and_fills_missing_structured_roster() {
+        let mut local = tp(1);
+        local.player.admin.roster.push(TeamPlayer {
+            id: "local-sub".into(),
+            name: "Local Substitute".into(),
+            board_number: Some(2),
+            ..Default::default()
+        });
+        let mut remote = tp(1);
+        remote.player.admin.roster.push(TeamPlayer {
+            id: "b1".into(),
+            name: "Board One".into(),
+            board_number: Some(1),
+            ..Default::default()
+        });
+        remote.games.push(GameRecord {
+            round: 1,
+            opponent_id: 2,
+            opponent_name: "Opponent".into(),
+            color: Color::White,
+            points: 1.0,
+            kind: GameResultKind::Played,
+            bye_type: None,
+            moves: None,
+            board_games: vec![crate::types::TeamBoardGame {
+                board: 1,
+                white_player_id: "b1".into(),
+                black_player_id: "x1".into(),
+                white_player_name: "Board One".into(),
+                black_player_name: "Opponent One".into(),
+                white_points: 1.0,
+                black_points: 0.0,
+                kind: GameResultKind::Played,
+                moves: Some("1. d4".into()),
+            }],
+        });
+
+        let merged = merge_players(&[local], &[remote]);
+        assert_eq!(merged[0].player.admin.roster.len(), 2);
+        assert_eq!(merged[0].player.admin.roster[0].id, "b1");
+        assert_eq!(merged[0].player.admin.roster[1].id, "local-sub");
+        assert_eq!(merged[0].games[0].board_games.len(), 1);
+        assert_eq!(
+            merged[0].games[0].board_games[0].moves.as_deref(),
+            Some("1. d4")
+        );
+    }
+
+    #[test]
+    fn merge_combines_partial_board_sheets_without_overriding_local_corrections() {
+        let board_game = |board: u32,
+                          white_id: &str,
+                          black_id: &str,
+                          white_points: f64,
+                          black_points: f64,
+                          moves: Option<&str>| {
+            crate::types::TeamBoardGame {
+                board,
+                white_player_id: white_id.into(),
+                black_player_id: black_id.into(),
+                white_player_name: String::new(),
+                black_player_name: String::new(),
+                white_points,
+                black_points,
+                kind: GameResultKind::Played,
+                moves: moves.map(str::to_string),
+            }
+        };
+        let game = |boards| GameRecord {
+            round: 1,
+            opponent_id: 2,
+            opponent_name: "Opponent".into(),
+            color: Color::White,
+            points: 1.0,
+            kind: GameResultKind::Played,
+            bye_type: None,
+            moves: None,
+            board_games: boards,
+        };
+        let mut local = tp(1);
+        local
+            .games
+            .push(game(vec![board_game(1, "", "", 0.5, 0.5, None)]));
+        let mut remote = tp(1);
+        remote.games.push(game(vec![
+            board_game(1, "a1", "b1", 1.0, 0.0, Some("1. e4 e5")),
+            board_game(2, "b2", "a2", 0.0, 1.0, None),
+        ]));
+
+        let merged = merge_players(&[local], &[remote]);
+        let boards = &merged[0].games[0].board_games;
+        assert_eq!(boards.len(), 2);
+        assert_eq!(boards[0].white_points, 0.5);
+        assert_eq!(boards[0].black_points, 0.5);
+        assert_eq!(boards[0].white_player_id, "a1");
+        assert_eq!(boards[0].black_player_id, "b1");
+        assert_eq!(boards[0].moves.as_deref(), Some("1. e4 e5"));
+        assert_eq!(boards[1].board, 2);
+        assert_eq!(boards[1].white_player_id, "b2");
     }
 
     #[test]
@@ -340,6 +544,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let mut remote_b = tp(2);
         remote_b.player.name = "Bob".into();
@@ -354,6 +559,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
 
         let merged = merge_players(&[local_a, local_b], &[remote_a, remote_b, remote_c]);

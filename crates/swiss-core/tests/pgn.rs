@@ -34,6 +34,7 @@ fn reciprocal_records(
         kind,
         bye_type: None,
         moves: None,
+        board_games: Vec::new(),
     });
     black.games.push(GameRecord {
         round,
@@ -44,6 +45,7 @@ fn reciprocal_records(
         kind,
         bye_type: None,
         moves: None,
+        board_games: Vec::new(),
     });
 }
 
@@ -535,6 +537,7 @@ fn import_plan_rejects_ambiguous_roster_names_instead_of_guessing() {
         kind: GameResultKind::Pending,
         bye_type: None,
         moves: None,
+        board_games: Vec::new(),
     });
     players.push(duplicate);
     let input = "[White \"Alice\"]\n[Black \"Bob\"]\n[Round \"1\"]\n[Result \"*\"]\n\n1. e4 e5 *\n";
@@ -561,6 +564,7 @@ fn import_plan_detects_reversed_colors_and_unknown_players() {
         kind: GameResultKind::Pending,
         bye_type: None,
         moves: None,
+        board_games: Vec::new(),
     });
     bob.games.push(GameRecord {
         round: 1,
@@ -571,6 +575,7 @@ fn import_plan_detects_reversed_colors_and_unknown_players() {
         kind: GameResultKind::Pending,
         bye_type: None,
         moves: None,
+        board_games: Vec::new(),
     });
     let players = vec![alice, bob];
     let reversed =
@@ -656,6 +661,7 @@ fn tournament_pgn_export_preserves_annotations_and_reparses_as_valid_pgn() {
         kind: GameResultKind::Played,
         bye_type: None,
         moves: Some("1. f3! {prepared} e5 (1... c5 $1) 2. g4 Qh4# ;mate note\n".to_string()),
+        board_games: Vec::new(),
     });
     let mut white_two = player(3, "Carol");
     let black_two = player(4, "Dan");
@@ -668,6 +674,7 @@ fn tournament_pgn_export_preserves_annotations_and_reparses_as_valid_pgn() {
         kind: GameResultKind::Played,
         bye_type: None,
         moves: Some("1. e4!? e5 $1 2. Nf3 Nc6 1-0".to_string()),
+        board_games: Vec::new(),
     });
     let pgn = pgn_export(
         &TournamentMeta::new("Test", Format::Swiss, 1),
@@ -708,6 +715,7 @@ fn import_plan_reports_reversed_colors_even_across_a_return_pairing() {
         kind: GameResultKind::Pending,
         bye_type: None,
         moves: None,
+        board_games: Vec::new(),
     });
     alice.games.push(GameRecord {
         round: 2,
@@ -718,6 +726,7 @@ fn import_plan_reports_reversed_colors_even_across_a_return_pairing() {
         kind: GameResultKind::Pending,
         bye_type: None,
         moves: None,
+        board_games: Vec::new(),
     });
     let players = vec![alice, bob];
     let input = "[White \"Alice\"]\n[Black \"Bob\"]\n[Round \"1\"]\n[Result \"*\"]\n\n1. e4 e5 *\n";

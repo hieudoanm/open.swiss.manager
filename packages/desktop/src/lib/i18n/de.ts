@@ -134,6 +134,14 @@ export const de: Record<I18nKey, string> = {
   'players.roster': 'Aufstellung',
   'players.rosterHint': 'Ein Brettspieler pro Zeile, in Brettreihenfolge',
   'players.rosterCount': '{count} Spieler',
+  'players.structuredRosterHint':
+    'Stabile Brettspieler-Identitäten, Wertungen und Verbandsdaten. Zeilen können über Brettnummern geordnet werden.',
+  'players.renumberBoards': 'Bretter nummerieren',
+  'players.addRosterPlayer': 'Aufstellungsspieler hinzufügen',
+  'players.active': 'Aktiv',
+  'players.rosterIdentityDetails': 'Identitäts- und Verbandsdaten',
+  'players.rosterIncomplete':
+    'Nur {count} Aufstellungsspieler für {boards} Bretter',
 
   'match.detail': 'Partie',
   'match.score': 'Ergebnis',
@@ -180,6 +188,13 @@ export const de: Record<I18nKey, string> = {
   'match.teamSheet': 'Mannschaftsformular ({n} Bretter)',
   'match.board': 'Brett',
   'match.addBoard': 'Brett hinzufügen',
+  'match.boardResultPlayed': 'Ausgespielt',
+  'match.boardResultP1ForfeitWin': 'Spieler 1 gewinnt kampflos',
+  'match.boardResultP2ForfeitWin': 'Spieler 2 gewinnt kampflos',
+  'match.boardResultDoubleForfeit': 'Doppelforfeit',
+  'match.boardMovesOptional': 'Brettzüge (optional)',
+  'match.boardValidationFailed':
+    'Brettergebnisse wurden nicht gespeichert — korrigieren Sie die Aufstellungs-/Formularfehler',
   'match.setsBestOf': 'Partien (best of {n})',
   'match.notFound': 'Spiel nicht gefunden',
   'match.goDashboard': 'Zum Dashboard',

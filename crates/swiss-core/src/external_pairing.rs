@@ -497,6 +497,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         b.games.push(GameRecord {
             round: 1,
@@ -507,6 +508,7 @@ mod tests {
             kind: GameResultKind::Played,
             bye_type: None,
             moves: None,
+            board_games: Vec::new(),
         });
         let players = vec![a, b];
         let unavailable = HashSet::from([20]);

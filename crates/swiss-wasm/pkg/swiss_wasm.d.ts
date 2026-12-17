@@ -156,6 +156,28 @@ export function print_layout_json(
 ): string;
 
 /**
+ * Apply a structured print template to generated report HTML. The template
+ * controls page setup, typography, headers/footers, metadata rows, column
+ * visibility/order, and pagination behavior without accepting arbitrary CSS.
+ */
+export function print_template_apply_json(
+  html: string,
+  template_json: string,
+  context_json: string
+): string;
+
+/**
+ * Return the standard print-template document as JSON. It preserves the
+ * existing generated report layout and acts as the migration/default template.
+ */
+export function print_template_default_json(): string;
+
+/**
+ * Validate a structured print template and return `{ valid, errors }` JSON.
+ */
+export function print_template_validate_json(template_json: string): string;
+
+/**
  * Allocate configured prizes and return the complete structured allocation
  * and audit document as JSON.
  */
@@ -368,6 +390,19 @@ export interface InitOutput {
     e: number,
     f: number,
     g: number
+  ) => [number, number, number, number];
+  readonly print_template_apply_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number
+  ) => [number, number, number, number];
+  readonly print_template_default_json: () => [number, number, number, number];
+  readonly print_template_validate_json: (
+    a: number,
+    b: number
   ) => [number, number, number, number];
   readonly prize_allocation_json: (
     a: number,

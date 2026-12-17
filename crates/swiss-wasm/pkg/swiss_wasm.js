@@ -913,6 +913,130 @@ export function print_layout_json(meta_json, players_json, kind, round) {
 }
 
 /**
+ * Apply a structured print template to generated report HTML. The template
+ * controls page setup, typography, headers/footers, metadata rows, column
+ * visibility/order, and pagination behavior without accepting arbitrary CSS.
+ * @param {string} html
+ * @param {string} template_json
+ * @param {string} context_json
+ * @returns {string}
+ */
+export function print_template_apply_json(html, template_json, context_json) {
+  let deferred5_0;
+  let deferred5_1;
+  try {
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+      ptr0 = passStringToWasm0(
+        html,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        template_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len1 = WASM_VECTOR_LEN;
+      ptr2 = passStringToWasm0(
+        context_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr2) {
+        wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+      }
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
+    const ret = wasm.print_template_apply_json(
+      ptr0,
+      len0,
+      ptr1,
+      len1,
+      ptr2,
+      len2
+    );
+    var ptr4 = ret[0];
+    var len4 = ret[1];
+    if (ret[3]) {
+      ptr4 = 0;
+      len4 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred5_0 = ptr4;
+    deferred5_1 = len4;
+    return getStringFromWasm0(ptr4, len4);
+  } finally {
+    wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+  }
+}
+
+/**
+ * Return the standard print-template document as JSON. It preserves the
+ * existing generated report layout and acts as the migration/default template.
+ * @returns {string}
+ */
+export function print_template_default_json() {
+  let deferred2_0;
+  let deferred2_1;
+  try {
+    const ret = wasm.print_template_default_json();
+    var ptr1 = ret[0];
+    var len1 = ret[1];
+    if (ret[3]) {
+      ptr1 = 0;
+      len1 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred2_0 = ptr1;
+    deferred2_1 = len1;
+    return getStringFromWasm0(ptr1, len1);
+  } finally {
+    wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+  }
+}
+
+/**
+ * Validate a structured print template and return `{ valid, errors }` JSON.
+ * @param {string} template_json
+ * @returns {string}
+ */
+export function print_template_validate_json(template_json) {
+  let deferred3_0;
+  let deferred3_1;
+  try {
+    const ptr0 = passStringToWasm0(
+      template_json,
+      wasm.__wbindgen_malloc,
+      wasm.__wbindgen_realloc
+    );
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.print_template_validate_json(ptr0, len0);
+    var ptr2 = ret[0];
+    var len2 = ret[1];
+    if (ret[3]) {
+      ptr2 = 0;
+      len2 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred3_0 = ptr2;
+    deferred3_1 = len2;
+    return getStringFromWasm0(ptr2, len2);
+  } finally {
+    wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+  }
+}
+
+/**
  * Allocate configured prizes and return the complete structured allocation
  * and audit document as JSON.
  * @param {string} meta_json

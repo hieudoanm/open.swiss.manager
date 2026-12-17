@@ -8,6 +8,7 @@ import { toSwissFormat } from '@/lib/schedule';
 import {
   swissAdminReport,
   swissAdjustPgn,
+  swissApplyPrintTemplate,
   swissChessResultsDownloaded,
   swissChessResultsXml,
   swissOfflineMerge,
@@ -22,6 +23,11 @@ import {
   swissTrf16,
 } from '@/lib/swiss';
 import { useI18n } from '@/lib/i18n';
+import {
+  usePrintTemplateStore,
+  type StoredPrintTemplate,
+} from '@/lib/print-templates';
+import { PrintTemplateEditor } from './PrintTemplateEditor';
 import { useData } from '@/providers/DataProvider';
 import type { Group, Match, Participant, Tournament } from '@/types';
 
@@ -56,6 +62,17 @@ const bodyOfHtml = (html: string): string => {
   return match?.[1] ?? html;
 };
 
+const roundDependentPrintKinds = new Set([
+  'pairing-sheet',
+  'result-slips',
+  'pairings',
+  'results',
+  'match-cards',
+]);
+
+const templateRound = (kind: string, round: number): number | undefined =>
+  roundDependentPrintKinds.has(kind) ? round : undefined;
+
 export const ReportsView: FC<ReportsViewProps> = ({
   tournament,
   participants,
@@ -65,6 +82,7 @@ export const ReportsView: FC<ReportsViewProps> = ({
   const { t } = useI18n();
   const { updateMatch, updateParticipant, createParticipant, createMatch } =
     useData();
+  const printTemplateStore = usePrintTemplateStore();
   const chessResultsHtmlInputRef = useRef<HTMLInputElement>(null);
   const pgnInputRef = useRef<HTMLInputElement>(null);
   const offlineInputRef = useRef<HTMLInputElement>(null);
@@ -153,7 +171,7 @@ export const ReportsView: FC<ReportsViewProps> = ({
 
   const exportHtml = (): Promise<void> =>
     run('html', async () => {
-      const report = await swissReport(
+      const raw = await swissReport(
         tournament,
         format,
         participants,
@@ -161,12 +179,13 @@ export const ReportsView: FC<ReportsViewProps> = ({
         'html',
         groupName
       );
+      const report = await applyPrintTemplate(raw, 'html', 'html');
       downloadFile(report, `${base}-report.html`, 'text/html;charset=utf-8');
     });
 
   const exportExcel = (): Promise<void> =>
     run('excel', async () => {
-      const report = await swissReport(
+      const raw = await swissReport(
         tournament,
         format,
         participants,
@@ -174,6 +193,7 @@ export const ReportsView: FC<ReportsViewProps> = ({
         'excel',
         groupName
       );
+      const report = await applyPrintTemplate(raw, 'html', 'html');
       downloadFile(
         report,
         `${base}-report.xls`,
@@ -222,7 +242,7 @@ export const ReportsView: FC<ReportsViewProps> = ({
     kind: 'pairing-sheet' | 'result-slips'
   ): Promise<{ html: string; round: number }> => {
     const round = printRoundNumber();
-    const html = await swissPrintLayout(
+    const raw = await swissPrintLayout(
       tournament,
       format,
       participants,
@@ -231,17 +251,39 @@ export const ReportsView: FC<ReportsViewProps> = ({
       round,
       groupName
     );
+    const html = await applyPrintTemplate(raw, kind, kind, round);
     return { html, round };
   };
 
+  const previewDocument = (html: string): string => {
+    if (html.includes('print-toolbar')) return html;
+    const toolbar =
+      '<div class="print-toolbar" style="text-align:right;margin:0 0 10px"><button type="button" onclick="window.print()" style="border:1px solid #555;background:#f5f5f5;padding:6px 12px">Print</button></div>';
+    const printHide =
+      '<style>@media print{.print-toolbar{display:none}}</style>';
+    let out = html.includes('</head>')
+      ? html.replace('</head>', `${printHide}</head>`)
+      : `${printHide}${html}`;
+    if (out.includes('<body>'))
+      return out.replace('<body>', `<body>${toolbar}`);
+    const bodyMatch = /<body[^>]*>/i.exec(out);
+    if (bodyMatch) {
+      out = out.replace(bodyMatch[0], `${bodyMatch[0]}${toolbar}`);
+    }
+    return out;
+  };
+
   const openPrintable = (html: string): void => {
-    const win = window.open('', '_blank', 'noopener,noreferrer');
+    const win = window.open('', '_blank');
     if (!win) throw new Error('Popup blocked');
+    win.opener = null;
     win.document.open();
-    win.document.write(html);
+    win.document.write(previewDocument(html));
     win.document.close();
     win.focus();
-    win.print();
+    // The opened document is a real print preview. The user explicitly starts
+    // the browser print dialog from its toolbar after checking pagination and
+    // template output.
   };
 
   const downloadLayout = (
@@ -416,18 +458,82 @@ export const ReportsView: FC<ReportsViewProps> = ({
       chessResultsHtmlInputRef.current.value = '';
   };
 
-  const adminReportHtml = async (
-    kind: import('@/lib/swiss').SwissAdminReportKind
+  const printTemplateContext = (
+    report: string,
+    round?: number,
+    suppressHeaderFooter = false
+  ): import('@/lib/swiss-types').SwissPrintTemplateContext => ({
+    tournament: tournament.name,
+    report,
+    round: round ?? null,
+    date: tournament.startDate
+      ? new Date(tournament.startDate)
+          .toISOString()
+          .slice(0, 10)
+          .replaceAll('-', '/')
+      : '',
+    site: tournament.city ?? tournament.venue ?? '',
+    generated: new Date().toISOString().slice(0, 10),
+    suppress_header_footer: suppressHeaderFooter,
+  });
+
+  const applyPrintTemplate = async (
+    html: string,
+    kind: string,
+    report: string,
+    round?: number,
+    suppressHeaderFooter = false
   ): Promise<string> =>
-    swissAdminReport(
+    swissApplyPrintTemplate(
+      html,
+      printTemplateStore.resolveTemplate(kind),
+      printTemplateContext(report, round, suppressHeaderFooter)
+    );
+
+  const previewPrintTemplate = async (
+    template: StoredPrintTemplate
+  ): Promise<void> =>
+    run('print-template-preview', async () => {
+      const round = printRoundNumber();
+      const raw = await swissAdminReport(
+        tournament,
+        format,
+        participants,
+        matches,
+        adminKind,
+        round,
+        groupName
+      );
+      const html = await swissApplyPrintTemplate(
+        raw,
+        template,
+        printTemplateContext(adminKind, templateRound(adminKind, round))
+      );
+      openPrintable(html);
+    });
+
+  const adminReportHtml = async (
+    kind: import('@/lib/swiss').SwissAdminReportKind,
+    suppressHeaderFooter = false
+  ): Promise<string> => {
+    const round = printRoundNumber();
+    const raw = await swissAdminReport(
       tournament,
       format,
       participants,
       matches,
       kind,
-      printRoundNumber(),
+      round,
       groupName
     );
+    return applyPrintTemplate(
+      raw,
+      kind,
+      kind,
+      templateRound(kind, round),
+      suppressHeaderFooter
+    );
+  };
 
   const downloadAdminReport = (): Promise<void> =>
     run('admin-report', async () => {
@@ -466,14 +572,23 @@ export const ReportsView: FC<ReportsViewProps> = ({
       ];
       const reports: string[] = [];
       for (const kind of kinds) {
-        reports.push(bodyOfHtml(await adminReportHtml(kind)));
+        reports.push(bodyOfHtml(await adminReportHtml(kind, true)));
       }
+      const batchTemplate = printTemplateStore.resolveTemplate('batch');
+      const pageBreaks = batchTemplate.page_breaks.batch_reports;
+      const raw = `<!doctype html><html><head><meta charset="utf-8"><title>${base} batch reports</title><style>body{font-family:system-ui,sans-serif;margin:10mm}table{border-collapse:collapse;width:100%;margin:8px 0 18px}th,td{border:1px solid #999;padding:4px 6px;font-size:11px}th{background:#e9eef5}.batch-page{page-break-before:always}.card{display:inline-block;vertical-align:top;width:48%;min-width:300px;border:1px solid #333;margin:5px;padding:10px;page-break-inside:avoid}@media print{@page{size:A4 landscape;margin:9mm}thead{display:table-header-group}tr,.card{page-break-inside:avoid}}</style></head><body>${reports
+        .map((body, index) =>
+          index === 0 || !pageBreaks
+            ? body
+            : `<div class="batch-page">${body}</div>`
+        )
+        .join('')}</body></html>`;
       openPrintable(
-        `<!doctype html><html><head><meta charset="utf-8"><title>${base} batch reports</title><style>body{font-family:system-ui,sans-serif;margin:10mm}table{border-collapse:collapse;width:100%;margin:8px 0 18px}th,td{border:1px solid #999;padding:4px 6px;font-size:11px}th{background:#e9eef5}.batch-page{page-break-before:always}.card{display:inline-block;vertical-align:top;width:48%;min-width:300px;border:1px solid #333;margin:5px;padding:10px;page-break-inside:avoid}@media print{@page{size:A4 landscape;margin:9mm}thead{display:table-header-group}tr,.card{page-break-inside:avoid}}</style></head><body>${reports
-          .map((body, index) =>
-            index === 0 ? body : `<div class="batch-page">${body}</div>`
-          )
-          .join('')}</body></html>`
+        await swissApplyPrintTemplate(
+          raw,
+          batchTemplate,
+          printTemplateContext('batch')
+        )
       );
     });
 
@@ -876,7 +991,7 @@ export const ReportsView: FC<ReportsViewProps> = ({
 
   const printReport = (): Promise<void> =>
     run('print', async () => {
-      const report = await swissReport(
+      const raw = await swissReport(
         tournament,
         format,
         participants,
@@ -884,13 +999,7 @@ export const ReportsView: FC<ReportsViewProps> = ({
         'html',
         groupName
       );
-      const win = window.open('', '_blank', 'noopener,noreferrer');
-      if (!win) throw new Error('Popup blocked');
-      win.document.open();
-      win.document.write(report);
-      win.document.close();
-      win.focus();
-      win.print();
+      openPrintable(await applyPrintTemplate(raw, 'html', 'html'));
     });
 
   const adminKinds: {
@@ -919,6 +1028,14 @@ export const ReportsView: FC<ReportsViewProps> = ({
     { kind: 'board-performance', label: 'tournament.report.board-performance' },
     { kind: 'team-validation', label: 'tournament.report.team-validation' },
     { kind: 'title-norms', label: 'tournament.report.title-norms' },
+  ];
+
+  const printTemplateKinds = [
+    ...adminKinds.map(({ kind, label }) => ({ kind, label: t(label) })),
+    { kind: 'batch', label: t('tournament.printBatch') },
+    { kind: 'pairing-sheet', label: t('tournament.pairingSheet') },
+    { kind: 'result-slips', label: t('tournament.resultSlips') },
+    { kind: 'html', label: t('tournament.exportHtml') },
   ];
 
   const buttons: {
@@ -1047,6 +1164,13 @@ export const ReportsView: FC<ReportsViewProps> = ({
           </button>
         </details>
       </div>
+
+      <PrintTemplateEditor
+        store={printTemplateStore}
+        reportKinds={printTemplateKinds}
+        activeKind={adminKind}
+        onPreview={previewPrintTemplate}
+      />
 
       <div className="border-base-content/10 bg-base-200 rounded-2xl border p-4">
         <h3 className="mb-2 font-semibold">{t('tournament.adminReports')}</h3>

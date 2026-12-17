@@ -333,6 +333,9 @@ enum Commands {
         /// Increment in seconds per move for ECF export (overrides parsed time control)
         #[arg(long)]
         seconds_per_move: Option<u32>,
+        /// Structured print-template JSON applied to generated HTML reports/layouts
+        #[arg(long)]
+        print_template: Option<String>,
     },
     /// Generate pairings for the next round and print them
     Pair {
@@ -853,6 +856,98 @@ fn validate_entered_movetext(moves: Option<&str>, points: f64, kind: GameResultK
     Ok(())
 }
 
+fn generated_date_utc() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let days = (seconds / 86_400) as i64;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    year += i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+fn canonical_print_template_kind(format: &str) -> &str {
+    match format {
+        "pairings-html" => "pairing-sheet",
+        "slips" => "result-slips",
+        "excel" | "xls" => "html",
+        "alphabetical-list" => "alphabetical",
+        "start-rank" => "starting-rank",
+        "pairing-list" => "pairings",
+        "result-list" => "results",
+        "crosstable" | "ranking-crosstable" => "cross-table",
+        "rr-crosstable" => "round-robin-cross-table",
+        "category-prize-list" => "category-prizes",
+        "prize-list" => "money-prizes",
+        "prize-audit-report" => "prize-audit",
+        "certificates" => "prize-certificates",
+        "check" => "pairing-checklist",
+        "player-performance" => "board-performance",
+        "board-test" => "team-validation",
+        "fide-title" => "title-norms",
+        other => other,
+    }
+}
+
+fn print_template_effective_round(
+    format: &str,
+    requested_round: Option<u32>,
+    current_round: u32,
+) -> Option<u32> {
+    match canonical_print_template_kind(format) {
+        "pairing-sheet" | "result-slips" | "pairings" | "results" | "match-cards" => {
+            Some(requested_round.unwrap_or(current_round.max(1)))
+        }
+        _ => None,
+    }
+}
+
+fn apply_print_template_input(
+    html: &str,
+    input: &str,
+    meta: &TournamentMeta,
+    report_title: &str,
+    round: Option<u32>,
+    suppress_header_footer: bool,
+) -> Result<String> {
+    let template_kind = canonical_print_template_kind(report_title);
+    let template = swiss_core::print_template::parse_print_template_document(input, template_kind)
+        .map_err(anyhow::Error::msg)?;
+    let context = swiss_core::print_template::PrintTemplateContext {
+        tournament: meta.name.clone(),
+        report: template_kind.to_string(),
+        round,
+        date: meta.start_date.clone().unwrap_or_default(),
+        site: meta.city.clone().unwrap_or_default(),
+        generated: generated_date_utc(),
+        suppress_header_footer,
+    };
+    swiss_core::print_template::apply_print_template(html, &template, &context)
+        .map_err(anyhow::Error::msg)
+}
+
+fn apply_print_template_file(
+    html: &str,
+    path: &str,
+    meta: &TournamentMeta,
+    report_title: &str,
+    round: Option<u32>,
+) -> Result<String> {
+    let input = std::fs::read_to_string(path)
+        .with_context(|| format!("could not read print template {}", path))?;
+    apply_print_template_input(html, &input, meta, report_title, round, false)
+}
+
 fn json_input(json: Option<String>, file: Option<String>) -> Result<String> {
     match (json, file) {
         (Some(json), None) => Ok(json),
@@ -1351,6 +1446,7 @@ fn main() -> Result<()> {
             treasurer_address,
             minutes_for_game,
             seconds_per_move,
+            print_template,
         } => {
             let meta = store.tournament_meta(tournament)?;
             let print_layout = matches!(
@@ -1363,17 +1459,12 @@ fn main() -> Result<()> {
                 store.tournament_players(tournament)?
             };
             let standings = store.standings(tournament)?;
-            match format.as_str() {
-                "text" | "txt" => print!("{}", report::text_report(&meta, &standings)),
+            let mut output = match format.as_str() {
+                "text" | "txt" => report::text_report(&meta, &standings),
                 "html" | "excel" | "xls" => {
-                    print!(
-                        "{}",
-                        report::html_report_detailed(&meta, &standings, &players)
-                    )
+                    report::html_report_detailed(&meta, &standings, &players)
                 }
-                "dwz" | "dwz-xml" | "dsb" => {
-                    print!("{}", report::dwz_xml(&meta, &players)?)
-                }
+                "dwz" | "dwz-xml" | "dsb" => report::dwz_xml(&meta, &players)?,
                 "ecf" | "ecf-txt" | "eng" => {
                     let options = EcfReportOptions {
                         event_code: event_code.unwrap_or_default(),
@@ -1386,20 +1477,31 @@ fn main() -> Result<()> {
                         minutes_for_game,
                         seconds_per_move,
                     };
-                    print!("{}", report::ecf_rating_file(&meta, &players, &options)?)
+                    report::ecf_rating_file(&meta, &players, &options)?
                 }
                 "pairing-sheet" | "pairings-html" => {
                     let (_, _, _, current) = store.tournament(tournament)?;
                     let round = round.unwrap_or(current.max(1));
-                    print!("{}", report::html_pairing_sheet(&meta, &players, round))
+                    report::html_pairing_sheet(&meta, &players, round)
                 }
                 "result-slips" | "slips" => {
                     let (_, _, _, current) = store.tournament(tournament)?;
                     let round = round.unwrap_or(current.max(1));
-                    print!("{}", report::html_result_slips(&meta, &players, round))
+                    report::html_result_slips(&meta, &players, round)
                 }
                 "batch" => {
-                    let reports = [
+                    let template_input = print_template
+                        .as_deref()
+                        .map(std::fs::read_to_string)
+                        .transpose()
+                        .with_context(|| {
+                            format!(
+                                "could not read print template {}",
+                                print_template.as_deref().unwrap_or_default()
+                            )
+                        })?;
+                    let mut reports = Vec::new();
+                    for (title, kind) in [
                         ("Starting rank", "starting-rank"),
                         ("Standings cross table", "cross-table"),
                         ("Pairing checklist", "pairing-checklist"),
@@ -1410,14 +1512,29 @@ fn main() -> Result<()> {
                         ("Team composition", "team-composition"),
                         ("Board performance", "board-performance"),
                         ("Title norms", "title-norms"),
-                    ]
-                    .into_iter()
-                    .filter_map(|(title, kind)| {
-                        swiss_core::admin::report_by_kind(kind, &meta, &players, round.unwrap_or(1))
-                            .map(|html| (title, html))
-                    })
-                    .collect::<Vec<_>>();
-                    print!("{}", swiss_core::admin::batch_print(&reports))
+                    ] {
+                        if let Some(html) = swiss_core::admin::report_by_kind(
+                            kind,
+                            &meta,
+                            &players,
+                            round.unwrap_or(1),
+                        ) {
+                            let shaped = if let Some(input) = template_input.as_deref() {
+                                apply_print_template_input(
+                                    &html,
+                                    input,
+                                    &meta,
+                                    kind,
+                                    print_template_effective_round(kind, round, 1),
+                                    true,
+                                )?
+                            } else {
+                                html
+                            };
+                            reports.push((title, shaped));
+                        }
+                    }
+                    swiss_core::admin::batch_print(&reports)
                 }
                 other => {
                     let (_, _, _, current) = store.tournament(tournament)?;
@@ -1425,7 +1542,7 @@ fn main() -> Result<()> {
                     if let Some(html) =
                         swiss_core::admin::report_by_kind(other, &meta, &players, round)
                     {
-                        print!("{}", html)
+                        html
                     } else {
                         anyhow::bail!(
                             "unknown report format '{}' (use text, html, excel, dwz, ecf, pairing-sheet, result-slips, alphabetical, starting-rank, pairings, results, cross-table, round-robin-cross-table, match-cards, category-prizes, money-prizes, prize-audit, prize-certificates, pairing-checklist, team-composition, board-performance, team-validation, title-norms, batch)",
@@ -1433,7 +1550,27 @@ fn main() -> Result<()> {
                         )
                     }
                 }
+            };
+            if let Some(path) = print_template.as_deref() {
+                if !output
+                    .trim_start()
+                    .to_ascii_lowercase()
+                    .starts_with("<!doctype html")
+                {
+                    anyhow::bail!(
+                        "--print-template can only be applied to generated HTML reports/layouts"
+                    );
+                }
+                let (_, _, _, current) = store.tournament(tournament)?;
+                output = apply_print_template_file(
+                    &output,
+                    path,
+                    &meta,
+                    &format,
+                    print_template_effective_round(&format, round, current),
+                )?;
             }
+            print!("{}", output);
         }
         Commands::Pair {
             tournament,

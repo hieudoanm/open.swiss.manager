@@ -516,6 +516,46 @@ pub fn print_layout_json(
     }
 }
 
+/// Validate a structured print template and return `{ valid, errors }` JSON.
+#[wasm_bindgen]
+pub fn print_template_validate_json(template_json: &str) -> Result<String, JsValue> {
+    let template: swiss_core::print_template::PrintTemplate =
+        serde_json::from_str(template_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let errors = template.validation_errors();
+    to_json(&serde_json::json!({
+        "valid": errors.is_empty(),
+        "errors": errors,
+    }))
+}
+
+/// Return the standard print-template document as JSON. It preserves the
+/// existing generated report layout and acts as the migration/default template.
+#[wasm_bindgen]
+pub fn print_template_default_json() -> Result<String, JsValue> {
+    to_json(&swiss_core::print_template::default_print_template())
+}
+
+/// Apply a structured print template to generated report HTML. The template
+/// controls page setup, typography, headers/footers, metadata rows, column
+/// visibility/order, and pagination behavior without accepting arbitrary CSS.
+#[wasm_bindgen]
+pub fn print_template_apply_json(
+    html: &str,
+    template_json: &str,
+    context_json: &str,
+) -> Result<String, JsValue> {
+    let template: swiss_core::print_template::PrintTemplate =
+        serde_json::from_str(template_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let context: swiss_core::print_template::PrintTemplateContext =
+        if context_json.trim().is_empty() {
+            Default::default()
+        } else {
+            serde_json::from_str(context_json).map_err(|e| JsValue::from_str(&e.to_string()))?
+        };
+    swiss_core::print_template::apply_print_template(html, &template, &context)
+        .map_err(|error| JsValue::from_str(&error))
+}
+
 /// Generate a print-friendly report. `kind`: text | html | excel | dwz.
 #[wasm_bindgen]
 pub fn report_json(meta_json: &str, players_json: &str, kind: &str) -> Result<String, JsValue> {

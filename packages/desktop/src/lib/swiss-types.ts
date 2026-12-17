@@ -453,3 +453,82 @@ export interface SwissValidatedMovetext {
   diagnostics: SwissPgnDiagnostic[];
   valid: boolean;
 }
+
+export type SwissPrintPageSize = 'a4' | 'a5' | 'letter';
+export type SwissPrintOrientation = 'portrait' | 'landscape';
+
+export interface SwissPrintPageSettings {
+  size?: SwissPrintPageSize | null;
+  orientation?: SwissPrintOrientation | null;
+  margin_top_mm?: number | null;
+  margin_right_mm?: number | null;
+  margin_bottom_mm?: number | null;
+  margin_left_mm?: number | null;
+  repeat_table_headers: boolean;
+  avoid_row_breaks: boolean;
+}
+
+export interface SwissPrintTypography {
+  font_family: string;
+  font_size_pt?: number | null;
+  table_font_scale: number;
+}
+
+export interface SwissPrintHeaderFooter {
+  enabled: boolean;
+  left: string;
+  center: string;
+  right: string;
+  include_tournament: boolean;
+  include_report: boolean;
+  include_round: boolean;
+  include_date: boolean;
+  include_generated: boolean;
+}
+
+export interface SwissPrintMetadataTemplate {
+  visible: boolean;
+  order: string[];
+  hidden: string[];
+}
+
+export interface SwissPrintColumnTemplate {
+  order: string[];
+  hidden: string[];
+}
+
+export interface SwissPrintPageBreaks {
+  batch_reports: boolean;
+  before_h2: boolean;
+  before_h3: boolean;
+}
+
+export interface SwissPrintTemplate {
+  schema_version: number;
+  id: string;
+  name: string;
+  description: string;
+  report_kinds: string[];
+  page: SwissPrintPageSettings;
+  typography: SwissPrintTypography;
+  header: SwissPrintHeaderFooter;
+  footer: SwissPrintHeaderFooter;
+  metadata: SwissPrintMetadataTemplate;
+  columns: SwissPrintColumnTemplate;
+  page_breaks: SwissPrintPageBreaks;
+}
+
+export interface SwissPrintTemplateContext {
+  tournament?: string;
+  report?: string;
+  round?: number | null;
+  date?: string;
+  site?: string;
+  generated?: string;
+  suppress_header_footer?: boolean;
+}
+
+export interface SwissPrintTemplateValidation {
+  valid: boolean;
+  errors: string[];
+}

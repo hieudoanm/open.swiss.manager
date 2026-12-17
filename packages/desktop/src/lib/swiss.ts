@@ -18,6 +18,9 @@ import type {
   SwissValidatedMovetext,
   SwissTournamentMeta,
   SwissTournamentPlayer,
+  SwissPrintTemplate,
+  SwissPrintTemplateContext,
+  SwissPrintTemplateValidation,
 } from './swiss-types';
 import type {
   Match as AppMatch,
@@ -47,6 +50,9 @@ import init, {
   pgn_validate_movetext_for_result_json,
   pgn_validate_movetext_json,
   print_layout_json,
+  print_template_apply_json,
+  print_template_default_json,
+  print_template_validate_json,
   prize_allocation_json,
   resolve_slot_json,
   round_robin_json,
@@ -69,6 +75,9 @@ export type {
   SwissSlot,
   SwissStanding,
   SwissTournamentPlayer,
+  SwissPrintTemplate,
+  SwissPrintTemplateContext,
+  SwissPrintTemplateValidation,
 };
 
 let ready: Promise<void> | null = null;
@@ -1201,6 +1210,40 @@ export const swissPlanPgnImport = async (
       lenient
     )
   ) as SwissPgnImportPlan;
+};
+
+/// Validate a structured print template using the same rules as swiss-core.
+export const swissValidatePrintTemplate = async (
+  template: SwissPrintTemplate
+): Promise<SwissPrintTemplateValidation> => {
+  await ensureWasm();
+  return JSON.parse(
+    print_template_validate_json(JSON.stringify(template))
+  ) as SwissPrintTemplateValidation;
+};
+
+/// Fetch the standard template whose visual output matches the pre-template
+/// report layout. It is also the migration default for existing users.
+export const swissDefaultPrintTemplate =
+  async (): Promise<SwissPrintTemplate> => {
+    await ensureWasm();
+    return JSON.parse(print_template_default_json()) as SwissPrintTemplate;
+  };
+
+/// Apply a structured print template to generated report HTML. User text is
+/// escaped by the Rust renderer; arbitrary HTML/CSS is intentionally not part
+/// of the template model.
+export const swissApplyPrintTemplate = async (
+  html: string,
+  template: SwissPrintTemplate,
+  context: SwissPrintTemplateContext
+): Promise<string> => {
+  await ensureWasm();
+  return print_template_apply_json(
+    html,
+    JSON.stringify(template),
+    JSON.stringify(context)
+  );
 };
 
 /// Adjust external PGN metadata against the current tournament.

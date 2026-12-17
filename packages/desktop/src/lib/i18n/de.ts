@@ -450,6 +450,79 @@ export const de: Record<I18nKey, string> = {
   'tournament.pgnGame': 'Partie',
   'tournament.pgnOverwriteExisting': 'vorhandene Notation vorhanden',
   'tournament.pgnFurtherDiagnostics': '… {count} weitere Diagnose(n)',
+  'tournament.printTemplates': 'Druckvorlagen',
+  'tournament.printTemplatesHelp':
+    'Wiederverwendbare strukturierte Drucklayouts für Papierformat, Ausrichtung, Ränder, Typografie, Kopf-/Fußzeilen, Turniermetadaten, Spalten, Reihenfolge, Seitenumbrüche und berichtsspezifische Überschreibungen erstellen. Keine HTML- oder CSS-Bearbeitung erforderlich.',
+  'tournament.printTemplateNew': 'Neue Vorlage',
+  'tournament.printTemplateDuplicate': 'Duplizieren',
+  'tournament.printTemplateDelete': 'Vorlage löschen',
+  'tournament.printTemplateSelect': 'Vorlage',
+  'tournament.printTemplateSaved': 'Druckvorlage gespeichert',
+  'tournament.printTemplatePreview': 'Aktuellen Bericht anzeigen',
+  'tournament.printTemplateExport': 'Vorlagen exportieren',
+  'tournament.printTemplateImport': 'Vorlagen importieren',
+  'tournament.printTemplateImported': '{count} Druckvorlage(n) importiert',
+  'tournament.printTemplateImportInvalid':
+    'Der Druckvorlagen-Import enthält ungültige Vorlagendaten',
+  'tournament.printTemplateStandardReadOnly':
+    'Das Standardlayout ist unveränderlich; duplizieren Sie es zur Anpassung.',
+  'tournament.printTemplateName': 'Vorlagenname',
+  'tournament.printTemplateDescription': 'Beschreibung',
+  'tournament.printTemplatePageSetup': 'Seite und Typografie',
+  'tournament.printTemplatePageSize': 'Papierformat',
+  'tournament.printTemplateOrientation': 'Ausrichtung',
+  'tournament.printTemplateReportDefault': 'Berichtsstandard',
+  'tournament.printTemplatePortrait': 'Hochformat',
+  'tournament.printTemplateLandscape': 'Querformat',
+  'tournament.printTemplateFontSize': 'Schriftgröße (pt)',
+  'tournament.printTemplateMarginTop': 'Oberer Rand (mm)',
+  'tournament.printTemplateMarginRight': 'Rechter Rand (mm)',
+  'tournament.printTemplateMarginBottom': 'Unterer Rand (mm)',
+  'tournament.printTemplateMarginLeft': 'Linker Rand (mm)',
+  'tournament.printTemplateFontFamily': 'Schriftart',
+  'tournament.printTemplateTableScale': 'Tabellenschrift-Skalierung',
+  'tournament.printTemplateRepeatHeaders':
+    'Tabellenkopf auf jeder Seite wiederholen',
+  'tournament.printTemplateAvoidRowBreaks':
+    'Zeilen/Karten nicht über Seiten umbrechen',
+  'tournament.printTemplateHeader': 'Kopfzeile',
+  'tournament.printTemplateFooter': 'Fußzeile',
+  'tournament.printTemplatePlaceholdersHelp':
+    'Nur Klartext. Verfügbare Platzhalter: {{tournament}}, {{report}}, {{round}}, {{date}}, {{site}} und {{generated}}.',
+  'tournament.printTemplateEnabled': 'Aktiviert',
+  'tournament.printTemplateLeft': 'Links',
+  'tournament.printTemplateCenter': 'Mitte',
+  'tournament.printTemplateRight': 'Rechts',
+  'tournament.printTemplateIncludeTournament': 'Turnier',
+  'tournament.printTemplateIncludeReport': 'Berichtstitel',
+  'tournament.printTemplateIncludeRound': 'Runde einschließen',
+  'tournament.printTemplateIncludeDate': 'Turnierdatum',
+  'tournament.printTemplateIncludeGenerated': 'Erstellungsdatum',
+  'tournament.printTemplateContent': 'Metadaten, Spalten und Seitenumbrüche',
+  'tournament.printTemplateContentHelp':
+    'Groß-/Kleinschreibung wird ignoriert. Unbekannte Beschriftungen werden übergangen, sodass eine Vorlage berichtsübergreifend wiederverwendet werden kann.',
+  'tournament.printTemplateShowMetadata': 'Turniermetadaten anzeigen',
+  'tournament.printTemplateMetadataOrder':
+    'Reihenfolge der Metadatenzeilen (kommagetrennte Beschriftungen)',
+  'tournament.printTemplateMetadataHidden':
+    'Ausgeblendete Metadatenzeilen (kommagetrennte Beschriftungen)',
+  'tournament.printTemplateColumnOrder':
+    'Bevorzugte Spaltenreihenfolge (kommagetrennte Überschriften)',
+  'tournament.printTemplateHiddenColumns':
+    'Ausgeblendete Spalten (kommagetrennte Überschriften)',
+  'tournament.printTemplateBatchBreaks': 'Sammelberichte seitenweise umbrechen',
+  'tournament.printTemplateBreakH2':
+    'Seitenumbruch vor Abschnitten der zweiten Ebene',
+  'tournament.printTemplateBreakH3':
+    'Seitenumbruch vor Abschnitten der dritten Ebene',
+  'tournament.printTemplateAssignments':
+    'Automatische Verwendung und Berichtszuordnungen',
+  'tournament.printTemplateAssignmentsHelp':
+    'Markierte Berichtsarten verwenden diese Vorlage automatisch, sofern keine ausdrückliche Zuordnung besteht. Die Auswahlfelder unten legen Standard- oder berichtsspezifische Überschreibungen fest.',
+  'tournament.printTemplateUseAutomatically': '{report} automatisch verwenden',
+  'tournament.printTemplateAssignmentFor': 'Vorlagenzuordnung für {report}',
+  'tournament.printTemplateDefaultAssignment': 'Standardvorlage',
+  'tournament.printTemplateAutomatic': 'Automatisch / geerbt',
   'tournament.offlineState': 'Offline-Turniersynchronisation',
   'tournament.offlineStateHelp':
     'Vollständiges Turnierzustandspaket exportieren/importieren. Ergebnisse, Notation und fehlende Metadaten werden deterministisch ohne Onlinedienst zusammengeführt.',

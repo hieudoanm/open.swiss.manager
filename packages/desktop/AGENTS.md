@@ -12,6 +12,11 @@ dev); `src-tauri/` is the Rust shell.
   organisms → templates)
 - `src-tauri/` — Rust shell, built separately from the Cargo workspace
 
+- Print templates are structured JSON documents (not raw HTML/CSS), persisted
+  locally through `src/lib/print-templates.ts`, edited in
+  `src/components/pages/tournament/PrintTemplateEditor.tsx`, and rendered
+  through the committed swiss-wasm print-template exports.
+
 Reference docs in `docs/`:
 
 | Doc                    | Covers                                                         |

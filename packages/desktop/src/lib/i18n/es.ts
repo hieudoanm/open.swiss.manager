@@ -420,6 +420,83 @@ export const es: Record<I18nKey, string> = {
   'tournament.pgnGame': 'Partida',
   'tournament.pgnOverwriteExisting': 'notación existente presente',
   'tournament.pgnFurtherDiagnostics': '… {count} diagnóstico(s) adicional(es)',
+  'tournament.printTemplates': 'Plantillas de impresión',
+  'tournament.printTemplatesHelp':
+    'Cree diseños de impresión estructurados y reutilizables para tamaño de página, orientación, márgenes, tipografía, encabezados, pies de página, metadatos del torneo, columnas, orden, saltos de página y ajustes por informe. No se necesita editar HTML ni CSS.',
+  'tournament.printTemplateNew': 'Nueva plantilla',
+  'tournament.printTemplateDuplicate': 'Duplicar',
+  'tournament.printTemplateDelete': 'Eliminar plantilla',
+  'tournament.printTemplateSelect': 'Plantilla',
+  'tournament.printTemplateSaved': 'Plantilla de impresión guardada',
+  'tournament.printTemplatePreview': 'Vista previa del informe activo',
+  'tournament.printTemplateExport': 'Exportar plantillas',
+  'tournament.printTemplateImport': 'Importar plantillas',
+  'tournament.printTemplateImported':
+    '{count} plantilla(s) de impresión importadas',
+  'tournament.printTemplateImportInvalid':
+    'La importación contiene datos de plantillas de impresión no válidos',
+  'tournament.printTemplateStandardReadOnly':
+    'El diseño estándar es inmutable; duplíquelo para personalizarlo.',
+  'tournament.printTemplateName': 'Nombre de la plantilla',
+  'tournament.printTemplateDescription': 'Descripción',
+  'tournament.printTemplatePageSetup': 'Página y tipografía',
+  'tournament.printTemplatePageSize': 'Tamaño de página',
+  'tournament.printTemplateOrientation': 'Orientación',
+  'tournament.printTemplateReportDefault': 'Predeterminado del informe',
+  'tournament.printTemplatePortrait': 'Vertical',
+  'tournament.printTemplateLandscape': 'Horizontal',
+  'tournament.printTemplateFontSize': 'Tamaño de fuente (pt)',
+  'tournament.printTemplateMarginTop': 'Margen superior (mm)',
+  'tournament.printTemplateMarginRight': 'Margen derecho (mm)',
+  'tournament.printTemplateMarginBottom': 'Margen inferior (mm)',
+  'tournament.printTemplateMarginLeft': 'Margen izquierdo (mm)',
+  'tournament.printTemplateFontFamily': 'Familia tipográfica',
+  'tournament.printTemplateTableScale': 'Escala de fuente de tabla',
+  'tournament.printTemplateRepeatHeaders':
+    'Repetir encabezados de tabla en cada página',
+  'tournament.printTemplateAvoidRowBreaks':
+    'Evitar dividir filas/tarjetas entre páginas',
+  'tournament.printTemplateHeader': 'Encabezado',
+  'tournament.printTemplateFooter': 'Pie de página',
+  'tournament.printTemplatePlaceholdersHelp':
+    'Solo texto plano. Marcadores disponibles: {{tournament}}, {{report}}, {{round}}, {{date}}, {{site}} y {{generated}}.',
+  'tournament.printTemplateEnabled': 'Activado',
+  'tournament.printTemplateLeft': 'Izquierda',
+  'tournament.printTemplateCenter': 'Centro',
+  'tournament.printTemplateRight': 'Derecha',
+  'tournament.printTemplateIncludeTournament': 'Torneo',
+  'tournament.printTemplateIncludeReport': 'Título del informe',
+  'tournament.printTemplateIncludeRound': 'Incluir ronda',
+  'tournament.printTemplateIncludeDate': 'Fecha del torneo',
+  'tournament.printTemplateIncludeGenerated': 'Fecha de generación',
+  'tournament.printTemplateContent': 'Metadatos, columnas y saltos de página',
+  'tournament.printTemplateContentHelp':
+    'La coincidencia no distingue mayúsculas. Las etiquetas desconocidas se ignoran, por lo que una plantilla puede reutilizarse en informes con columnas distintas.',
+  'tournament.printTemplateShowMetadata':
+    'Mostrar bloque de metadatos del torneo',
+  'tournament.printTemplateMetadataOrder':
+    'Orden de filas de metadatos (etiquetas separadas por comas)',
+  'tournament.printTemplateMetadataHidden':
+    'Filas de metadatos ocultas (etiquetas separadas por comas)',
+  'tournament.printTemplateColumnOrder':
+    'Orden preferido de columnas (encabezados separados por comas)',
+  'tournament.printTemplateHiddenColumns':
+    'Columnas ocultas (encabezados separados por comas)',
+  'tournament.printTemplateBatchBreaks':
+    'Insertar saltos en informes por lotes',
+  'tournament.printTemplateBreakH2':
+    'Salto de página antes de secciones de nivel dos',
+  'tournament.printTemplateBreakH3':
+    'Salto de página antes de secciones de nivel tres',
+  'tournament.printTemplateAssignments':
+    'Uso automático y asignaciones por informe',
+  'tournament.printTemplateAssignmentsHelp':
+    'Los tipos de informe marcados usan esta plantilla automáticamente cuando no existe una asignación explícita. Los selectores siguientes asignan una plantilla predeterminada o ajustes por informe.',
+  'tournament.printTemplateUseAutomatically': 'Usar {report} automáticamente',
+  'tournament.printTemplateAssignmentFor':
+    'Asignación de plantilla para {report}',
+  'tournament.printTemplateDefaultAssignment': 'Plantilla predeterminada',
+  'tournament.printTemplateAutomatic': 'Automático / heredado',
   'tournament.offlineState': 'Sincronización offline del torneo',
   'tournament.offlineStateHelp':
     'Exporta/importa un paquete completo del estado. Resultados, notación y metadatos se combinan determinísticamente sin servicio externo.',

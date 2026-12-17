@@ -16,6 +16,8 @@ SQLite store. No binary of its own.
 - `src/offline.rs` / `src/pgn.rs` / `src/chess.rs` — offline state
   packages/merges, annotation-preserving PGN parse/import/adjustment utilities,
   and the internal legal-chess/SAN validation engine
+- `src/print_template.rs` — structured print-template validation, template
+  library selection, and conservative controlled-HTML report transformation
 - `src/schedule.rs` — `schedule(format, players, opts) -> Schedule`:
   `PlannedRound`s of `PlannedPair`s whose `Slot`s (`player` / `winner` /
   `loser` / `group_top`) resolve via `Ctx::resolve` against recorded games.

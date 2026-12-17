@@ -419,6 +419,84 @@ export const fr: Record<I18nKey, string> = {
   'tournament.pgnOverwriteExisting': 'notation existante présente',
   'tournament.pgnFurtherDiagnostics':
     '… {count} diagnostic(s) supplémentaire(s)',
+  'tournament.printTemplates': 'Modèles d’impression',
+  'tournament.printTemplatesHelp':
+    'Créez des mises en page d’impression structurées et réutilisables pour le format de page, l’orientation, les marges, la typographie, les en-têtes, les pieds de page, les métadonnées du tournoi, les colonnes, l’ordre, les sauts de page et les adaptations par rapport. Aucune édition HTML ou CSS n’est nécessaire.',
+  'tournament.printTemplateNew': 'Nouveau modèle',
+  'tournament.printTemplateDuplicate': 'Dupliquer',
+  'tournament.printTemplateDelete': 'Supprimer le modèle',
+  'tournament.printTemplateSelect': 'Modèle',
+  'tournament.printTemplateSaved': 'Modèle d’impression enregistré',
+  'tournament.printTemplatePreview': 'Aperçu du rapport actif',
+  'tournament.printTemplateExport': 'Exporter les modèles',
+  'tournament.printTemplateImport': 'Importer des modèles',
+  'tournament.printTemplateImported':
+    '{count} modèle(s) d’impression importé(s)',
+  'tournament.printTemplateImportInvalid':
+    'L’importation contient des données de modèle d’impression invalides',
+  'tournament.printTemplateStandardReadOnly':
+    'La mise en page standard est immuable ; dupliquez-la pour la personnaliser.',
+  'tournament.printTemplateName': 'Nom du modèle',
+  'tournament.printTemplateDescription': 'Description',
+  'tournament.printTemplatePageSetup': 'Page et typographie',
+  'tournament.printTemplatePageSize': 'Format de page',
+  'tournament.printTemplateOrientation': 'Orientation',
+  'tournament.printTemplateReportDefault': 'Défaut du rapport',
+  'tournament.printTemplatePortrait': 'Portrait',
+  'tournament.printTemplateLandscape': 'Paysage',
+  'tournament.printTemplateFontSize': 'Taille de police (pt)',
+  'tournament.printTemplateMarginTop': 'Marge supérieure (mm)',
+  'tournament.printTemplateMarginRight': 'Marge droite (mm)',
+  'tournament.printTemplateMarginBottom': 'Marge inférieure (mm)',
+  'tournament.printTemplateMarginLeft': 'Marge gauche (mm)',
+  'tournament.printTemplateFontFamily': 'Famille de police',
+  'tournament.printTemplateTableScale': 'Échelle de police des tableaux',
+  'tournament.printTemplateRepeatHeaders':
+    'Répéter les en-têtes de tableau sur chaque page',
+  'tournament.printTemplateAvoidRowBreaks':
+    'Éviter de couper lignes/cartes entre pages',
+  'tournament.printTemplateHeader': 'En-tête',
+  'tournament.printTemplateFooter': 'Pied de page',
+  'tournament.printTemplatePlaceholdersHelp':
+    'Texte brut uniquement. Variables disponibles : {{tournament}}, {{report}}, {{round}}, {{date}}, {{site}} et {{generated}}.',
+  'tournament.printTemplateEnabled': 'Activé',
+  'tournament.printTemplateLeft': 'Gauche',
+  'tournament.printTemplateCenter': 'Centre',
+  'tournament.printTemplateRight': 'Droite',
+  'tournament.printTemplateIncludeTournament': 'Tournoi',
+  'tournament.printTemplateIncludeReport': 'Titre du rapport',
+  'tournament.printTemplateIncludeRound': 'Inclure la ronde',
+  'tournament.printTemplateIncludeDate': 'Date du tournoi',
+  'tournament.printTemplateIncludeGenerated': 'Date de génération',
+  'tournament.printTemplateContent': 'Métadonnées, colonnes et sauts de page',
+  'tournament.printTemplateContentHelp':
+    'La correspondance ignore la casse. Les étiquettes inconnues sont ignorées, ce qui permet de réutiliser un modèle dans des rapports aux colonnes différentes.',
+  'tournament.printTemplateShowMetadata':
+    'Afficher le bloc de métadonnées du tournoi',
+  'tournament.printTemplateMetadataOrder':
+    'Ordre des lignes de métadonnées (étiquettes séparées par des virgules)',
+  'tournament.printTemplateMetadataHidden':
+    'Lignes de métadonnées masquées (étiquettes séparées par des virgules)',
+  'tournament.printTemplateColumnOrder':
+    'Ordre préféré des colonnes (en-têtes séparés par des virgules)',
+  'tournament.printTemplateHiddenColumns':
+    'Colonnes masquées (en-têtes séparés par des virgules)',
+  'tournament.printTemplateBatchBreaks':
+    'Sauter les pages dans les rapports groupés',
+  'tournament.printTemplateBreakH2':
+    'Saut de page avant les sections de niveau deux',
+  'tournament.printTemplateBreakH3':
+    'Saut de page avant les sections de niveau trois',
+  'tournament.printTemplateAssignments':
+    'Utilisation automatique et affectations par rapport',
+  'tournament.printTemplateAssignmentsHelp':
+    'Les types de rapport cochés utilisent automatiquement ce modèle lorsqu’aucune affectation explicite n’existe. Les sélecteurs ci-dessous définissent le modèle par défaut ou des adaptations par rapport.',
+  'tournament.printTemplateUseAutomatically':
+    'Utiliser {report} automatiquement',
+  'tournament.printTemplateAssignmentFor':
+    'Affectation de modèle pour {report}',
+  'tournament.printTemplateDefaultAssignment': 'Modèle par défaut',
+  'tournament.printTemplateAutomatic': 'Automatique / hérité',
   'tournament.offlineState': 'Synchronisation hors ligne',
   'tournament.offlineStateHelp':
     'Exportez/importez un paquet complet d’état. Résultats, notation et métadonnées sont fusionnés de façon déterministe sans service externe.',

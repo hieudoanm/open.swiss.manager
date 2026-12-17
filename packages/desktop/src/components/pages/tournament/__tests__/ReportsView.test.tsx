@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ReportsView } from '@/components/pages/tournament/ReportsView';
 import { downloadFile } from '@/lib/export';
+import { standardPrintTemplate } from '@/lib/print-templates';
 import {
   swissAdminReport,
   swissAdjustPgn,
+  swissApplyPrintTemplate,
   swissChessResultsDownloaded,
   swissChessResultsXml,
   swissEcfReport,
@@ -26,6 +28,8 @@ jest.mock('@/lib/export', () => ({
 jest.mock('@/lib/swiss', () => ({
   swissAdminReport: jest.fn(),
   swissAdjustPgn: jest.fn(),
+  swissApplyPrintTemplate: jest.fn(),
+  swissValidatePrintTemplate: jest.fn(),
   swissOfflineMerge: jest.fn(),
   swissOfflinePackage: jest.fn(),
   swissPlanPgnImport: jest.fn(),
@@ -67,6 +71,9 @@ const mockedAdminReport = swissAdminReport as jest.MockedFunction<
 >;
 const mockedAdjustPgn = swissAdjustPgn as jest.MockedFunction<
   typeof swissAdjustPgn
+>;
+const mockedApplyPrintTemplate = swissApplyPrintTemplate as jest.MockedFunction<
+  typeof swissApplyPrintTemplate
 >;
 const mockedOfflineMerge = swissOfflineMerge as jest.MockedFunction<
   typeof swissOfflineMerge
@@ -142,6 +149,7 @@ const renderView = (participants = [participant]) =>
 describe('ReportsView', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    window.localStorage.clear();
     mockedPgn.mockResolvedValue('[Event "Open Championship"]');
     mockedTrf.mockResolvedValue('012 Open Championship');
     mockedChessResults.mockResolvedValue('<Pairing />');
@@ -158,6 +166,7 @@ describe('ReportsView', () => {
     mockedAdminReport.mockResolvedValue(
       '<html><body>admin report</body></html>'
     );
+    mockedApplyPrintTemplate.mockImplementation(async (html) => html);
     mockedAdjustPgn.mockResolvedValue('[Event "Adjusted"]');
     mockedOfflinePackage.mockResolvedValue(
       JSON.stringify({
@@ -251,7 +260,9 @@ describe('ReportsView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Print report' }));
     await waitFor(() => expect(write).toHaveBeenCalled());
-    expect(print).toHaveBeenCalled();
+    expect(print).not.toHaveBeenCalled();
+    expect(write.mock.calls[0][0]).toContain('print-toolbar');
+    expect(write.mock.calls[0][0]).toContain('report');
     (window.open as jest.Mock).mockRestore();
   });
 
@@ -526,18 +537,91 @@ describe('ReportsView', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Print list' }));
-    await waitFor(() => expect(print).toHaveBeenCalled());
-    expect(write).toHaveBeenCalledWith(
-      '<html><body>admin report</body></html>'
-    );
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    expect(print).not.toHaveBeenCalled();
+    expect(write.mock.calls[0][0]).toContain('print-toolbar');
+    expect(write.mock.calls[0][0]).toContain('admin report');
 
     write.mockClear();
     print.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Print batch' }));
-    await waitFor(() => expect(print).toHaveBeenCalled());
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    expect(print).not.toHaveBeenCalled();
     expect(mockedAdminReport).toHaveBeenCalledTimes(18);
     expect(write.mock.calls[0][0]).toContain('batch-page');
     expect(write.mock.calls[0][0]).toContain('admin report');
+    (window.open as jest.Mock).mockRestore();
+  });
+
+  it('uses the assigned persistent print template for report printing', async () => {
+    const write = jest.fn();
+    const popup = {
+      document: { open: jest.fn(), write, close: jest.fn() },
+      focus: jest.fn(),
+      print: jest.fn(),
+    };
+    jest.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    const custom = {
+      ...standardPrintTemplate(),
+      id: 'assigned-cross-table',
+      name: 'Assigned cross table',
+    };
+    window.localStorage.setItem(
+      'swiss-manager-print-templates',
+      JSON.stringify([standardPrintTemplate(), custom])
+    );
+    window.localStorage.setItem(
+      'swiss-manager-print-template-assignments',
+      JSON.stringify({ default: 'standard', 'cross-table': custom.id })
+    );
+    renderView();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Print list' }));
+
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    expect(mockedApplyPrintTemplate).toHaveBeenCalledWith(
+      '<html><body>admin report</body></html>',
+      expect.objectContaining({ id: custom.id }),
+      expect.objectContaining({
+        report: 'cross-table',
+        suppress_header_footer: false,
+      })
+    );
+    (window.open as jest.Mock).mockRestore();
+  });
+
+  it('suppresses individual running headers while composing batch reports', async () => {
+    const write = jest.fn();
+    const popup = {
+      document: { open: jest.fn(), write, close: jest.fn() },
+      focus: jest.fn(),
+      print: jest.fn(),
+    };
+    jest.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    renderView();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Print batch' }));
+
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    const individualCalls = mockedApplyPrintTemplate.mock.calls.filter(
+      (call) => call[2].report !== 'batch'
+    );
+    expect(individualCalls.length).toBeGreaterThan(0);
+    expect(
+      individualCalls.every((call) => call[2].suppress_header_footer === true)
+    ).toBe(true);
+    expect(
+      individualCalls.find((call) => call[2].report === 'pairings')?.[2].round
+    ).toBe(1);
+    expect(
+      individualCalls.find((call) => call[2].report === 'cross-table')?.[2]
+        .round
+    ).toBeNull();
+    expect(mockedApplyPrintTemplate).toHaveBeenCalledWith(
+      expect.stringContaining('batch-page'),
+      expect.objectContaining({ id: 'standard' }),
+      expect.objectContaining({ report: 'batch', round: null })
+    );
     (window.open as jest.Mock).mockRestore();
   });
 

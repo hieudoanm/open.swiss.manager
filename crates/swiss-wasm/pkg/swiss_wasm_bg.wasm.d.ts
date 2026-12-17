@@ -116,6 +116,24 @@ export const print_layout_json: (
   f: number,
   g: number
 ) => [number, number, number, number];
+export const print_template_apply_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number
+) => [number, number, number, number];
+export const print_template_default_json: () => [
+  number,
+  number,
+  number,
+  number
+];
+export const print_template_validate_json: (
+  a: number,
+  b: number
+) => [number, number, number, number];
 export const prize_allocation_json: (
   a: number,
   b: number,

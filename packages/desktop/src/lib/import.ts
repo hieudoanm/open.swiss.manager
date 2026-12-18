@@ -213,6 +213,7 @@ export interface ImportedMatch {
   status?: string;
   scheduledAt?: number;
   venue?: string;
+  table?: number;
 }
 
 const toNumber = (value: string | undefined): number | undefined => {
@@ -331,6 +332,7 @@ export const importTournamentDataFromCSV = (
         'starttime'
       );
       const venueIdx = findColumnIndex(section.header, 'venue');
+      const tableIdx = findColumnIndex(section.header, 'table');
 
       for (const row of section.rows) {
         const p1 = p1Idx !== -1 ? row[p1Idx] : undefined;
@@ -368,6 +370,7 @@ export const importTournamentDataFromCSV = (
             venueIdx !== -1 && row[venueIdx]
               ? row[venueIdx]?.trim()
               : undefined,
+          table: toNumber(tableIdx !== -1 ? row[tableIdx] : undefined),
         });
       }
     }

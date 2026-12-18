@@ -10,6 +10,7 @@ import {
   type PairingPreview,
 } from '@/lib/schedule';
 import { loadPairingSettings } from '@/lib/pairing-settings';
+import { autoAssignTables, tableConflicts } from '@/lib/venue';
 import {
   exactEngineAvailable,
   probeExternalPairing,
@@ -69,6 +70,8 @@ export const PairingsView: FC<PairingsViewProps> = ({
   );
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewPublishing, setPreviewPublishing] = useState(false);
+  const [startTable, setStartTable] = useState(1);
+  const [assigningTables, setAssigningTables] = useState(false);
 
   useEffect(() => {
     if (tournament.format !== 'swiss') {
@@ -327,6 +330,46 @@ export const PairingsView: FC<PairingsViewProps> = ({
     });
   };
 
+  const venueReport = useMemo(
+    () => tableConflicts(matches, activeRound, tournament.tableCount),
+    [matches, activeRound, tournament.tableCount]
+  );
+  const venueConflictCount =
+    venueReport.duplicates.length +
+    venueReport.outOfRange.length +
+    venueReport.doubleBooked.length;
+
+  const assignTables = async (): Promise<void> => {
+    setAssigningTables(true);
+    try {
+      const assignments = autoAssignTables(matches, activeRound, {
+        startTable,
+      });
+      for (const assignment of assignments) {
+        const match = matches.find((m) => m.id === assignment.matchId);
+        if (!match) continue;
+        await updateMatch({ ...match, table: assignment.table });
+      }
+    } finally {
+      setAssigningTables(false);
+    }
+  };
+
+  const setTable = async (m: Match, value: string): Promise<void> => {
+    const parsed = value.trim() === '' ? undefined : Number(value);
+    if (parsed !== undefined && (!Number.isInteger(parsed) || parsed < 1)) {
+      return;
+    }
+    if ((m.table ?? undefined) === parsed) return;
+    const next = { ...m };
+    if (parsed === undefined) {
+      delete next.table;
+    } else {
+      next.table = parsed;
+    }
+    await updateMatch(next);
+  };
+
   if (rounds.length === 0) {
     return (
       <div className="text-base-content/50 py-8 text-center text-sm">
@@ -381,7 +424,58 @@ export const PairingsView: FC<PairingsViewProps> = ({
               : t('tournament.pairNext')}
           </button>
         )}
+        <span className="border-base-content/20 mx-1 border-l" />
+        <label className="text-base-content/60 flex items-center gap-1 text-xs">
+          {t('pairings.startTable')}
+          <input
+            type="number"
+            min={1}
+            className="input input-bordered input-xs w-14"
+            value={startTable}
+            onChange={(e) =>
+              setStartTable(Math.max(1, Number(e.target.value) || 1))
+            }
+            aria-label={t('pairings.startTable')}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          disabled={assigningTables}
+          onClick={() => void assignTables()}>
+          {t('pairings.assignTables')}
+        </button>
+        <Link
+          href={`/projector?id=${tournament.id}`}
+          target="_blank"
+          className="btn btn-ghost btn-sm gap-1">
+          <FiExternalLink size={13} />
+          {t('projector.open')}
+        </Link>
       </div>
+
+      {venueConflictCount > 0 && (
+        <div
+          className="alert alert-warning py-2 text-xs"
+          data-testid="venue-conflict-warning">
+          <span>
+            {t('pairings.tableConflicts')}{' '}
+            {[
+              venueReport.duplicates.length > 0
+                ? `${venueReport.duplicates.length} ${t('pairings.duplicateTables')}`
+                : null,
+              venueReport.outOfRange.length > 0
+                ? `${venueReport.outOfRange.length} ${t('pairings.outOfRangeTables')}`
+                : null,
+              venueReport.doubleBooked.length > 0
+                ? `${venueReport.doubleBooked.length} ${t('pairings.doubleBooked')}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+        </div>
+      )}
 
       <div className="border-base-content/10 bg-base-200 overflow-x-auto rounded-2xl border">
         <table className="table-sm table w-full">
@@ -402,8 +496,21 @@ export const PairingsView: FC<PairingsViewProps> = ({
               const isBye = m.participant2Id === null && done;
               return (
                 <tr key={m.id} className={done ? '' : 'bg-base-300/40'}>
-                  <td className="text-base-content/50 text-center font-mono text-xs">
-                    {i + 1}
+                  <td className="text-center font-mono text-xs">
+                    <input
+                      type="number"
+                      min={1}
+                      key={`${m.id}-${m.table ?? i + 1}`}
+                      defaultValue={m.table ?? i + 1}
+                      className={`input input-ghost input-xs w-12 text-center font-mono ${
+                        m.table == null ? 'text-base-content/50' : 'font-bold'
+                      }`}
+                      aria-label={t('projector.table')}
+                      onBlur={(e) => void setTable(m, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.currentTarget.blur();
+                      }}
+                    />
                   </td>
                   <td
                     className={`font-medium ${

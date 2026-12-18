@@ -121,6 +121,7 @@ export const CreatePage: FC = () => {
   const [legs, setLegs] = useState(1);
   const [boardCount, setBoardCount] = useState(4);
   const [city, setCity] = useState('');
+  const [tableCountText, setTableCountText] = useState('');
   const [federation, setFederation] = useState('');
   const [chiefArbiter, setChiefArbiter] = useState('');
   const [deputyArbiter, setDeputyArbiter] = useState('');
@@ -275,6 +276,10 @@ export const CreatePage: FC = () => {
       startDate: startDate ? new Date(startDate).getTime() : undefined,
       endDate: endDate ? new Date(endDate).getTime() : undefined,
       city: city.trim() || undefined,
+      tableCount:
+        Number(tableCountText) > 0
+          ? Math.floor(Number(tableCountText))
+          : undefined,
       federation: federation.trim().toUpperCase() || undefined,
       chiefArbiter: chiefArbiter.trim() || undefined,
       deputyArbiter: deputyArbiter.trim() || undefined,
@@ -628,6 +633,18 @@ export const CreatePage: FC = () => {
                   type="text"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
+                  className="input input-bordered w-full"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium">
+                  {t('create.tableCount')}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={tableCountText}
+                  onChange={(e) => setTableCountText(e.target.value)}
                   className="input input-bordered w-full"
                 />
               </div>

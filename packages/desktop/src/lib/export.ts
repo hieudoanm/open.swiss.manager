@@ -75,6 +75,7 @@ export const exportToCSV = (data: {
     'status',
     'scheduledAt',
     'venue',
+    'table',
   ]);
   const matchRows = data.matches.map((m) =>
     toCSVRow([
@@ -90,6 +91,7 @@ export const exportToCSV = (data: {
       m.status,
       m.scheduledAt,
       m.venue,
+      m.table,
     ])
   );
 

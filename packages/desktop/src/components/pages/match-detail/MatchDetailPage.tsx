@@ -120,6 +120,8 @@ const MatchDetailPageContent: FC = () => {
   const [sets, setSets] = useState<SetRow[]>([]);
   const [boardErrors, setBoardErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [scheduleWarning, setScheduleWarning] = useState<string | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!match) return;
@@ -199,30 +201,44 @@ const MatchDetailPageContent: FC = () => {
 
   const advanceAndPersist = async (patch: MatchPatch): Promise<void> => {
     if (!match) return;
-    const updatedMatch: Match = { ...match, ...patch };
-    await updateMatch(updatedMatch);
+    setScheduleWarning(null);
+    setScheduleError(null);
+    try {
+      const updatedMatch: Match = { ...match, ...patch };
+      await updateMatch(updatedMatch);
 
-    if (!tournament) return;
-    const merged = matches.map((m) =>
-      m.id === updatedMatch.id ? updatedMatch : m
-    );
-    const scoped = merged.filter((m) => m.tournamentId === match.tournamentId);
-    const scopedParticipants = participants.filter(
-      (p) => p.tournamentId === match.tournamentId
-    );
-    const scopedGroups = groups.filter(
-      (g) => g.tournamentId === match.tournamentId
-    );
-    // fill pending bracket slots, then regenerate (swiss emits the next
-    // round once the current one is complete)
-    await resolvePendingMatches(
-      tournament,
-      scopedParticipants,
-      scoped,
-      scopedGroups
-    );
-    await syncSchedule(tournament, scopedParticipants, scoped, scopedGroups);
-    await refresh();
+      if (!tournament) return;
+      const merged = matches.map((m) =>
+        m.id === updatedMatch.id ? updatedMatch : m
+      );
+      const scoped = merged.filter(
+        (m) => m.tournamentId === match.tournamentId
+      );
+      const scopedParticipants = participants.filter(
+        (p) => p.tournamentId === match.tournamentId
+      );
+      const scopedGroups = groups.filter(
+        (g) => g.tournamentId === match.tournamentId
+      );
+      // fill pending bracket slots, then regenerate (swiss emits the next
+      // round once the current one is complete)
+      await resolvePendingMatches(
+        tournament,
+        scopedParticipants,
+        scoped,
+        scopedGroups
+      );
+      const sync = await syncSchedule(
+        tournament,
+        scopedParticipants,
+        scoped,
+        scopedGroups
+      );
+      setScheduleWarning(sync.pairing?.warning ?? null);
+      await refresh();
+    } catch (error) {
+      setScheduleError(error instanceof Error ? error.message : String(error));
+    }
   };
 
   const buildSetsPatch = (): MatchPatch => {
@@ -468,6 +484,17 @@ const MatchDetailPageContent: FC = () => {
           participant1Id={match.participant1Id}
           participant2Id={match.participant2Id}
         />
+
+        {scheduleWarning && (
+          <div className="alert alert-warning py-2 text-xs" role="status">
+            <span>{scheduleWarning}</span>
+          </div>
+        )}
+        {scheduleError && (
+          <div className="alert alert-error py-2 text-xs" role="alert">
+            <span>{scheduleError}</span>
+          </div>
+        )}
 
         {useSetsEntry ? (
           <SetEditor

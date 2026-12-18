@@ -1,0 +1,354 @@
+{
+  "meta": {
+    "name": "Exact Open",
+    "city": "Vienna",
+    "federation": "AUT",
+    "start_date": "2026/01/02",
+    "end_date": "2026/01/06",
+    "chief_arbiter": "IA Example",
+    "deputy_arbiter": "FA Example",
+    "time_control": "90+30",
+    "rounds": 5,
+    "format": "swiss",
+    "acceleration": "baku",
+    "bye_points": 0.5
+  },
+  "target_round": 4,
+  "unavailable_ids": [8],
+  "engine": "bbp",
+  "players": [
+    {
+      "player": {
+        "id": 1,
+        "name": "Alpha, Alice",
+        "title": "GM",
+        "rating": 2600,
+        "fide_id": 100001,
+        "seed": 1,
+        "group": null,
+        "active": true,
+        "withdrawn_round": null,
+        "federation": "AUT",
+        "sex": "w",
+        "birth_date": "1990/01/01"
+      },
+      "points": 0,
+      "games": [
+        {
+          "round": 1,
+          "opponent_id": 5,
+          "opponent_name": "Echo, Eve",
+          "color": "White",
+          "points": 1.0,
+          "kind": "played"
+        },
+        {
+          "round": 2,
+          "opponent_id": 2,
+          "opponent_name": "Beta, Bob",
+          "color": "Black",
+          "points": 0.0,
+          "kind": "played"
+        },
+        {
+          "round": 3,
+          "opponent_id": 3,
+          "opponent_name": "Gamma, Gail",
+          "color": "White",
+          "points": 0.5,
+          "kind": "played"
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 2,
+        "name": "Beta, Bob",
+        "title": "IM",
+        "rating": 2500,
+        "fide_id": 100002,
+        "seed": 2,
+        "group": null,
+        "active": true,
+        "withdrawn_round": null,
+        "federation": "GER",
+        "sex": "m",
+        "birth_date": "1991/02/02"
+      },
+      "points": 0,
+      "games": [
+        {
+          "round": 1,
+          "opponent_id": 6,
+          "opponent_name": "Zeta, Zach",
+          "color": "White",
+          "points": 0.5,
+          "kind": "played"
+        },
+        {
+          "round": 2,
+          "opponent_id": 1,
+          "opponent_name": "Alpha, Alice",
+          "color": "White",
+          "points": 1.0,
+          "kind": "played"
+        },
+        {
+          "round": 3,
+          "opponent_id": 4,
+          "opponent_name": "Delta, Dana",
+          "color": "Black",
+          "points": 0.0,
+          "kind": "played"
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 3,
+        "name": "Gamma, Gail",
+        "title": null,
+        "rating": 2400,
+        "fide_id": 100003,
+        "seed": 3,
+        "group": null,
+        "active": true,
+        "withdrawn_round": null,
+        "federation": "NED",
+        "sex": "w",
+        "birth_date": "1992/03/03"
+      },
+      "points": 0,
+      "games": [
+        {
+          "round": 1,
+          "opponent_id": 7,
+          "opponent_name": "Hotel, Hank",
+          "color": "White",
+          "points": 1.0,
+          "kind": "white_forfeit_win"
+        },
+        {
+          "round": 2,
+          "opponent_id": -1,
+          "opponent_name": "BYE",
+          "color": "White",
+          "points": 0.5,
+          "kind": "played",
+          "bye_type": "pairing_allocated"
+        },
+        {
+          "round": 3,
+          "opponent_id": 1,
+          "opponent_name": "Alpha, Alice",
+          "color": "Black",
+          "points": 0.5,
+          "kind": "played"
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 4,
+        "name": "Delta, Dana",
+        "title": null,
+        "rating": 2300,
+        "fide_id": 100004,
+        "seed": 4,
+        "group": null,
+        "active": true,
+        "withdrawn_round": null,
+        "federation": "FRA",
+        "sex": "w",
+        "birth_date": "1993/04/04"
+      },
+      "points": 0,
+      "games": [
+        {
+          "round": 1,
+          "opponent_id": 8,
+          "opponent_name": "Indigo, Ivy",
+          "color": "White",
+          "points": 0.0,
+          "kind": "black_forfeit_win"
+        },
+        {
+          "round": 2,
+          "opponent_id": 5,
+          "opponent_name": "Echo, Eve",
+          "color": "White",
+          "points": 1.0,
+          "kind": "played"
+        },
+        {
+          "round": 3,
+          "opponent_id": 2,
+          "opponent_name": "Beta, Bob",
+          "color": "White",
+          "points": 1.0,
+          "kind": "played"
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 5,
+        "name": "Echo, Eve",
+        "title": null,
+        "rating": 2200,
+        "fide_id": 100005,
+        "seed": 5,
+        "group": null,
+        "active": true,
+        "withdrawn_round": null,
+        "federation": "ITA",
+        "sex": "w",
+        "birth_date": "1994/05/05"
+      },
+      "points": 0,
+      "games": [
+        {
+          "round": 1,
+          "opponent_id": 1,
+          "opponent_name": "Alpha, Alice",
+          "color": "Black",
+          "points": 0.0,
+          "kind": "played"
+        },
+        {
+          "round": 2,
+          "opponent_id": 4,
+          "opponent_name": "Delta, Dana",
+          "color": "Black",
+          "points": 0.0,
+          "kind": "played"
+        },
+        {
+          "round": 3,
+          "opponent_id": -1,
+          "opponent_name": "BYE",
+          "color": "White",
+          "points": 0.5,
+          "kind": "played",
+          "bye_type": "requested"
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 6,
+        "name": "Zeta, Zach",
+        "title": null,
+        "rating": 2100,
+        "fide_id": 100006,
+        "seed": 6,
+        "group": null,
+        "active": true,
+        "withdrawn_round": null,
+        "federation": "ESP",
+        "sex": "m",
+        "birth_date": "1995/06/06"
+      },
+      "points": 0,
+      "games": [
+        {
+          "round": 1,
+          "opponent_id": 2,
+          "opponent_name": "Beta, Bob",
+          "color": "Black",
+          "points": 0.5,
+          "kind": "played"
+        },
+        {
+          "round": 2,
+          "opponent_id": -1,
+          "opponent_name": "BYE",
+          "color": "White",
+          "points": 1.0,
+          "kind": "played",
+          "bye_type": "requested"
+        },
+        {
+          "round": 3,
+          "opponent_id": 8,
+          "opponent_name": "Indigo, Ivy",
+          "color": "White",
+          "points": 1.0,
+          "kind": "played"
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 7,
+        "name": "Hotel, Hank",
+        "title": null,
+        "rating": 2000,
+        "fide_id": 100007,
+        "seed": 7,
+        "group": null,
+        "active": true,
+        "withdrawn_round": null,
+        "federation": "POL",
+        "sex": "m",
+        "birth_date": "1996/07/07"
+      },
+      "points": 0,
+      "games": [
+        {
+          "round": 1,
+          "opponent_id": 3,
+          "opponent_name": "Gamma, Gail",
+          "color": "Black",
+          "points": 0.0,
+          "kind": "white_forfeit_win"
+        }
+      ]
+    },
+    {
+      "player": {
+        "id": 8,
+        "name": "Indigo, Ivy",
+        "title": null,
+        "rating": 1900,
+        "fide_id": 100008,
+        "seed": 8,
+        "group": null,
+        "active": false,
+        "withdrawn_round": 4,
+        "federation": "SWE",
+        "sex": "w",
+        "birth_date": "1997/08/08",
+        "rank_correction": 1
+      },
+      "points": 0,
+      "games": [
+        {
+          "round": 1,
+          "opponent_id": 4,
+          "opponent_name": "Delta, Dana",
+          "color": "Black",
+          "points": 1.0,
+          "kind": "black_forfeit_win"
+        },
+        {
+          "round": 2,
+          "opponent_id": -1,
+          "opponent_name": "BYE",
+          "color": "White",
+          "points": 0.0,
+          "kind": "played",
+          "bye_type": "requested"
+        },
+        {
+          "round": 3,
+          "opponent_id": 6,
+          "opponent_name": "Zeta, Zach",
+          "color": "Black",
+          "points": 0.0,
+          "kind": "played"
+        }
+      ]
+    }
+  ]
+}

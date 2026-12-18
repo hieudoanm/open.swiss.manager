@@ -7,3 +7,4 @@
 
 # Fixed-width federation golden files intentionally preserve padding and CRLF output.
 crates/swiss-core/tests/fixtures/knsb-sample.expected.txt whitespace=-blank-at-eol,cr-at-eol
+crates/swiss-core/tests/fixtures/pairing-trfx-case.expected.trfx whitespace=-blank-at-eol,cr-at-eol -text

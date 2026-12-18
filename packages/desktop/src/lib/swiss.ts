@@ -9,6 +9,7 @@ import type {
   SwissSchedule,
   SwissScheduleOpts,
   SwissSlot,
+  SwissPlannedPair,
   SwissStanding,
   SwissTiebreakContext,
   SwissTiebreakKey,
@@ -44,6 +45,8 @@ import init, {
   chess_results_results_json,
   chess_results_xml_json,
   ecf_report_json,
+  external_pairing_input_json,
+  external_pairing_parse_json,
   icu_report_json,
   import_players_json,
   knsb_report_json,
@@ -87,6 +90,7 @@ export type {
   SwissSchedule,
   SwissScheduleOpts,
   SwissSlot,
+  SwissPlannedPair,
   SwissStanding,
   SwissTournamentPlayer,
   SwissPrintTemplate,
@@ -536,7 +540,7 @@ const scoringScaleForBasis = (
   return { winPoints, drawPoints };
 };
 
-const scoringScaleForTournament = (
+export const scoringScaleForTournament = (
   tournament?: import('@/types').Tournament
 ): SwissScoringScale | undefined => {
   if (!tournament) return undefined;
@@ -721,6 +725,39 @@ export const swissPairRound = async (
       playersJson(participants, matches, groupName, teamMatchPoints),
       round
     )
+  ) as SwissPairing[];
+};
+
+/// Generate the exact TRF(x) interchange input consumed by bbpPairings or
+/// JaVaFo. `unavailableIds` uses the temporary core player ids (one-based
+/// positions in `participants` when `playersJson` was built).
+export const swissExternalPairingInput = async (
+  metaJson: string,
+  playerJson: string,
+  targetRound: number,
+  unavailableIds: number[],
+  engine: 'bbp' | 'javafo'
+): Promise<string> => {
+  await ensureWasm();
+  return external_pairing_input_json(
+    metaJson,
+    playerJson,
+    targetRound,
+    JSON.stringify(unavailableIds),
+    engine
+  );
+};
+
+/// Validate an external engine's pairing output and translate its TRF(x)
+/// starting numbers back into the temporary core player ids.
+export const swissExternalPairingParse = async (
+  output: string,
+  playerJson: string,
+  targetRound: number
+): Promise<SwissPairing[]> => {
+  await ensureWasm();
+  return JSON.parse(
+    external_pairing_parse_json(output, playerJson, targetRound)
   ) as SwissPairing[];
 };
 

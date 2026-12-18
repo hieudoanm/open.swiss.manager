@@ -46,6 +46,32 @@ export function ecf_report_json(
 ): string;
 
 /**
+ * Generate the deterministic TRF(x) interchange input consumed by an exact
+ * external Dutch pairing engine. `unavailable_ids_json` contains core player
+ * ids that must receive a no-pairing target-round cell (withdrawn/inactive or
+ * otherwise unavailable players). `engine` is `bbp` or `javafo` and selects
+ * the small result-code compatibility differences between those engines.
+ */
+export function external_pairing_input_json(
+  meta_json: string,
+  players_json: string,
+  target_round: number,
+  unavailable_ids_json: string,
+  engine: string
+): string;
+
+/**
+ * Validate and parse the simple white/black pairing-list output produced by
+ * bbpPairings or JaVaFo. Output is a JSON array of core Pairing objects with
+ * external pairing numbers translated back to the input player ids.
+ */
+export function external_pairing_parse_json(
+  output: string,
+  players_json: string,
+  target_round: number
+): string;
+
+/**
  * Validate and generate the ICU foreign-tournament CSV report. `options_json`
  * uses `website` for the publicly verifiable tournament address.
  */
@@ -402,6 +428,24 @@ export interface InitOutput {
     d: number,
     e: number,
     f: number
+  ) => [number, number, number, number];
+  readonly external_pairing_input_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number
+  ) => [number, number, number, number];
+  readonly external_pairing_parse_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number
   ) => [number, number, number, number];
   readonly icu_report_json: (
     a: number,

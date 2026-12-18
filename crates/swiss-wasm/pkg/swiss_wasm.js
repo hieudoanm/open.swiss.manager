@@ -246,6 +246,154 @@ export function ecf_report_json(meta_json, players_json, options_json) {
 }
 
 /**
+ * Generate the deterministic TRF(x) interchange input consumed by an exact
+ * external Dutch pairing engine. `unavailable_ids_json` contains core player
+ * ids that must receive a no-pairing target-round cell (withdrawn/inactive or
+ * otherwise unavailable players). `engine` is `bbp` or `javafo` and selects
+ * the small result-code compatibility differences between those engines.
+ * @param {string} meta_json
+ * @param {string} players_json
+ * @param {number} target_round
+ * @param {string} unavailable_ids_json
+ * @param {string} engine
+ * @returns {string}
+ */
+export function external_pairing_input_json(
+  meta_json,
+  players_json,
+  target_round,
+  unavailable_ids_json,
+  engine
+) {
+  let deferred7_0;
+  let deferred7_1;
+  try {
+    const val5 = +target_round;
+    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+    try {
+      ptr0 = passStringToWasm0(
+        meta_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        players_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len1 = WASM_VECTOR_LEN;
+      ptr2 = passStringToWasm0(
+        unavailable_ids_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len2 = WASM_VECTOR_LEN;
+      ptr3 = passStringToWasm0(
+        engine,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len3 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr3) {
+        wasm.__wbindgen_free(ptr3, len3 * 1, 1);
+      }
+      if (ptr2) {
+        wasm.__wbindgen_free(ptr2, len2 * 1, 1);
+      }
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
+    const ret = wasm.external_pairing_input_json(
+      ptr0,
+      len0,
+      ptr1,
+      len1,
+      val5,
+      ptr2,
+      len2,
+      ptr3,
+      len3
+    );
+    var ptr6 = ret[0];
+    var len6 = ret[1];
+    if (ret[3]) {
+      ptr6 = 0;
+      len6 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred7_0 = ptr6;
+    deferred7_1 = len6;
+    return getStringFromWasm0(ptr6, len6);
+  } finally {
+    wasm.__wbindgen_free(deferred7_0, deferred7_1, 1);
+  }
+}
+
+/**
+ * Validate and parse the simple white/black pairing-list output produced by
+ * bbpPairings or JaVaFo. Output is a JSON array of core Pairing objects with
+ * external pairing numbers translated back to the input player ids.
+ * @param {string} output
+ * @param {string} players_json
+ * @param {number} target_round
+ * @returns {string}
+ */
+export function external_pairing_parse_json(
+  output,
+  players_json,
+  target_round
+) {
+  let deferred5_0;
+  let deferred5_1;
+  try {
+    const val3 = +target_round;
+    let ptr0, len0, ptr1, len1;
+    try {
+      ptr0 = passStringToWasm0(
+        output,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len0 = WASM_VECTOR_LEN;
+      ptr1 = passStringToWasm0(
+        players_json,
+        wasm.__wbindgen_malloc,
+        wasm.__wbindgen_realloc
+      );
+      len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+      if (ptr1) {
+        wasm.__wbindgen_free(ptr1, len1 * 1, 1);
+      }
+      if (ptr0) {
+        wasm.__wbindgen_free(ptr0, len0 * 1, 1);
+      }
+      throw e;
+    }
+    const ret = wasm.external_pairing_parse_json(ptr0, len0, ptr1, len1, val3);
+    var ptr4 = ret[0];
+    var len4 = ret[1];
+    if (ret[3]) {
+      ptr4 = 0;
+      len4 = 0;
+      throw takeFromExternrefTable0(ret[2]);
+    }
+    deferred5_0 = ptr4;
+    deferred5_1 = len4;
+    return getStringFromWasm0(ptr4, len4);
+  } finally {
+    wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+  }
+}
+
+/**
  * Validate and generate the ICU foreign-tournament CSV report. `options_json`
  * uses `website` for the publicly verifiable tournament address.
  * @param {string} meta_json

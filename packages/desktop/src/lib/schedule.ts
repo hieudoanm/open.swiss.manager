@@ -1,14 +1,32 @@
 import {
+  playersJson,
   resolveSwissSlot,
   swissSchedule,
   swissStandingsConfigured,
+  swissTournamentMeta,
+  scoringScaleForTournament,
   type SwissFormat,
   normalizeTiebreakRules,
+  type SwissPairing,
+  type SwissPlannedPair,
+  type SwissSchedule,
   type SwissScheduleOpts,
   type SwissSlot,
 } from './swiss';
 import type { Group, Match, Participant, Standing, Tournament } from '@/types';
 import { db } from './db';
+import {
+  exactEngineAvailable,
+  exactEngineDetail,
+  executeExactPairing,
+  probeExternalPairing,
+  type ExactPairingEngine,
+  type PairingProbeResponse,
+} from '@/lib/external-pairing';
+import {
+  loadPairingSettings,
+  type PairingEnginePreference,
+} from '@/lib/pairing-settings';
 import {
   defaultTiebreakersForFormat,
   tiebreakersForFormat,
@@ -49,21 +67,344 @@ const completedRounds = (matches: Match[]): number => {
 const defaultSwissRounds = (n: number): number =>
   Math.max(1, Math.ceil(Math.log2(Math.max(n, 2))));
 
+export interface SyncPairingInfo {
+  requested: PairingEnginePreference;
+  engine: 'builtin' | ExactPairingEngine;
+  exact: boolean;
+  warning?: string;
+  path?: string;
+}
+
 export interface SyncResult {
   created: number;
   updated: number;
+  pairing?: SyncPairingInfo;
 }
 
-/// Regenerate the tournament's match structure from swiss-core and upsert
-/// it into the db. Matches are keyed by (round, slotIndex); pending slots
-/// stay null and carry their Slot JSON in slotW/slotB for later resolution.
-/// Also upserts Group records for group-stage.
-export const syncSchedule = async (
+const exactPairingError = (message: string): Error => new Error(message);
+
+const exactPairingConfigurationError = (message: string): Error =>
+  exactPairingError(
+    `${message}. Configure the exact pairing engine in Settings or choose the built-in/automatic engine.`
+  );
+
+const validateExactCoverage = (
+  pairings: SwissPairing[],
+  participants: Participant[]
+): void => {
+  const expected = new Set(
+    participants
+      .map((participant, index) => ({ participant, id: index + 1 }))
+      .filter(({ participant }) => participant.active ?? true)
+      .map(({ id }) => id)
+  );
+  const seen = new Set<number>();
+  for (const pairing of pairings) {
+    for (const id of [pairing.white_id, pairing.black_id]) {
+      if (id == null) continue;
+      if (!expected.has(id)) {
+        throw exactPairingError(
+          `Exact pairing output included inactive or unknown player ${id}`
+        );
+      }
+      if (seen.has(id)) {
+        throw exactPairingError(
+          `Exact pairing output paired player ${id} more than once`
+        );
+      }
+      seen.add(id);
+    }
+  }
+  const missing = [...expected].filter((id) => !seen.has(id));
+  if (missing.length) {
+    throw exactPairingError(
+      `Exact pairing output omitted active player${missing.length === 1 ? '' : 's'} ${missing.join(', ')}`
+    );
+  }
+};
+
+const targetRoundIsLocked = (matches: Match[], round: number): boolean =>
+  matches.some(
+    (match) =>
+      match.round === round &&
+      (match.manual === true ||
+        match.status === 'completed' ||
+        match.status === 'walkover')
+  );
+
+const slotFromMatchSide = (
+  participantId: string | null,
+  rawSlot: string | undefined,
+  participants: Participant[]
+): SwissPlannedPair['white'] | null => {
+  if (participantId) {
+    const index = participants.findIndex(
+      (participant) => participant.id === participantId
+    );
+    if (index >= 0) return { kind: 'player', index };
+  }
+  if (!rawSlot) return null;
+  try {
+    return JSON.parse(rawSlot) as SwissPlannedPair['white'];
+  } catch {
+    return null;
+  }
+};
+
+/// Once a round has a played result or an arbiter manual override, its
+/// published pairings must remain stable. swiss-core schedules are otherwise
+/// regenerated deterministically from results, so copy the stored target-round
+/// rows back into the planned round before the normal upsert pass. This is
+/// especially important for exact external pairings: recomputing them after a
+/// manual correction would otherwise duplicate or overwrite the correction.
+const preserveLockedRound = (
+  schedule: SwissSchedule,
+  round: number,
+  matches: Match[],
+  participants: Participant[]
+): SwissSchedule => {
+  const locked = matches
+    .filter((match) => match.round === round && match.slotIndex !== undefined)
+    .sort((a, b) => (a.slotIndex ?? 0) - (b.slotIndex ?? 0));
+  if (!locked.length) return schedule;
+  return {
+    ...schedule,
+    rounds: schedule.rounds.map((planned) => {
+      if (planned.round !== round) return planned;
+      const length = Math.max(
+        planned.pairs.length,
+        ...locked.map((match) => (match.slotIndex ?? 0) + 1)
+      );
+      const pairs = Array.from(
+        { length },
+        (_, index) => planned.pairs[index]
+      ) as Array<SwissPlannedPair | undefined>;
+      for (const match of locked) {
+        const white = slotFromMatchSide(
+          match.participant1Id,
+          match.slotW,
+          participants
+        );
+        if (!white) continue;
+        const black = slotFromMatchSide(
+          match.participant2Id,
+          match.slotB,
+          participants
+        );
+        pairs[match.slotIndex ?? 0] = {
+          white,
+          black,
+          bye: match.participant2Id == null,
+        };
+      }
+      return {
+        ...planned,
+        pairs: pairs.filter((pair): pair is SwissPlannedPair => Boolean(pair)),
+      };
+    }),
+  };
+};
+
+const replaceRoundWithExactPairings = (
+  schedule: SwissSchedule,
+  round: number,
+  pairings: SwissPairing[]
+): SwissSchedule => ({
+  ...schedule,
+  rounds: schedule.rounds.map((planned) => {
+    if (planned.round !== round) return planned;
+    return {
+      ...planned,
+      pairs: [...pairings]
+        .sort((a, b) => Number(a.bye) - Number(b.bye))
+        .flatMap((pairing) => {
+          if (pairing.white_id == null) return [];
+          return [
+            {
+              white: {
+                kind: 'player' as const,
+                index: pairing.white_id - 1,
+              },
+              black:
+                pairing.black_id == null
+                  ? null
+                  : {
+                      kind: 'player' as const,
+                      index: pairing.black_id - 1,
+                    },
+              bye: pairing.bye,
+            },
+          ];
+        }),
+    };
+  }),
+});
+
+const applyExactPairingEngine = async (
+  schedule: SwissSchedule,
+  tournament: Tournament,
+  format: SwissFormat,
+  participants: Participant[],
+  matches: Match[],
+  targetRound: number,
+  groupName?: (groupId: string) => string | undefined,
+  preloadedProbe?: PairingProbeResponse
+): Promise<{ schedule: SwissSchedule; pairing?: SyncPairingInfo }> => {
+  const settings = loadPairingSettings();
+  if (settings.engine === 'builtin' || format !== 'swiss') {
+    if (format === 'team_swiss' && settings.engine !== 'builtin') {
+      return {
+        schedule,
+        pairing: {
+          requested: settings.engine,
+          engine: 'builtin',
+          exact: false,
+          warning:
+            'Exact FIDE Dutch engines pair individual Swiss tournaments only; this team Swiss event uses the built-in team pairing engine.',
+        },
+      };
+    }
+    return {
+      schedule,
+      pairing:
+        format === 'swiss'
+          ? {
+              requested: settings.engine,
+              engine: 'builtin',
+              exact: false,
+            }
+          : undefined,
+    };
+  }
+  if (!schedule.rounds.some((planned) => planned.round === targetRound)) {
+    return { schedule };
+  }
+  if (targetRoundIsLocked(matches, targetRound)) {
+    return {
+      schedule: preserveLockedRound(
+        schedule,
+        targetRound,
+        matches,
+        participants
+      ),
+    };
+  }
+
+  const probe = preloadedProbe ?? (await probeExternalPairing(settings));
+  const explicit = settings.engine === 'bbp' || settings.engine === 'javafo';
+  let selected: ExactPairingEngine | null = null;
+  if (explicit) {
+    const requestedExact: ExactPairingEngine =
+      settings.engine === 'bbp' ? 'bbp' : 'javafo';
+    if (!exactEngineAvailable(probe, requestedExact)) {
+      throw exactPairingConfigurationError(
+        exactEngineDetail(probe, requestedExact)
+      );
+    }
+    selected = requestedExact;
+  } else {
+    selected = probe.autoEngine ?? null;
+  }
+
+  if (!selected) {
+    return {
+      schedule,
+      pairing: {
+        requested: settings.engine,
+        engine: 'builtin',
+        exact: false,
+        warning: probe.autoDetail,
+      },
+    };
+  }
+
+  const playerJson = playersJson(
+    participants,
+    matches,
+    groupName,
+    false,
+    scoringScaleForTournament(tournament)
+  );
+  const unavailableIds = participants
+    .map((participant, index) => ({ participant, id: index + 1 }))
+    .filter(({ participant }) => !(participant.active ?? true))
+    .map(({ id }) => id);
+  try {
+    const exact = await executeExactPairing({
+      engine: selected,
+      settings,
+      metaJson: JSON.stringify(swissTournamentMeta(tournament, format)),
+      playerJson,
+      targetRound,
+      unavailableIds,
+    });
+    validateExactCoverage(exact.pairings, participants);
+    return {
+      schedule: replaceRoundWithExactPairings(
+        schedule,
+        targetRound,
+        exact.pairings
+      ),
+      pairing: {
+        requested: settings.engine,
+        engine: exact.engine,
+        exact: true,
+        path: exact.path,
+      },
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (explicit) {
+      throw exactPairingError(
+        `${selected} could not pair round ${targetRound}: ${message}`
+      );
+    }
+    return {
+      schedule,
+      pairing: {
+        requested: settings.engine,
+        engine: 'builtin',
+        exact: false,
+        warning: `${selected} could not pair round ${targetRound}; the built-in Dutch-style approximation was used instead. ${message}`,
+      },
+    };
+  }
+};
+
+export interface SchedulePlan {
+  schedule: SwissSchedule;
+  opts: SwissScheduleOpts;
+  targetRound: number;
+  pairing?: SyncPairingInfo;
+  format: SwissFormat;
+  isSwiss: boolean;
+  /// Conservative snapshot of the state used to calculate the plan. Exact
+  /// pairings are immutable engine input, so a stale preview must never be
+  /// published after another window or operation changes the tournament.
+  stateFingerprint: string;
+}
+
+const scheduleStateFingerprint = (
   tournament: Tournament,
   participants: Participant[],
   matches: Match[],
   groups: Group[]
-): Promise<SyncResult> => {
+): string =>
+  JSON.stringify({
+    tournament,
+    participants,
+    matches,
+    groups,
+  });
+
+const planSchedule = async (
+  tournament: Tournament,
+  participants: Participant[],
+  matches: Match[],
+  groups: Group[],
+  useExactPairing = true,
+  preloadedProbe?: PairingProbeResponse
+): Promise<SchedulePlan> => {
   const format = toSwissFormat(tournament.format);
   const isSwiss = format === 'swiss' || format === 'team_swiss';
   const opts: SwissScheduleOpts = {
@@ -82,13 +423,192 @@ export const syncSchedule = async (
       : undefined,
   };
   const groupName = (gid: string) => groups.find((g) => g.id === gid)?.name;
-  const sched = await swissSchedule(
+  const builtinSchedule = await swissSchedule(
     format,
     participants,
     matches,
     opts,
     groupName
   );
+  const targetRound = isSwiss
+    ? Math.min((opts.current_round ?? 0) + 1, Math.max(1, opts.rounds ?? 1))
+    : 0;
+  const exactSchedule = useExactPairing
+    ? await applyExactPairingEngine(
+        builtinSchedule,
+        tournament,
+        format,
+        participants,
+        matches,
+        targetRound,
+        groupName,
+        preloadedProbe
+      )
+    : { schedule: builtinSchedule, pairing: undefined };
+  return {
+    schedule: exactSchedule.schedule,
+    opts,
+    targetRound,
+    pairing: exactSchedule.pairing,
+    format,
+    isSwiss,
+    stateFingerprint: scheduleStateFingerprint(
+      tournament,
+      participants,
+      matches,
+      groups
+    ),
+  };
+};
+
+export interface PairingPreviewRow {
+  board: number;
+  whiteParticipantId: string | null;
+  blackParticipantId: string | null;
+  bye: boolean;
+}
+
+export interface PairingPreview {
+  round: number;
+  rows: PairingPreviewRow[];
+  pairing?: SyncPairingInfo;
+  /// Read-only planning snapshot consumed only if the arbiter publishes this
+  /// exact preview. It avoids invoking an external engine a second time.
+  plan: SchedulePlan;
+}
+
+/// Calculate the next individual Swiss round without writing any matches.
+/// The same planning path is used by the committing sync, so exact-engine
+/// validation/fallback behavior in the preview is the behavior the arbiter
+/// will get when publishing. This is intentionally read-only: group upserts,
+/// match upserts, bye result creation, and tournament status changes happen
+/// only after confirmation.
+export const previewSwissPairings = async (
+  tournament: Tournament,
+  participants: Participant[],
+  matches: Match[],
+  groups: Group[]
+): Promise<PairingPreview> => {
+  const plan = await planSchedule(tournament, participants, matches, groups);
+  if (plan.format !== 'swiss') {
+    throw new Error(
+      'Pairing preview is available for individual Swiss tournaments'
+    );
+  }
+  const groupName = (gid: string) => groups.find((g) => g.id === gid)?.name;
+  const planned = plan.schedule.rounds.find(
+    (round) => round.round === plan.targetRound
+  );
+  const rows: PairingPreviewRow[] = [];
+  for (const [index, pair] of (planned?.pairs ?? []).entries()) {
+    const whiteIndex = await resolveSwissSlot(
+      pair.white,
+      plan.format,
+      participants,
+      matches,
+      plan.opts,
+      groupName
+    );
+    const blackIndex = pair.black
+      ? await resolveSwissSlot(
+          pair.black,
+          plan.format,
+          participants,
+          matches,
+          plan.opts,
+          groupName
+        )
+      : null;
+    rows.push({
+      board: index + 1,
+      whiteParticipantId:
+        whiteIndex != null ? (participants[whiteIndex]?.id ?? null) : null,
+      blackParticipantId:
+        blackIndex != null ? (participants[blackIndex]?.id ?? null) : null,
+      bye: pair.bye,
+    });
+  }
+  return {
+    round: plan.targetRound,
+    rows,
+    pairing: plan.pairing,
+    plan,
+  };
+};
+
+/// Regenerate the tournament's match structure from swiss-core and upsert
+/// it into the db. Matches are keyed by (round, slotIndex); pending slots
+/// stay null and carry their Slot JSON in slotW/slotB for later resolution.
+/// Also upserts Group records for group-stage.
+export const syncSchedule = async (
+  tournament: Tournament,
+  participants: Participant[],
+  matches: Match[],
+  groups: Group[],
+  preplanned?: SchedulePlan
+): Promise<SyncResult> => {
+  // Exact external pairings are published explicitly. Once the current round
+  // is complete, an ordinary result-entry sync must not invoke the engine and
+  // immediately commit the next round; PairingsView instead offers a read-only
+  // preview and passes that preview back through `preplanned` on confirmation.
+  // Built-in-only operation keeps the historical automatic advancement.
+  let preloadedProbe: PairingProbeResponse | undefined;
+  let holdNextRoundForPreview = false;
+  let inferredTargetRound = 0;
+  if (!preplanned && tournament.format === 'swiss') {
+    const settings = loadPairingSettings();
+    const totalRounds = Math.max(
+      1,
+      tournament.rounds ?? defaultSwissRounds(participants.length)
+    );
+    inferredTargetRound = Math.min(completedRounds(matches) + 1, totalRounds);
+    const targetRoundExists = matches.some(
+      (match) =>
+        match.tournamentId === tournament.id &&
+        match.round === inferredTargetRound
+    );
+    if (
+      settings.engine !== 'builtin' &&
+      inferredTargetRound > 1 &&
+      !targetRoundExists
+    ) {
+      preloadedProbe = await probeExternalPairing(settings);
+      holdNextRoundForPreview =
+        settings.engine === 'bbp' ||
+        settings.engine === 'javafo' ||
+        Boolean(preloadedProbe.autoEngine);
+    }
+  }
+
+  if (
+    preplanned &&
+    preplanned.stateFingerprint !==
+      scheduleStateFingerprint(tournament, participants, matches, groups)
+  ) {
+    throw new Error(
+      'The pairing preview is stale because tournament, participant, or match data changed; calculate and review the pairings again before publishing'
+    );
+  }
+  const plan =
+    preplanned ??
+    (await planSchedule(
+      tournament,
+      participants,
+      matches,
+      groups,
+      !holdNextRoundForPreview,
+      preloadedProbe
+    ));
+  const { format, isSwiss, opts } = plan;
+  const groupName = (gid: string) => groups.find((g) => g.id === gid)?.name;
+  const sched = holdNextRoundForPreview
+    ? {
+        ...plan.schedule,
+        rounds: plan.schedule.rounds.filter(
+          (round) => round.round !== inferredTargetRound
+        ),
+      }
+    : plan.schedule;
 
   // upsert groups from the plan (group-stage only)
   for (const gp of sched.groups) {
@@ -240,7 +760,7 @@ export const syncSchedule = async (
       created++;
     }
   }
-  return { created, updated };
+  return { created, updated, pairing: plan.pairing };
 };
 
 /// After a match result is saved: resolve pending bracket slots, then
@@ -251,9 +771,9 @@ export const resyncAfterResult = async (
   participants: Participant[],
   matches: Match[],
   groups: Group[]
-): Promise<void> => {
+): Promise<SyncResult> => {
   await resolvePendingMatches(tournament, participants, matches, groups);
-  await syncSchedule(tournament, participants, matches, groups);
+  return syncSchedule(tournament, participants, matches, groups);
 };
 
 /// swiss-core standings (points + Buchholz/S-B/avg tiebreaks) mapped onto

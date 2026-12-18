@@ -1,10 +1,21 @@
 import type { FC } from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { FiExternalLink } from 'react-icons/fi';
 import { useData } from '@/providers/DataProvider';
-import { resyncAfterResult } from '@/lib/schedule';
+import {
+  previewSwissPairings,
+  resyncAfterResult,
+  syncSchedule,
+  type PairingPreview,
+} from '@/lib/schedule';
+import { loadPairingSettings } from '@/lib/pairing-settings';
+import {
+  exactEngineAvailable,
+  probeExternalPairing,
+} from '@/lib/external-pairing';
 import { useI18n } from '@/lib/i18n';
+import { PairingPreviewModal } from './PairingPreviewModal';
 import type { Match, MatchStatus, Participant, Tournament } from '@/types';
 
 interface PairingsViewProps {
@@ -46,6 +57,58 @@ export const PairingsView: FC<PairingsViewProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftP1, setDraftP1] = useState('');
   const [draftP2, setDraftP2] = useState('');
+  const [pairingEngineText, setPairingEngineText] = useState<string | null>(
+    null
+  );
+  const [pairingEngineExact, setPairingEngineExact] = useState(false);
+  const [pairingWarning, setPairingWarning] = useState<string | null>(null);
+  const [pairingError, setPairingError] = useState<string | null>(null);
+  const [pairingReviewRequired, setPairingReviewRequired] = useState(false);
+  const [pairingPreview, setPairingPreview] = useState<PairingPreview | null>(
+    null
+  );
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewPublishing, setPreviewPublishing] = useState(false);
+
+  useEffect(() => {
+    if (tournament.format !== 'swiss') {
+      setPairingEngineText(null);
+      setPairingReviewRequired(false);
+      return;
+    }
+    let live = true;
+    const settings = loadPairingSettings();
+    void probeExternalPairing(settings).then((probe) => {
+      if (!live) return;
+      if (settings.engine === 'builtin') {
+        setPairingEngineExact(false);
+        setPairingReviewRequired(false);
+        setPairingEngineText(t('pairings.engineApprox'));
+      } else if (settings.engine === 'bbp' || settings.engine === 'javafo') {
+        const available = exactEngineAvailable(probe, settings.engine);
+        setPairingEngineExact(available);
+        setPairingReviewRequired(true);
+        setPairingEngineText(
+          available
+            ? t('pairings.engineExact', { engine: settings.engine })
+            : t('pairings.engineUnavailable', { engine: settings.engine })
+        );
+      } else if (probe.autoEngine) {
+        setPairingEngineExact(true);
+        setPairingReviewRequired(true);
+        setPairingEngineText(
+          t('pairings.engineExact', { engine: probe.autoEngine })
+        );
+      } else {
+        setPairingEngineExact(false);
+        setPairingReviewRequired(false);
+        setPairingEngineText(t('pairings.engineAutoApprox'));
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [t, tournament.format]);
 
   const rounds = useMemo(
     () => [...new Set(matches.map((m) => m.round))].sort((a, b) => a - b),
@@ -72,23 +135,97 @@ export const PairingsView: FC<PairingsViewProps> = ({
     () => participants.filter((p) => p.active ?? true),
     [participants]
   );
+  const totalRounds = useMemo(
+    () =>
+      Math.max(
+        1,
+        tournament.rounds ??
+          Math.ceil(Math.log2(Math.max(participants.length, 2)))
+      ),
+    [tournament.rounds, participants.length]
+  );
+  const latestRound = rounds[rounds.length - 1] ?? 0;
+  const activeRoundComplete =
+    roundMatches.length > 0 &&
+    roundMatches.every(
+      (match) => match.status === 'completed' || match.status === 'walkover'
+    );
+  const nextRoundExists = matches.some(
+    (match) => match.round === activeRound + 1
+  );
+  const canPairNext =
+    tournament.format === 'swiss' &&
+    pairingReviewRequired &&
+    activeRound === latestRound &&
+    activeRoundComplete &&
+    activeRound < totalRounds &&
+    !nextRoundExists;
 
   const name = (id: string | null) =>
     id ? (participantNames.get(id) ?? t('common.tbd')) : t('common.tbd');
 
+  const scopedGroups = () =>
+    groups.filter((group) => group.tournamentId === tournament.id);
+
+  const openPairingPreview = async (): Promise<void> => {
+    setPairingError(null);
+    setPairingWarning(null);
+    setPreviewLoading(true);
+    try {
+      setPairingPreview(
+        await previewSwissPairings(
+          tournament,
+          participants,
+          matches,
+          scopedGroups()
+        )
+      );
+    } catch (error) {
+      setPairingError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const publishPairingPreview = async (): Promise<void> => {
+    if (!pairingPreview) return;
+    setPairingError(null);
+    setPreviewPublishing(true);
+    try {
+      const sync = await syncSchedule(
+        tournament,
+        participants,
+        matches,
+        scopedGroups(),
+        pairingPreview.plan
+      );
+      setPairingWarning(sync.pairing?.warning ?? null);
+      setPairingPreview(null);
+      await refresh();
+    } catch (error) {
+      setPairingError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPreviewPublishing(false);
+    }
+  };
+
   const persist = async (updated: Match) => {
     setSaving(updated.id);
+    setPairingError(null);
     try {
       await updateMatch(updated);
       const merged = matches.map((m) => (m.id === updated.id ? updated : m));
       const scoped = merged.filter((m) => m.tournamentId === tournament.id);
-      await resyncAfterResult(
+      const sync = await resyncAfterResult(
         tournament,
         participants,
         scoped,
         groups.filter((g) => g.tournamentId === tournament.id)
       );
+      setPairingWarning(sync.pairing?.warning ?? null);
       await refresh();
+    } catch (error) {
+      setPairingError(error instanceof Error ? error.message : String(error));
     } finally {
       setSaving(null);
     }
@@ -200,6 +337,25 @@ export const PairingsView: FC<PairingsViewProps> = ({
 
   return (
     <div className="flex flex-col gap-4">
+      {pairingEngineText && (
+        <div
+          className={`alert py-2 text-xs ${
+            pairingEngineExact ? 'alert-success' : 'alert-warning'
+          }`}
+          data-testid="pairing-engine-indicator">
+          <span>{pairingEngineText}</span>
+        </div>
+      )}
+      {pairingWarning && (
+        <div className="alert alert-warning py-2 text-xs" role="status">
+          <span>{pairingWarning}</span>
+        </div>
+      )}
+      {pairingError && (
+        <div className="alert alert-error py-2 text-xs" role="alert">
+          <span>{pairingError}</span>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-base-content/60 text-sm">
           {t('pairings.selectRound')}:
@@ -214,6 +370,17 @@ export const PairingsView: FC<PairingsViewProps> = ({
             {r}
           </button>
         ))}
+        {canPairNext && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={previewLoading}
+            onClick={() => void openPairingPreview()}>
+            {previewLoading
+              ? t('pairings.previewLoading')
+              : t('tournament.pairNext')}
+          </button>
+        )}
       </div>
 
       <div className="border-base-content/10 bg-base-200 overflow-x-auto rounded-2xl border">
@@ -421,6 +588,15 @@ export const PairingsView: FC<PairingsViewProps> = ({
           </tbody>
         </table>
       </div>
+      {pairingPreview && (
+        <PairingPreviewModal
+          preview={pairingPreview}
+          participantNames={participantNames}
+          publishing={previewPublishing}
+          onCancel={() => setPairingPreview(null)}
+          onPublish={() => void publishPairingPreview()}
+        />
+      )}
     </div>
   );
 };

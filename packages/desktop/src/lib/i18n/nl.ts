@@ -95,6 +95,12 @@ export const nl: Record<I18nKey, string> = {
   'pairings.enterResult': 'Voer uitslag in',
   'pairings.allPlayed': 'Alle partijen in deze ronde zijn voltooid',
   'pairings.pending': 'In afwachting',
+  'pairings.engineExact': 'Paaringsengine: exact FIDE-Nederlands ({engine})',
+  'pairings.engineApprox': 'Paaringsengine: ingebouwde Nederlandse benadering',
+  'pairings.engineAutoApprox':
+    'Paaringsengine: ingebouwde benadering (geen exacte externe engine gedetecteerd)',
+  'pairings.engineUnavailable':
+    'Paaringsengine: {engine} niet beschikbaar — controleer Instellingen',
   'standings.title': 'Stand',
   'standings.tiebreaks': 'Tiebreaks',
   'standings.buchholz': 'Buchholz',
@@ -178,6 +184,38 @@ export const nl: Record<I18nKey, string> = {
   'settings.themeHint': 'Kies je kleurenthema',
   'settings.dateTime': 'Datum en tijd',
   'settings.timezone': 'Tijdzone',
+  'settings.pairing': 'Zwitserse paaringsengine',
+  'settings.pairingEngine': 'Paaringsengine',
+  'settings.pairingEngineHint':
+    'Exacte FIDE-Nederlandse pairing gebruikt een externe engine; automatische modus meldt terugval duidelijk wanneer er geen beschikbaar is',
+  'settings.pairing.auto': 'Automatisch (exact indien beschikbaar)',
+  'settings.pairing.bbp': 'bbpPairings (exact FIDE-Nederlands)',
+  'settings.pairing.javafo': 'JaVaFo (exact FIDE-Nederlands)',
+  'settings.pairing.builtin': 'Ingebouwde benadering',
+  'settings.bbpPath': 'bbpPairings-programma',
+  'settings.bbpPathHint':
+    'Optionele override; de beheerde installatie, PATH en BBP_PAIRINGS worden automatisch gedetecteerd',
+  'settings.javafoJarPath': 'JaVaFo-JAR',
+  'settings.javafoJarPathHint':
+    'Optioneel javafo.jar-pad; JAVAFO_JAR wordt ook ondersteund',
+  'settings.javaPath': 'Java-programma',
+  'settings.javaPathHint':
+    'Alleen nodig voor JaVaFo; PATH en JAVAFO_JAVA worden automatisch gedetecteerd',
+  'settings.pairingStatus': 'Engine-detectie',
+  'settings.pairingInstallHint':
+    'Beheerde bbpPairings-installatie: voer scripts/install-bbp-pairings.sh uit vanuit de OpenSwissManager-broncode of release. JaVaFo vereist een Java-runtime en javafo.jar.',
+  'settings.installBbp': 'bbpPairings installeren',
+  'settings.installingBbp': 'bbpPairings wordt geïnstalleerd…',
+  'settings.installBbpHint':
+    'Downloadt indien beschikbaar een checksum-geverifieerde officiële build; anders wordt de vastgezette bronrelease gecompileerd.',
+  'pairings.previewTitle': 'Controleer pairingen vóór publicatie',
+  'pairings.previewRound': 'Pairingvoorbeeld van ronde {round}',
+  'pairings.previewEngine': 'Engine: {engine}',
+  'pairings.previewPublish': 'Pairingen publiceren',
+  'pairings.previewCancel': 'Annuleren',
+  'pairings.previewEmpty':
+    'Er zijn geen pairingen voor deze ronde gegenereerd.',
+  'pairings.previewLoading': 'Pairingen worden berekend…',
   'settings.defaults': 'Standaard toernooiwaarden',
   'settings.defaultFormat': 'Standaardformat',
   'settings.autoSave': 'Automatisch opslaan',

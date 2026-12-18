@@ -95,6 +95,14 @@ export const it: Record<I18nKey, string> = {
   'pairings.enterResult': 'Inserisci risultato',
   'pairings.allPlayed': 'Tutte le partite di questo turno sono completate',
   'pairings.pending': 'In attesa',
+  'pairings.engineExact':
+    'Motore di accoppiamento: olandese FIDE esatto ({engine})',
+  'pairings.engineApprox':
+    'Motore di accoppiamento: approssimazione olandese integrata',
+  'pairings.engineAutoApprox':
+    'Motore di accoppiamento: approssimazione integrata (nessun motore esterno esatto rilevato)',
+  'pairings.engineUnavailable':
+    'Motore di accoppiamento: {engine} non disponibile — controlla Impostazioni',
   'standings.title': 'Classifica',
   'standings.tiebreaks': 'Spareggi tecnici',
   'standings.buchholz': 'Buchholz',
@@ -177,6 +185,38 @@ export const it: Record<I18nKey, string> = {
   'settings.themeHint': 'Scegli il tema dei colori',
   'settings.dateTime': 'Data e ora',
   'settings.timezone': 'Fuso orario',
+  'settings.pairing': 'Motore di accoppiamento svizzero',
+  'settings.pairingEngine': 'Motore di accoppiamento',
+  'settings.pairingEngineHint':
+    'L’accoppiamento olandese FIDE esatto usa un motore esterno; la modalità automatica segnala chiaramente il ripiego quando non disponibile',
+  'settings.pairing.auto': 'Automatico (esatto quando disponibile)',
+  'settings.pairing.bbp': 'bbpPairings (olandese FIDE esatto)',
+  'settings.pairing.javafo': 'JaVaFo (olandese FIDE esatto)',
+  'settings.pairing.builtin': 'Approssimazione integrata',
+  'settings.bbpPath': 'Eseguibile bbpPairings',
+  'settings.bbpPathHint':
+    'Override facoltativo; installazione gestita, PATH e BBP_PAIRINGS sono rilevati automaticamente',
+  'settings.javafoJarPath': 'JAR JaVaFo',
+  'settings.javafoJarPathHint':
+    'Percorso javafo.jar facoltativo; è supportato anche JAVAFO_JAR',
+  'settings.javaPath': 'Eseguibile Java',
+  'settings.javaPathHint':
+    'Necessario solo per JaVaFo; PATH e JAVAFO_JAVA sono rilevati automaticamente',
+  'settings.pairingStatus': 'Rilevamento motore',
+  'settings.pairingInstallHint':
+    'Installazione gestita di bbpPairings: esegui scripts/install-bbp-pairings.sh dal codice sorgente o dalla release di OpenSwissManager. JaVaFo richiede un runtime Java e javafo.jar.',
+  'settings.installBbp': 'Installa bbpPairings',
+  'settings.installingBbp': 'Installazione di bbpPairings…',
+  'settings.installBbpHint':
+    'Scarica una build ufficiale verificata con checksum quando disponibile; altrimenti compila la versione sorgente bloccata.',
+  'pairings.previewTitle':
+    'Controlla gli accoppiamenti prima della pubblicazione',
+  'pairings.previewRound': 'Anteprima accoppiamenti del turno {round}',
+  'pairings.previewEngine': 'Motore: {engine}',
+  'pairings.previewPublish': 'Pubblica accoppiamenti',
+  'pairings.previewCancel': 'Annulla',
+  'pairings.previewEmpty': 'Nessun accoppiamento generato per questo turno.',
+  'pairings.previewLoading': 'Calcolo degli accoppiamenti…',
   'settings.defaults': 'Impostazioni predefinite del torneo',
   'settings.defaultFormat': 'Formato predefinito',
   'settings.autoSave': 'Salvataggio automatico',

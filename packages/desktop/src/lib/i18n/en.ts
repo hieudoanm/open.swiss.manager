@@ -88,6 +88,12 @@ export const en = {
   'pairings.enterResult': 'Enter result',
   'pairings.allPlayed': 'All games in this round are completed',
   'pairings.pending': 'Pending',
+  'pairings.engineExact': 'Pairing engine: exact FIDE Dutch ({engine})',
+  'pairings.engineApprox': 'Pairing engine: built-in Dutch-style approximation',
+  'pairings.engineAutoApprox':
+    'Pairing engine: built-in approximation (no exact external engine detected)',
+  'pairings.engineUnavailable':
+    'Pairing engine: {engine} unavailable — check Settings',
 
   'standings.title': 'Standings',
   'standings.tiebreaks': 'Tiebreaks',
@@ -266,6 +272,37 @@ export const en = {
   'settings.defaultMaxHint': 'Pre-selected participant limit',
   'settings.autoSave': 'Auto-save',
   'settings.autoSaveHint': 'Automatically save changes',
+  'settings.pairing': 'Swiss Pairing Engine',
+  'settings.pairingEngine': 'Pairing engine',
+  'settings.pairingEngineHint':
+    'Exact FIDE Dutch pairing uses an external engine; automatic mode falls back clearly when none is available',
+  'settings.pairing.auto': 'Automatic (exact when available)',
+  'settings.pairing.bbp': 'bbpPairings (exact FIDE Dutch)',
+  'settings.pairing.javafo': 'JaVaFo (exact FIDE Dutch)',
+  'settings.pairing.builtin': 'Built-in approximation',
+  'settings.bbpPath': 'bbpPairings executable',
+  'settings.bbpPathHint':
+    'Optional override; the managed installation, PATH, and BBP_PAIRINGS are detected automatically',
+  'settings.javafoJarPath': 'JaVaFo JAR',
+  'settings.javafoJarPathHint':
+    'Optional javafo.jar path; JAVAFO_JAR is also supported',
+  'settings.javaPath': 'Java executable',
+  'settings.javaPathHint':
+    'Needed only for JaVaFo; PATH and JAVAFO_JAVA are detected automatically',
+  'settings.pairingStatus': 'Engine detection',
+  'settings.pairingInstallHint':
+    'Use managed installation for bbpPairings, run scripts/install-bbp-pairings.sh, or configure a custom executable/JAR. JaVaFo requires a Java 7+ runtime and javafo.jar from rrweb.org/javafo.',
+  'settings.installBbp': 'Install bbpPairings',
+  'settings.installingBbp': 'Installing bbpPairings…',
+  'settings.installBbpHint':
+    'Downloads a checksum-verified official build when available, otherwise compiles the pinned source release.',
+  'pairings.previewTitle': 'Review pairings before publishing',
+  'pairings.previewRound': 'Round {round} pairing preview',
+  'pairings.previewEngine': 'Engine: {engine}',
+  'pairings.previewPublish': 'Publish pairings',
+  'pairings.previewCancel': 'Cancel',
+  'pairings.previewEmpty': 'No pairings were generated for this round.',
+  'pairings.previewLoading': 'Calculating pairings…',
 
   'create.basicInfo': 'Basic Info',
   'create.optionalDesc': 'Optional description',

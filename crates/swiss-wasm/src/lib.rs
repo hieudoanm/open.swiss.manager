@@ -101,6 +101,56 @@ pub fn pair_round_options_json(
     ))
 }
 
+/// Generate the deterministic TRF(x) interchange input consumed by an exact
+/// external Dutch pairing engine. `unavailable_ids_json` contains core player
+/// ids that must receive a no-pairing target-round cell (withdrawn/inactive or
+/// otherwise unavailable players). `engine` is `bbp` or `javafo` and selects
+/// the small result-code compatibility differences between those engines.
+#[wasm_bindgen]
+pub fn external_pairing_input_json(
+    meta_json: &str,
+    players_json: &str,
+    target_round: u32,
+    unavailable_ids_json: &str,
+    engine: &str,
+) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let meta: TournamentMeta =
+        serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let unavailable: std::collections::HashSet<i64> = serde_json::from_str(unavailable_ids_json)
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let javafo_compatible = match engine {
+        "bbp" | "bbppairings" | "bbp-pairings" => false,
+        "javafo" | "javafo-jar" => true,
+        _ => return Err(JsValue::from_str("unknown external pairing engine")),
+    };
+    swiss_core::external_pairing::pairing_trfx(
+        &meta,
+        &players,
+        target_round,
+        &unavailable,
+        javafo_compatible,
+    )
+    .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+/// Validate and parse the simple white/black pairing-list output produced by
+/// bbpPairings or JaVaFo. Output is a JSON array of core Pairing objects with
+/// external pairing numbers translated back to the input player ids.
+#[wasm_bindgen]
+pub fn external_pairing_parse_json(
+    output: &str,
+    players_json: &str,
+    target_round: u32,
+) -> Result<String, JsValue> {
+    let players = load_players(players_json)?;
+    let starts = swiss_core::external_pairing::pairing_numbers(&players);
+    let pairings =
+        swiss_core::external_pairing::parse_pairing_output(output, &starts, target_round)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    to_json(&pairings)
+}
+
 /// Full round-robin schedule (circle method).
 /// Output: JSON array of Pairing for rounds 1..=rounds.
 #[wasm_bindgen]

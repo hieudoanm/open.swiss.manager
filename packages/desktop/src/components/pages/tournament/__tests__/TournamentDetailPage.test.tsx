@@ -67,6 +67,19 @@ jest.mock('@/providers/DataProvider', () => ({
 
 jest.mock('@/lib/schedule', () => ({
   syncSchedule: jest.fn(async () => ({ created: 0, updated: 0 })),
+  previewSwissPairings: jest.fn(async () => ({
+    round: 1,
+    rows: [
+      {
+        board: 1,
+        whiteParticipantId: 'p1',
+        blackParticipantId: 'p2',
+        bye: false,
+      },
+    ],
+    pairing: { requested: 'bbp', engine: 'bbp', exact: true },
+    plan: { previewPlan: true },
+  })),
   resolvePendingMatches: jest.fn(async () => 0),
   tournamentStandings: jest.fn(
     async (
@@ -134,6 +147,12 @@ beforeEach(() => {
   Object.values(mockData).forEach((mock) => {
     if (typeof mock === 'function') (mock as jest.Mock).mockClear();
   });
+  const scheduleMocks = jest.requireMock('@/lib/schedule') as {
+    syncSchedule: jest.Mock;
+    previewSwissPairings: jest.Mock;
+  };
+  scheduleMocks.syncSchedule.mockClear();
+  scheduleMocks.previewSwissPairings.mockClear();
 });
 
 describe('TournamentDetailPage', () => {
@@ -213,6 +232,42 @@ describe('TournamentDetailPage', () => {
 
     const { syncSchedule } = jest.requireMock('@/lib/schedule');
     await waitFor(() => expect(syncSchedule).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(mockData.updateTournament).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'in-progress' })
+      )
+    );
+  });
+
+  it('previews Swiss pairings before publishing them', async () => {
+    mockData.tournaments = [tournament({ format: 'swiss', rounds: 3 })];
+    render(<TournamentDetailPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start Tournament' }));
+
+    expect(
+      await screen.findByText('Review pairings before publishing')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Round 1 pairing preview')).toBeInTheDocument();
+    expect(screen.getByText('Alpha')).toBeInTheDocument();
+    expect(screen.getByText('Beta')).toBeInTheDocument();
+    const { syncSchedule, previewSwissPairings } =
+      jest.requireMock('@/lib/schedule');
+    expect(previewSwissPairings).toHaveBeenCalled();
+    expect(syncSchedule).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Publish pairings', hidden: true })
+    );
+
+    await waitFor(() =>
+      expect(syncSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 't1' }),
+        expect.any(Array),
+        expect.any(Array),
+        expect.any(Array),
+        expect.objectContaining({ previewPlan: true })
+      )
+    );
     await waitFor(() =>
       expect(mockData.updateTournament).toHaveBeenCalledWith(
         expect.objectContaining({ status: 'in-progress' })

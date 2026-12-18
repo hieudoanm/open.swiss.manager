@@ -1,10 +1,17 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PairingsView } from '@/components/pages/tournament/PairingsView';
-import { resyncAfterResult } from '@/lib/schedule';
+import {
+  previewSwissPairings,
+  resyncAfterResult,
+  syncSchedule,
+  type SchedulePlan,
+} from '@/lib/schedule';
 import type { Match, Participant, Tournament } from '@/types';
 
 jest.mock('@/lib/schedule', () => ({
-  resyncAfterResult: jest.fn(async () => undefined),
+  resyncAfterResult: jest.fn(async () => ({ created: 0, updated: 0 })),
+  previewSwissPairings: jest.fn(),
+  syncSchedule: jest.fn(async () => ({ created: 0, updated: 0 })),
 }));
 
 const mockData = {
@@ -20,6 +27,10 @@ jest.mock('@/providers/DataProvider', () => ({
 const mockedResync = resyncAfterResult as jest.MockedFunction<
   typeof resyncAfterResult
 >;
+const mockedPreview = previewSwissPairings as jest.MockedFunction<
+  typeof previewSwissPairings
+>;
+const mockedSync = syncSchedule as jest.MockedFunction<typeof syncSchedule>;
 
 const tournament: Tournament = {
   id: 't1',
@@ -65,6 +76,7 @@ const renderView = (matches: Match[]) =>
 describe('PairingsView', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    window.localStorage.clear();
   });
 
   it('shows the empty state without matches', () => {
@@ -221,6 +233,71 @@ describe('PairingsView', () => {
       }),
     ]);
     expect(screen.getByText('BYE')).toBeInTheDocument();
+  });
+
+  it('reviews and publishes the next exact Swiss round explicitly', async () => {
+    window.localStorage.setItem(
+      'swiss-manager-pairing-settings',
+      JSON.stringify({ engine: 'bbp' })
+    );
+    const roundOne = [
+      match({
+        participant1Score: 1,
+        participant2Score: 0,
+        winnerId: 'p1',
+        status: 'completed',
+      }),
+      match({
+        id: 'm2',
+        participant1Id: 'p3',
+        participant2Id: null,
+        participant1Score: 1,
+        participant2Score: 0,
+        winnerId: 'p3',
+        status: 'completed',
+        slotIndex: 1,
+      }),
+    ];
+    const plan = { readOnlyPlan: true } as unknown as SchedulePlan;
+    mockedPreview.mockResolvedValue({
+      round: 2,
+      rows: [
+        {
+          board: 1,
+          whiteParticipantId: 'p1',
+          blackParticipantId: 'p3',
+          bye: false,
+        },
+      ],
+      pairing: { requested: 'bbp', engine: 'bbp', exact: true },
+      plan,
+    });
+
+    renderView(roundOne);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Pair Next Round' })
+    );
+
+    expect(mockedPreview).toHaveBeenCalledWith(
+      tournament,
+      participants,
+      roundOne,
+      []
+    );
+    expect(await screen.findByTestId('pairing-preview')).toBeInTheDocument();
+    expect(screen.getByText('Round 2 pairing preview')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Publish pairings' }));
+    await waitFor(() =>
+      expect(mockedSync).toHaveBeenCalledWith(
+        tournament,
+        participants,
+        roundOne,
+        [],
+        plan
+      )
+    );
+    expect(mockData.refresh).toHaveBeenCalled();
   });
 
   it('switches rounds', () => {

@@ -3,7 +3,6 @@ mod chess;
 pub mod chess_results;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod db;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod external_pairing;
 pub mod federation;
 pub mod import;

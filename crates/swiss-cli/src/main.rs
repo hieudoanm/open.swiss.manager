@@ -310,6 +310,9 @@ enum Commands {
         round: u32,
         player: String,
         points: f64,
+        /// Record the bye as pairing-allocated rather than requested when repairing generated rounds
+        #[arg(long)]
+        pairing_allocated: bool,
     },
     /// Export tournament as FIDE TRF16 fixed-width text
     ExportTrf { tournament: i64 },
@@ -405,6 +408,16 @@ enum Commands {
         /// Write the report to a file instead of stdout. Required for --format uscf, whose value is a ZIP archive.
         #[arg(long)]
         output: Option<String>,
+    },
+    /// Print the deterministic TRF(x) input used for external exact Dutch pairing without changing the tournament
+    PairingInput {
+        tournament: i64,
+        /// Target round (defaults to the next round)
+        #[arg(long)]
+        round: Option<u32>,
+        /// Interchange dialect: bbp | javafo
+        #[arg(long, default_value = "bbp")]
+        engine: String,
     },
     /// Generate pairings for the next round and print them
     Pair {
@@ -1373,8 +1386,19 @@ fn main() -> Result<()> {
             round,
             player,
             points,
+            pairing_allocated,
         } => {
-            store.assign_bye(tournament, round, &player, points)?;
+            store.assign_bye_with_type(
+                tournament,
+                round,
+                &player,
+                points,
+                if pairing_allocated {
+                    swiss_core::types::ByeType::PairingAllocated
+                } else {
+                    swiss_core::types::ByeType::Requested
+                },
+            )?;
             println!(
                 "assigned {}-point bye to {} in round {}",
                 points, player, round
@@ -1709,6 +1733,29 @@ fn main() -> Result<()> {
             } else {
                 print!("{}", output);
             }
+        }
+        Commands::PairingInput {
+            tournament,
+            round,
+            engine,
+        } => {
+            let (_, _, _, current) = store.tournament(tournament)?;
+            let javafo_compatible = match engine.as_str() {
+                "bbp" | "bbppairings" | "bbp-pairings" => false,
+                "javafo" | "javafo-jar" => true,
+                other => anyhow::bail!(
+                    "unknown pairing-input dialect '{}' (use bbp or javafo)",
+                    other
+                ),
+            };
+            print!(
+                "{}",
+                store.external_pairing_input(
+                    tournament,
+                    round.unwrap_or(current + 1),
+                    javafo_compatible
+                )?
+            );
         }
         Commands::Pair {
             tournament,

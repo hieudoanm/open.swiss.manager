@@ -94,7 +94,17 @@ swiss-manager pair 1 --engine bbp --engine-path /path/to/bbpPairings.exe
 swiss-manager pair 1 --engine javafo --engine-path /path/to/javafo.jar
 ```
 
-`--engine auto` is the default: it uses bbpPairings or JaVaFo when configured and otherwise falls back to the internal approximation. External Dutch pairing is available for individual Swiss tournaments and requires all earlier rounds to have completed results, because the engines consume the tournament's full TRF(x) history.
+`--engine auto` is the default: it uses bbpPairings or JaVaFo when configured and otherwise falls back to the internal approximation. External Dutch pairing is available for individual Swiss tournaments and requires all earlier rounds to have completed results, because the engines consume the tournament's full TRF(x) history. `swiss-manager pairing-input TOURNAMENT_ID [--round N] [--engine bbp|javafo]` prints the deterministic interchange input without changing the tournament, which is useful for auditing engine behavior or reporting an upstream pairing issue.
+
+The desktop app exposes the same integration in **Settings → Swiss Pairing Engine**:
+
+- **Automatic** probes the managed installation, `PATH`, and environment overrides, uses bbpPairings before JaVaFo when available, and displays a warning whenever it must use the built-in approximation.
+- **bbpPairings** or **JaVaFo** is an explicit exact-engine selection. If the executable/JAR/Java runtime is missing or the engine fails, pairing stops with an actionable error; it never silently falls back.
+- **Built-in approximation** forces the dependency-free internal engine.
+- Optional path overrides can be configured for `bbpPairings.exe`, `javafo.jar`, and the Java executable. The managed-installation button uses checksum-verified official Linux/Windows release archives where available and otherwise compiles the pinned upstream source release in the per-user OpenSwissManager data directory. JaVaFo requires a Java 7+ runtime and `javafo.jar` from `http://www.rrweb.org/javafo/current/javafo.jar`.
+- Swiss rounds are shown in a read-only preview before publication. Publishing reuses the exact plan already reviewed instead of invoking the external engine a second time; once a round is manual or has results, later synchronization preserves it instead of recomputing it.
+
+Exact interchange preserves completed pairing history, colors, played/forfeit result kinds, pairing-allocated and requested bye values, withdrawals/inactive players, Baku acceleration records, configured scoring scales (including the pairing-allocated-bye value), and fixed initial pairing numbers. Administrative rank corrections remain tie-break/display metadata and deliberately do not rewrite those fixed engine pairing numbers. The integration rejects manual additional/free points because bbpPairings v6 and JaVaFo 2.x cannot represent those TRF abnormal-assignment adjustments; accepting them would silently pair incorrect score groups. It also rejects Baku acceleration when the configured scoring scale violates the FIDE precondition that a win equal two draws. External Dutch pairing remains individual-Swiss-only: team Swiss events use the built-in team pairing engine with an explanatory warning.
 
 ## CLI quick start
 
@@ -343,7 +353,7 @@ Other national feeds are not invented where the authoritative schema is propriet
 
 OpenSwissManager now covers the main tournament-management workflows, but it is not yet a feature-for-feature clone of the proprietary Windows program:
 
-- Exact FIDE Dutch pairing is available through external bbpPairings/JaVaFo integration in the CLI, but the no-dependency internal fallback remains an approximation and is what `auto`/the desktop WASM engine uses when neither external engine is installed/configured.
+- Exact FIDE Dutch pairing is available through external bbpPairings/JaVaFo integration in both the CLI and Tauri desktop app. The no-dependency internal fallback remains an approximation and is used only in built-in mode or with a visible automatic-mode warning when neither external engine is installed/configured.
 - chess-results.com round-result upload and public round-result download-back are implemented. Initial publication is automated only for an already prepared compatible XML file because chess-results.com does not publicly document the complete initial-upload schema; OpenSwissManager does not fabricate that schema.
 - Rating-list management is offline/file-based. Direct download/update of live FIDE or national rating-list sources is intentionally outside the current offline implementation.
 - Desktop localization covers the 33-language swiss-manager.at catalogue plus additional languages (40 total), but translations beyond the core manually maintained dictionaries are machine-assisted drafts and need native chess-administration review.

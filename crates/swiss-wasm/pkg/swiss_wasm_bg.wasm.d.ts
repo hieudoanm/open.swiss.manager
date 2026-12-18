@@ -32,6 +32,24 @@ export const ecf_report_json: (
   e: number,
   f: number
 ) => [number, number, number, number];
+export const external_pairing_input_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number
+) => [number, number, number, number];
+export const external_pairing_parse_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number
+) => [number, number, number, number];
 export const icu_report_json: (
   a: number,
   b: number,

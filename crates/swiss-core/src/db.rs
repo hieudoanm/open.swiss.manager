@@ -764,6 +764,66 @@ impl Store {
     /// Generate pairings with a specialist external Dutch-system engine.
     /// This is available for individual Swiss tournaments; team Swiss uses a
     /// different FIDE pairing system and therefore keeps the built-in path.
+    fn external_pairing_context(
+        &self,
+        tid: i64,
+        round: u32,
+        players: &[TournamentPlayer],
+    ) -> Result<(TournamentMeta, std::collections::HashSet<i64>)> {
+        let (_, format, _, _) = self.tournament(tid)?;
+        if format != Format::Swiss {
+            bail!("external FIDE Dutch engines pair individual Swiss tournaments only");
+        }
+        let pending_previous: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM games WHERE tournament_id=?1 AND round<?2 AND black_id IS NOT NULL AND result IS NULL",
+            params![tid, round as i64],
+            |r| r.get(0),
+        )?;
+        if pending_previous > 0 {
+            bail!(
+                "external Dutch pairing requires completed results for all earlier rounds ({} pending)",
+                pending_previous
+            );
+        }
+        let mut assigned_statement = self
+            .conn
+            .prepare("SELECT white_id, black_id FROM games WHERE tournament_id=?1 AND round=?2")?;
+        let assigned: std::collections::HashSet<i64> = assigned_statement
+            .query_map(params![tid, round as i64], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .into_iter()
+            .flat_map(|(white, black)| [Some(white), black].into_iter().flatten())
+            .collect();
+        let unavailable = players
+            .iter()
+            .filter(|player| !player.player.active || assigned.contains(&player.player.id))
+            .map(|player| player.player.id)
+            .collect();
+        Ok((self.tournament_meta(tid)?, unavailable))
+    }
+
+    /// Build the deterministic TRF(x) input that would be sent to an external
+    /// exact FIDE Dutch pairing engine for `round`. This is a read-only
+    /// interchange/debugging surface; it does not create or alter pairings.
+    pub fn external_pairing_input(
+        &self,
+        tid: i64,
+        round: u32,
+        javafo_compatible: bool,
+    ) -> Result<String> {
+        let players = self.tournament_players(tid)?;
+        let (meta, unavailable) = self.external_pairing_context(tid, round, &players)?;
+        crate::external_pairing::pairing_trfx(
+            &meta,
+            &players,
+            round,
+            &unavailable,
+            javafo_compatible,
+        )
+    }
+
     pub fn pair_round_external(
         &self,
         tid: i64,
@@ -851,25 +911,10 @@ impl Store {
                     "external FIDE Dutch engines pair individual Swiss tournaments, not team Swiss"
                 );
             }
-            let pending_previous: i64 = self.conn.query_row(
-                "SELECT COUNT(*) FROM games WHERE tournament_id=?1 AND round<?2 AND black_id IS NOT NULL AND result IS NULL",
-                params![tid, round as i64],
-                |r| r.get(0),
-            )?;
-            if pending_previous > 0 {
-                bail!(
-                    "external Dutch pairing requires completed results for all earlier rounds ({} pending)",
-                    pending_previous
-                );
-            }
-            let unavailable: std::collections::HashSet<i64> = players
-                .iter()
-                .filter(|p| !p.player.active || assigned.contains(&p.player.id))
-                .map(|p| p.player.id)
-                .collect();
+            let (meta, unavailable) = self.external_pairing_context(tid, round, players)?;
             crate::external_pairing::pair_with_external_engine(
                 engine,
-                &self.tournament_meta(tid)?,
+                &meta,
                 players,
                 round,
                 &unavailable,
@@ -1053,6 +1098,20 @@ impl Store {
     /// Manually assign a full-point (1.0), half-point (0.5), or zero-point
     /// (0.0) bye before automatic pairing fills the rest of the round.
     pub fn assign_bye(&self, tid: i64, round: u32, player: &str, points: f64) -> Result<()> {
+        self.assign_bye_with_type(tid, round, player, points, ByeType::Requested)
+    }
+
+    /// Assign a bye with an explicit administrative origin. Manual corrections
+    /// normally use `Requested`; `PairingAllocated` is available when repairing
+    /// or reconstructing a round originally produced by the pairing engine.
+    pub fn assign_bye_with_type(
+        &self,
+        tid: i64,
+        round: u32,
+        player: &str,
+        points: f64,
+        bye_type: ByeType,
+    ) -> Result<()> {
         let (_, format, _, _) = self.tournament(tid)?;
         if !points.is_finite() || points < 0.0 {
             bail!("bye points must be a non-negative number");
@@ -1074,7 +1133,7 @@ impl Store {
             None,
             None,
             Some((Some(points), None)),
-            Some(ByeType::Requested),
+            Some(bye_type),
         )
     }
 

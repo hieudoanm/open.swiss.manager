@@ -37,6 +37,7 @@ interface OverviewViewProps {
   participants: ReturnType<typeof useData>['participants'];
   matches: ReturnType<typeof useData>['matches'];
   onStart: () => void;
+  starting?: boolean;
   onDelete: () => void;
   onClone: () => void;
 }
@@ -46,6 +47,7 @@ export const OverviewView: FC<OverviewViewProps> = ({
   participants,
   matches,
   onStart,
+  starting = false,
   onDelete,
   onClone,
 }) => {
@@ -161,8 +163,11 @@ export const OverviewView: FC<OverviewViewProps> = ({
 
       <div className="flex flex-col gap-2">
         {tournament.status === 'draft' && participants.length >= 2 && (
-          <button onClick={onStart} className="btn btn-primary w-full">
-            {t('tournament.start')}
+          <button
+            onClick={onStart}
+            className="btn btn-primary w-full"
+            disabled={starting}>
+            {starting ? t('pairings.previewLoading') : t('tournament.start')}
           </button>
         )}
         {tournament.status === 'draft' && participants.length < 2 && (

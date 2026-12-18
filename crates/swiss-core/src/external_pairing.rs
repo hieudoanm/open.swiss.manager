@@ -13,7 +13,9 @@ use crate::types::{Acceleration, Color, GameResultKind, Pairing, TournamentPlaye
 use anyhow::{bail, Context, Result};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+#[cfg(not(target_arch = "wasm32"))]
 use std::process::Command;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Supported external pairing engine. The engine is executed as a separate
@@ -88,10 +90,32 @@ pub fn pairing_numbers(players: &[TournamentPlayer]) -> HashMap<i64, usize> {
         .collect()
 }
 
-fn result_code(points: f64, kind: GameResultKind) -> char {
+fn same_points(a: f64, b: f64) -> bool {
+    (a - b).abs() < 0.05
+}
+
+fn scoring_scale(meta: &TournamentMeta) -> (f64, f64) {
+    let rules = &meta.admin.tiebreak_rules;
+    let win = rules
+        .win_points
+        .filter(|points| points.is_finite() && *points > 0.0)
+        .unwrap_or(1.0);
+    let draw = rules
+        .draw_points
+        .filter(|points| points.is_finite() && *points >= 0.0 && *points <= win)
+        .unwrap_or(0.5);
+    (win, draw)
+}
+
+fn format_points(points: f64) -> String {
+    // TRF scores use the pp.p fixed-point representation.
+    format!("{points:.1}")
+}
+
+fn result_code(points: f64, kind: GameResultKind, win_points: f64, draw_points: f64) -> char {
     match kind {
         GameResultKind::WhiteForfeitWin | GameResultKind::BlackForfeitWin => {
-            if points == 1.0 {
+            if same_points(points, win_points) {
                 '+'
             } else {
                 '-'
@@ -99,9 +123,9 @@ fn result_code(points: f64, kind: GameResultKind) -> char {
         }
         GameResultKind::DoubleForfeit | GameResultKind::Pending => '-',
         GameResultKind::Played => {
-            if points == 1.0 {
+            if same_points(points, win_points) {
                 '1'
-            } else if points == 0.5 {
+            } else if same_points(points, draw_points) {
                 '='
             } else {
                 '0'
@@ -110,34 +134,53 @@ fn result_code(points: f64, kind: GameResultKind) -> char {
     }
 }
 
-fn bye_code(points: f64, javafo_compatible: bool) -> char {
-    if javafo_compatible {
-        if points == 1.0 {
-            '+'
-        } else if points == 0.5 {
-            '='
-        } else {
-            '-'
+fn bye_code(
+    points: f64,
+    bye_type: Option<crate::types::ByeType>,
+    win_points: f64,
+    draw_points: f64,
+) -> char {
+    match bye_type {
+        Some(crate::types::ByeType::PairingAllocated) => 'U',
+        Some(crate::types::ByeType::Requested) => {
+            if same_points(points, draw_points) {
+                'H'
+            } else if same_points(points, win_points) {
+                'F'
+            } else {
+                'Z'
+            }
         }
-    } else if points == 1.0 {
-        'U'
-    } else if points == 0.5 {
-        'H'
-    } else {
-        'Z'
+        // Legacy records did not retain the administrative bye origin.
+        // Automatic pairing-allocated byes were the common case for a
+        // full-point score, while half/zero scores normally came from
+        // requested byes or announced absences.
+        None => {
+            if same_points(points, win_points) {
+                'U'
+            } else if same_points(points, draw_points) {
+                'H'
+            } else {
+                'Z'
+            }
+        }
     }
 }
 
 fn round_block(
     game: Option<&crate::types::GameRecord>,
     starts: &HashMap<i64, usize>,
-    javafo_compatible: bool,
+    win_points: f64,
+    draw_points: f64,
 ) -> String {
     let Some(g) = game else {
-        return "  0000 - -".to_string();
+        return "  0000 - Z".to_string();
     };
     if g.opponent_id == -1 {
-        return format!("  0000 - {}", bye_code(g.points, javafo_compatible));
+        return format!(
+            "  0000 - {}",
+            bye_code(g.points, g.bye_type, win_points, draw_points)
+        );
     }
     let opponent = starts.get(&g.opponent_id).copied().unwrap_or(0);
     let color = match g.color {
@@ -148,7 +191,7 @@ fn round_block(
         "  {:04} {} {}",
         opponent,
         color,
-        result_code(g.points, g.kind)
+        result_code(g.points, g.kind, win_points, draw_points)
     )
 }
 
@@ -160,6 +203,8 @@ fn push_header(lines: &mut Vec<String>, code: &str, value: Option<&str>) {
 
 fn baku_lines(
     meta: &TournamentMeta,
+    win_points: f64,
+    draw_points: f64,
     ordered: &[&TournamentPlayer],
     starts: &HashMap<i64, usize>,
 ) -> Vec<String> {
@@ -176,20 +221,41 @@ fn baku_lines(
             continue;
         }
         let start = starts.get(&player.player.id).copied().unwrap_or(0);
-        let mut line = format!("XXA {:>4}", start);
-        for round in 1..=meta.rounds {
+        let mut line = format!("XXA {:>4} ", start);
+        for round in 1..=accelerated_rounds {
             let points = if round <= full_point_rounds {
-                1.0
-            } else if round <= accelerated_rounds {
-                0.5
+                win_points
             } else {
-                0.0
+                draw_points
             };
-            line.push_str(&format!("{:>5}", format!("{points:.1}")));
+            // Each pp.p value occupies four columns and is followed by one
+            // separator column (column 10+5*(r-1) in the JaVaFo specification).
+            line.push_str(&format!("{:>4} ", format_points(points)));
         }
         lines.push(line);
     }
     lines
+}
+
+fn validate_no_free_points(players: &[TournamentPlayer]) -> Result<()> {
+    let adjusted: Vec<String> = players
+        .iter()
+        .filter(|player| {
+            player
+                .player
+                .admin
+                .additional_points
+                .is_some_and(|points| points != 0.0)
+        })
+        .map(|player| format!("{} ({})", player.player.name, player.player.id))
+        .collect();
+    if adjusted.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "exact external pairing cannot represent manual additional/free points for {}; bbpPairings v6 and JaVaFo 2.x do not support TRF abnormal-assignment/free-point records, so continuing would pair the wrong score groups. Remove or manually convert those adjustments before exact pairing",
+        adjusted.join(", ")
+    );
 }
 
 /// Build the partial TRF(x)/TRF(bx) consumed by external pairing engines.
@@ -205,9 +271,16 @@ pub fn pairing_trfx(
     target_round: u32,
     unavailable: &HashSet<i64>,
     javafo_compatible: bool,
-) -> String {
+) -> Result<String> {
+    validate_no_free_points(players)?;
     let ordered = initial_order(players);
     let starts = pairing_numbers(players);
+    let (win_points, draw_points) = scoring_scale(meta);
+    if meta.acceleration == Acceleration::Baku && !same_points(win_points, draw_points * 2.0) {
+        bail!(
+            "Baku acceleration requires a scoring system in which a win equals two draws and a loss is zero; the configured scale is win={win_points}, draw={draw_points}"
+        );
+    }
     let mut lines = Vec::new();
     push_header(&mut lines, "012", Some(&meta.name));
     push_header(&mut lines, "022", meta.city.as_deref());
@@ -230,7 +303,22 @@ pub fn pairing_trfx(
     // built-in pairer's deterministic default; arbiters can edit colours after
     // generation when the draw of lots requires Black on board one.
     lines.push("XXC white1".to_string());
-    lines.extend(baku_lines(meta, &ordered, &starts));
+    if javafo_compatible {
+        // JaVaFo 2.x explicitly documents XXS scoring records. The W/D
+        // shortcuts cover color-specific played results, forfeit wins, and
+        // requested full/half-point byes; PAB is separate because arbiters
+        // may configure the pairing-allocated bye independently.
+        lines.push(format!("XXS  W={}", format_points(win_points)));
+        lines.push(format!("XXS  D={}", format_points(draw_points)));
+        lines.push(format!("XXS  PAB={}", format_points(meta.admin.bye_points)));
+    } else {
+        // bbpPairings cannot reliably infer non-standard scales and needs an
+        // explicit pairing-allocated-bye value when it differs from a win.
+        lines.push(format!("BBW  {}", format_points(win_points)));
+        lines.push(format!("BBD  {}", format_points(draw_points)));
+        lines.push(format!("BBU  {}", format_points(meta.admin.bye_points)));
+    }
+    lines.extend(baku_lines(meta, win_points, draw_points, &ordered, &starts));
 
     for (index, p) in ordered.iter().enumerate() {
         let player = &p.player;
@@ -283,10 +371,10 @@ pub fn pairing_trfx(
 
         for round in 1..target_round {
             let game = p.games.iter().find(|g| g.round == round);
-            line.push_str(&round_block(game, &starts, javafo_compatible));
+            line.push_str(&round_block(game, &starts, win_points, draw_points));
         }
         if unavailable.contains(&player.id) {
-            line.push_str("  0000 - -");
+            line.push_str("  0000 - Z");
         } else {
             line.push_str("          ");
         }
@@ -295,7 +383,7 @@ pub fn pairing_trfx(
 
     let mut out = lines.join("\r\n");
     out.push_str("\r\n");
-    out
+    Ok(out)
 }
 
 /// Parse the simple pairing-list output shared by JaVaFo and bbpPairings and
@@ -306,17 +394,29 @@ pub fn parse_pairing_output(
     round: u32,
 ) -> Result<Vec<Pairing>> {
     let reverse: HashMap<usize, i64> = starts.iter().map(|(id, start)| (*start, *id)).collect();
-    let mut lines = output
+    let lines: Vec<&str> = output
         .lines()
         .map(str::trim)
-        .filter(|line| !line.is_empty());
+        .filter(|line| !line.is_empty())
+        .collect();
     let count: usize = lines
-        .next()
+        .first()
         .ok_or_else(|| anyhow::anyhow!("pairing engine produced an empty output file"))?
         .parse()
         .context("pairing engine output count is not numeric")?;
+    let pairing_lines = &lines[1..];
+    if pairing_lines.len() != count {
+        bail!(
+            "pairing engine promised {} pairs but produced {}",
+            count,
+            pairing_lines.len()
+        );
+    }
+
     let mut pairs = Vec::new();
-    for line in lines.take(count) {
+    let mut used = HashSet::new();
+    let mut byes = 0_usize;
+    for line in pairing_lines {
         let mut columns = line.split_whitespace();
         let white_start: usize = columns
             .next()
@@ -328,12 +428,32 @@ pub fn parse_pairing_output(
             .ok_or_else(|| anyhow::anyhow!("malformed pairing line '{line}'"))?
             .parse()
             .with_context(|| format!("invalid black pairing number in '{line}'"))?;
+        if columns.next().is_some() {
+            bail!("malformed pairing line '{line}': unexpected extra columns");
+        }
+        if white_start == 0 {
+            bail!("engine returned zero as the white player number");
+        }
+        if white_start == black_start {
+            bail!("engine returned self-pairing for player number {white_start}");
+        }
+        if !used.insert(white_start) {
+            bail!("engine paired player number {white_start} more than once");
+        }
+        if black_start != 0 && !used.insert(black_start) {
+            bail!("engine paired player number {black_start} more than once");
+        }
+
         let white_id = reverse
             .get(&white_start)
             .copied()
             .with_context(|| format!("engine returned unknown player number {white_start}"))?;
         let black_id =
             if black_start == 0 {
+                byes += 1;
+                if byes > 1 {
+                    bail!("engine returned more than one pairing-allocated bye");
+                }
                 None
             } else {
                 Some(reverse.get(&black_start).copied().with_context(|| {
@@ -349,30 +469,102 @@ pub fn parse_pairing_output(
             group: None,
         });
     }
-    if pairs.len() != count {
-        bail!(
-            "pairing engine promised {} pairs but produced {}",
-            count,
-            pairs.len()
-        );
-    }
     Ok(pairs)
 }
 
-fn temp_path(stem: &str, extension: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    std::env::temp_dir().join(format!(
-        "openswissmanager-{stem}-{}-{nanos}.{extension}",
-        std::process::id()
-    ))
+#[cfg(not(target_arch = "wasm32"))]
+struct PairingWorkDir(PathBuf);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for PairingWorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn pairing_work_dir() -> Result<PairingWorkDir> {
+    for _ in 0..100 {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!(
+            "openswissmanager-pairing-{}-{nanos}",
+            std::process::id()
+        ));
+        match std::fs::create_dir(&path) {
+            Ok(()) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let mut permissions = std::fs::metadata(&path)
+                        .with_context(|| {
+                            format!("read pairing workspace permissions {}", path.display())
+                        })?
+                        .permissions();
+                    permissions.set_mode(0o700);
+                    std::fs::set_permissions(&path, permissions)
+                        .with_context(|| format!("secure pairing workspace {}", path.display()))?;
+                }
+                return Ok(PairingWorkDir(path));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("create pairing workspace {}", path.display()));
+            }
+        }
+    }
+    bail!("could not allocate a unique temporary pairing workspace");
+}
+
+/// Validate that an external pairing list covers exactly the players who were
+/// available to the engine. Structural parsing already rejects duplicates and
+/// unknown numbers; this additional check catches incomplete output that still
+/// has internally consistent white/black rows.
+#[cfg(not(target_arch = "wasm32"))]
+fn validate_pairing_coverage(
+    pairings: &[Pairing],
+    players: &[TournamentPlayer],
+    unavailable: &HashSet<i64>,
+) -> Result<()> {
+    let expected: HashSet<i64> = players
+        .iter()
+        .filter(|player| player.player.active && !unavailable.contains(&player.player.id))
+        .map(|player| player.player.id)
+        .collect();
+    let mut seen = HashSet::new();
+    for pairing in pairings {
+        for id in [pairing.white_id, pairing.black_id].into_iter().flatten() {
+            if !expected.contains(&id) {
+                bail!("pairing engine included inactive, unknown, or already assigned player {id}");
+            }
+            if !seen.insert(id) {
+                bail!("pairing engine paired player {id} more than once");
+            }
+        }
+    }
+    let mut missing: Vec<i64> = expected.difference(&seen).copied().collect();
+    missing.sort_unstable();
+    if !missing.is_empty() {
+        bail!(
+            "pairing engine omitted available player{} {}",
+            if missing.len() == 1 { "" } else { "s" },
+            missing
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    Ok(())
 }
 
 /// Invoke the configured engine and return pairings in database player ids.
 /// The caller remains responsible for validating round state and persisting
 /// the returned pairings.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn pair_with_external_engine(
     engine: &ExternalPairingEngine,
     meta: &TournamentMeta,
@@ -380,12 +572,13 @@ pub fn pair_with_external_engine(
     target_round: u32,
     unavailable: &HashSet<i64>,
 ) -> Result<Vec<Pairing>> {
-    let input = temp_path("pairing-input", "trfx");
-    let output = temp_path("pairing-output", "txt");
+    let work_dir = pairing_work_dir()?;
+    let input = work_dir.0.join("input.trfx");
+    let output = work_dir.0.join("output.txt");
     let javafo_compatible = matches!(engine, ExternalPairingEngine::JavaFo { .. });
     std::fs::write(
         &input,
-        pairing_trfx(meta, players, target_round, unavailable, javafo_compatible),
+        pairing_trfx(meta, players, target_round, unavailable, javafo_compatible)?,
     )
     .with_context(|| format!("write pairing input {}", input.display()))?;
 
@@ -410,8 +603,6 @@ pub fn pair_with_external_engine(
 
     let stderr = String::from_utf8_lossy(&status.stderr).trim().to_string();
     if !status.status.success() {
-        let _ = std::fs::remove_file(&input);
-        let _ = std::fs::remove_file(&output);
         let detail = if stderr.is_empty() {
             format!("exit status {}", status.status)
         } else {
@@ -427,10 +618,8 @@ pub fn pair_with_external_engine(
             output.display()
         )
     })?;
-    let _ = std::fs::remove_file(&input);
-    let _ = std::fs::remove_file(&output);
     let starts = pairing_numbers(players);
-    parse_pairing_output(&text, &starts, target_round).with_context(|| {
+    let pairings = parse_pairing_output(&text, &starts, target_round).with_context(|| {
         format!(
             "could not parse {} output{}",
             engine.name(),
@@ -440,7 +629,10 @@ pub fn pair_with_external_engine(
                 format!(" (engine stderr: {stderr})")
             }
         )
-    })
+    })?;
+    validate_pairing_coverage(&pairings, players, unavailable)
+        .with_context(|| format!("{} produced inconsistent pairings", engine.name()))?;
+    Ok(pairings)
 }
 
 #[cfg(test)]
@@ -485,6 +677,187 @@ mod tests {
     }
 
     #[test]
+    fn output_rejects_inconsistent_pairing_lists() {
+        let players = vec![
+            player(10, 1, 2600, 0.0),
+            player(20, 2, 2500, 0.0),
+            player(30, 3, 2400, 0.0),
+        ];
+        let starts = pairing_numbers(&players);
+        for (output, expected) in [
+            ("1\n1 2\n2 3\n", "promised 1 pairs but produced 2"),
+            ("2\n1 2\n1 3\n", "more than once"),
+            ("1\n1 1\n", "self-pairing"),
+            ("2\n1 0\n2 0\n", "more than one pairing-allocated bye"),
+            ("1\n1 2 extra\n", "unexpected extra columns"),
+        ] {
+            let error = parse_pairing_output(output, &starts, 1).unwrap_err();
+            assert!(
+                error.to_string().contains(expected),
+                "expected '{expected}' in {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn pairing_trfx_preserves_acceleration_bye_and_forfeit_history() {
+        let mut players: Vec<_> = (1..=6)
+            .map(|id| player(id, id, 2700 - id * 100, 0.0))
+            .collect();
+        players[0].games.push(GameRecord {
+            round: 1,
+            opponent_id: 2,
+            opponent_name: "Player 2".into(),
+            color: Color::White,
+            points: 1.0,
+            kind: GameResultKind::WhiteForfeitWin,
+            bye_type: None,
+            moves: None,
+            board_games: Vec::new(),
+        });
+        players[1].games.push(GameRecord {
+            round: 1,
+            opponent_id: 1,
+            opponent_name: "Player 1".into(),
+            color: Color::Black,
+            points: 0.0,
+            kind: GameResultKind::WhiteForfeitWin,
+            bye_type: None,
+            moves: None,
+            board_games: Vec::new(),
+        });
+        players[5].games.push(GameRecord {
+            round: 1,
+            opponent_id: -1,
+            opponent_name: "BYE".into(),
+            color: Color::White,
+            points: 0.5,
+            kind: GameResultKind::Played,
+            bye_type: Some(crate::types::ByeType::PairingAllocated),
+            moves: None,
+            board_games: Vec::new(),
+        });
+        let mut meta = TournamentMeta::new("Baku Cup", Format::Swiss, 5);
+        meta.acceleration = Acceleration::Baku;
+        meta.admin.bye_points = 0.5;
+        let first = pairing_trfx(&meta, &players, 2, &HashSet::new(), false).unwrap();
+        let second = pairing_trfx(&meta, &players, 2, &HashSet::new(), false).unwrap();
+        assert_eq!(first, second, "TRF(x) interchange must be deterministic");
+        assert!(first.contains("XXA    1"));
+        assert!(first.contains("  0002 w +"));
+        assert!(first.contains("  0001 b -"));
+        assert!(first.contains("BBU  0.5"));
+        assert!(first.contains("  0000 - U"));
+        let xxa = first.lines().find(|line| line.starts_with("XXA")).unwrap();
+        assert_eq!(&xxa[9..13], " 1.0");
+    }
+
+    fn bye_game(round: u32, points: f64, bye_type: crate::types::ByeType) -> GameRecord {
+        GameRecord {
+            round,
+            opponent_id: -1,
+            opponent_name: "BYE".into(),
+            color: Color::White,
+            points,
+            kind: GameResultKind::Played,
+            bye_type: Some(bye_type),
+            moves: None,
+            board_games: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn pairing_trfx_serializes_nonstandard_scoring_and_acceleration_scale() {
+        let mut players: Vec<_> = (1..=2)
+            .map(|id| player(id, id, 2600 - id * 100, 0.0))
+            .collect();
+        players[0].games.push(GameRecord {
+            round: 1,
+            opponent_id: 2,
+            opponent_name: "Player 2".into(),
+            color: Color::White,
+            points: 3.0,
+            kind: GameResultKind::Played,
+            bye_type: None,
+            moves: None,
+            board_games: Vec::new(),
+        });
+        players[1].games.push(GameRecord {
+            round: 1,
+            opponent_id: 1,
+            opponent_name: "Player 1".into(),
+            color: Color::Black,
+            points: 0.0,
+            kind: GameResultKind::Played,
+            bye_type: None,
+            moves: None,
+            board_games: Vec::new(),
+        });
+        let mut meta = TournamentMeta::new("Three Point Cup", Format::Swiss, 5);
+        meta.acceleration = Acceleration::Baku;
+        meta.admin.tiebreak_rules.win_points = Some(3.0);
+        meta.admin.tiebreak_rules.draw_points = Some(1.5);
+        let trf = pairing_trfx(&meta, &players, 2, &HashSet::new(), false).unwrap();
+        assert!(trf.contains("BBW  3.0\r\n"));
+        assert!(trf.contains("BBD  1.5\r\n"));
+        assert!(trf.contains("  0002 w 1"));
+        assert!(trf.contains("  0001 b 0"));
+        let xxa = trf.lines().find(|line| line.starts_with("XXA")).unwrap();
+        assert!(xxa.contains(" 3.0"), "acceleration uses win scale: {xxa}");
+        assert!(xxa.contains(" 1.5"), "acceleration uses draw scale: {xxa}");
+    }
+
+    #[test]
+    fn pairing_trfx_javafo_dialect_uses_xxs_and_exact_bye_codes() {
+        let mut players: Vec<_> = (1..=5)
+            .map(|id| player(id, id, 2600 - id * 100, 0.0))
+            .collect();
+        players[0]
+            .games
+            .push(bye_game(1, 0.5, crate::types::ByeType::PairingAllocated));
+        players[1]
+            .games
+            .push(bye_game(1, 1.0, crate::types::ByeType::Requested));
+        players[2]
+            .games
+            .push(bye_game(1, 0.5, crate::types::ByeType::Requested));
+        players[3]
+            .games
+            .push(bye_game(1, 0.0, crate::types::ByeType::Requested));
+        players[4].player.active = false;
+        let meta = TournamentMeta::new("Dialect Cup", Format::Swiss, 3);
+        let unavailable = HashSet::from([5]);
+        let bbp = pairing_trfx(&meta, &players, 2, &unavailable, false).unwrap();
+        let javafo = pairing_trfx(&meta, &players, 2, &unavailable, true).unwrap();
+
+        assert!(bbp.contains("BBW  1.0\r\n"));
+        assert!(!javafo.contains("BBW"));
+        assert!(!javafo.contains("BBD"));
+        assert!(!javafo.contains("BBU"));
+        assert!(javafo.contains("XXS  W=1.0\r\n"));
+        assert!(javafo.contains("XXS  D=0.5\r\n"));
+        assert!(javafo.contains("XXS  PAB=1.0\r\n"));
+        for (index, code) in [(1, 'U'), (2, 'F'), (3, 'H'), (4, 'Z')] {
+            let name = format!("Player {index}");
+            let bbp_line = bbp.lines().find(|line| line.contains(&name)).unwrap();
+            let javafo_line = javafo.lines().find(|line| line.contains(&name)).unwrap();
+            assert!(
+                bbp_line.contains(&format!("  0000 - {code}")),
+                "{name} bbp bye code: {bbp_line}"
+            );
+            assert!(
+                javafo_line.contains(&format!("  0000 - {code}")),
+                "{name} javafo bye code: {javafo_line}"
+            );
+        }
+        let inactive = javafo
+            .lines()
+            .find(|line| line.contains("Player 5"))
+            .unwrap();
+        assert!(inactive.ends_with("  0000 - Z"), "{inactive}");
+    }
+
+    #[test]
     fn pairing_trfx_uses_target_round_and_excludes_unavailable_players() {
         let mut a = player(10, 1, 2600, 1.0);
         let mut b = player(20, 2, 2500, 0.0);
@@ -518,13 +891,50 @@ mod tests {
             2,
             &unavailable,
             false,
-        );
+        )
+        .unwrap();
         assert!(trf.contains("XXR 3"));
         assert!(trf.contains("XXC white1"));
         assert!(trf.contains("  0002 w 1"));
         assert!(trf.contains("  0001 b 0"));
         let b_line = trf.lines().find(|line| line.contains("Player 20")).unwrap();
-        assert!(b_line.ends_with("  0000 - -"));
+        assert!(b_line.ends_with("  0000 - Z"));
+    }
+
+    #[test]
+    fn coverage_validation_rejects_incomplete_or_unavailable_output() {
+        let players = vec![
+            player(10, 1, 2600, 0.0),
+            player(20, 2, 2500, 0.0),
+            player(30, 3, 2400, 0.0),
+        ];
+        let incomplete = vec![Pairing {
+            round: 1,
+            white_id: Some(10),
+            black_id: Some(20),
+            bye: false,
+            bracket: None,
+            group: None,
+        }];
+        let error = validate_pairing_coverage(&incomplete, &players, &HashSet::new())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("omitted available player 30"));
+
+        let unavailable = HashSet::from([30]);
+        validate_pairing_coverage(&incomplete, &players, &unavailable).unwrap();
+        let wrong = vec![Pairing {
+            round: 1,
+            white_id: Some(10),
+            black_id: Some(30),
+            bye: false,
+            bracket: None,
+            group: None,
+        }];
+        let error = validate_pairing_coverage(&wrong, &players, &unavailable)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("already assigned player 30"));
     }
 
     #[cfg(unix)]

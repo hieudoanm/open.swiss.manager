@@ -5,15 +5,30 @@
 set -euo pipefail
 
 VERSION="v6.0.0"
+# Commit referenced by the annotated upstream v6.0.0 tag. Verifying the
+# checkout protects the build against a moved or compromised mutable tag.
+EXPECTED_COMMIT="16a000f9811de322b0e835d5643198226165b5a9"
 ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/openswissmanager/bbpPairings"
 BUILD_DIR="$ROOT/src"
 mkdir -p "$ROOT"
 
+verify_commit() {
+  local revision="$1"
+  local commit
+  commit="$(git -C "$BUILD_DIR" rev-parse "$revision")"
+  if [ "$commit" != "$EXPECTED_COMMIT" ]; then
+    echo "bbpPairings source commit mismatch: expected $EXPECTED_COMMIT for $VERSION, got $commit" >&2
+    exit 1
+  fi
+}
+
 if [ ! -d "$BUILD_DIR/.git" ]; then
   rm -rf "$BUILD_DIR"
   git clone --depth 1 --branch "$VERSION" https://github.com/BieremaBoyzProgramming/bbpPairings "$BUILD_DIR"
+  verify_commit 'HEAD^{commit}'
 else
   git -C "$BUILD_DIR" fetch --depth 1 origin "refs/tags/$VERSION"
+  verify_commit 'FETCH_HEAD^{commit}'
   git -C "$BUILD_DIR" checkout -q FETCH_HEAD
 fi
 

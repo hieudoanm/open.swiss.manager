@@ -27,6 +27,12 @@ const ALL_TIEBREAKERS: Tiebreaker[] = [
   'games_played',
   'additional_points',
   'rank_correction',
+  'fore_buchholz',
+  'koya',
+  'perfect_performance',
+  'average_opponent_performance',
+  'average_perfect_opponent_performance',
+  'match_points',
 ];
 
 const tbKeys: Record<Tiebreaker, I18nKey> = {
@@ -54,6 +60,12 @@ const tbKeys: Record<Tiebreaker, I18nKey> = {
   games_played: 'tb.gamesPlayed',
   additional_points: 'tb.additionalPoints',
   rank_correction: 'tb.rankCorrection',
+  fore_buchholz: 'tb.foreBuchholz',
+  koya: 'tb.koya',
+  perfect_performance: 'tb.perfectPerformance',
+  average_opponent_performance: 'tb.averageOpponentPerformance',
+  average_perfect_opponent_performance: 'tb.averagePerfectOpponentPerformance',
+  match_points: 'tb.matchPoints',
 };
 
 interface TiebreakerListProps {

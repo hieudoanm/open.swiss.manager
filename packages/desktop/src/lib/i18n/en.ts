@@ -384,6 +384,13 @@ export const en = {
   'tb.gamesPlayed': 'Games played',
   'tb.additionalPoints': 'Additional points',
   'tb.rankCorrection': 'Rank correction',
+  'tb.foreBuchholz': 'Fore Buchholz',
+  'tb.koya': 'Koya system',
+  'tb.perfectPerformance': 'Perfect tournament performance',
+  'tb.averageOpponentPerformance': 'Average opponent performance',
+  'tb.averagePerfectOpponentPerformance':
+    'Average perfect opponent performance',
+  'tb.matchPoints': 'Match points',
   'score.standard': 'Standard',
   'score.sets': 'Games (match points)',
   'profile.recentMatches': 'Recent Matches',

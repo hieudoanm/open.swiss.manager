@@ -30,6 +30,12 @@ const tbI18n: Record<Tiebreaker, I18nKey> = {
   games_played: 'tb.gamesPlayed',
   additional_points: 'tb.additionalPoints',
   rank_correction: 'tb.rankCorrection',
+  fore_buchholz: 'tb.foreBuchholz',
+  koya: 'tb.koya',
+  perfect_performance: 'tb.perfectPerformance',
+  average_opponent_performance: 'tb.averageOpponentPerformance',
+  average_perfect_opponent_performance: 'tb.averagePerfectOpponentPerformance',
+  match_points: 'tb.matchPoints',
 };
 
 interface OverviewViewProps {

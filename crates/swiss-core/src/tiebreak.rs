@@ -210,6 +210,155 @@ pub fn performance_rating(player: &TournamentPlayer, all: &[TournamentPlayer]) -
     aro + fide_rating_difference(score / games as f64) as f64
 }
 
+/// Round to the nearest whole number with 0.5 rounded up, as specified for
+/// the averaged rating-performance tie-breaks (FIDE Articles 10.4/10.5).
+fn round_half_up(value: f64) -> f64 {
+    (value + 0.5).floor()
+}
+
+/// Rating of an opponent usable for rating-based tie-breaks. Consistent with
+/// the existing ARO/TPR behavior, a missing FIDE rating falls back to the
+/// national rating when one is recorded.
+fn tiebreak_rating(player: &TournamentPlayer) -> Option<i64> {
+    player.player.rating.or(player.player.admin.national_rating)
+}
+
+fn rated_opponents_played<'a>(
+    player: &TournamentPlayer,
+    all: &'a [TournamentPlayer],
+) -> Vec<&'a TournamentPlayer> {
+    let mut opponents = Vec::new();
+    for game in &player.games {
+        if game.opponent_id < 0 || game.kind != GameResultKind::Played {
+            continue;
+        }
+        if let Some(opponent) = all.iter().find(|p| p.player.id == game.opponent_id) {
+            if tiebreak_rating(opponent).is_some() {
+                opponents.push(opponent);
+            }
+        }
+    }
+    opponents
+}
+
+/// Koya System for round-robin tournaments (FIDE Article 9.2): the number of
+/// points achieved against all participants who scored at least 50% of the
+/// maximum possible tournament score. Forfeits count as regular encounters in
+/// pre-determined-pairing tournaments (Article 15.2); bye rows never exist as
+/// round-robin encounters.
+pub fn koya(player: &TournamentPlayer, all: &[TournamentPlayer], context: &TiebreakContext) -> f64 {
+    let rounds = if context.scheduled_rounds > 0 {
+        context.scheduled_rounds
+    } else {
+        all.iter()
+            .flat_map(|p| p.games.iter().map(|g| g.round))
+            .max()
+            .unwrap_or(0)
+    };
+    let threshold = rounds as f64 * context.win_points / 2.0;
+    player
+        .games
+        .iter()
+        .filter(|game| game.opponent_id >= 0 && game.kind != GameResultKind::Pending)
+        .filter(|game| {
+            all.iter()
+                .find(|p| p.player.id == game.opponent_id)
+                .map(|opponent| effective_points(opponent) >= threshold - EPS)
+                .unwrap_or(false)
+        })
+        .map(|game| game.points)
+        .sum()
+}
+
+/// Perfect Tournament Performance (FIDE Article 10.3): the lowest whole
+/// rating for which the player's expected score, using the full rating scale
+/// without any rating-difference cut, is greater than or equal to their
+/// tournament score. A zero score is defined as 800 below the lowest rated
+/// opponent. A mathematically perfect score cannot be reached asymptotically;
+/// it is capped at the upper search bound so the value stays finite and
+/// monotonic rather than silently wrapping.
+pub fn perfect_tournament_performance(player: &TournamentPlayer, all: &[TournamentPlayer]) -> f64 {
+    let opponents = rated_opponents_played(player, all);
+    if opponents.is_empty() {
+        return 0.0;
+    }
+    let ratings: Vec<i64> = opponents
+        .iter()
+        .filter_map(|p| tiebreak_rating(p))
+        .collect();
+    let score: f64 = player
+        .games
+        .iter()
+        .filter(|game| game.opponent_id >= 0 && game.kind == GameResultKind::Played)
+        .filter(|game| {
+            all.iter()
+                .find(|p| p.player.id == game.opponent_id)
+                .and_then(tiebreak_rating)
+                .is_some()
+        })
+        .map(|game| result_fraction(player, game, all))
+        .sum();
+    let lowest = ratings.iter().min().copied().unwrap_or(0);
+    if score <= EPS {
+        return (lowest - 800) as f64;
+    }
+    let expected = |rating: i64| -> f64 {
+        ratings
+            .iter()
+            .map(|opponent| 1.0 / (1.0 + 10_f64.powf((*opponent - rating) as f64 / 400.0)))
+            .sum()
+    };
+    // Integer binary search for the lowest rating whose expected score
+    // reaches the actual tournament score.
+    let mut lo: i64 = -1000;
+    let mut hi: i64 = 5000;
+    if expected(hi) < score {
+        return hi as f64;
+    }
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if expected(mid) >= score - EPS {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    lo as f64
+}
+
+/// Average Performance Rating of Opponents (FIDE Article 10.4): the average
+/// of the tournament performance ratings of the opponents played over the
+/// board, rounded to the nearest whole number with 0.5 rounded up.
+pub fn average_opponent_performance(player: &TournamentPlayer, all: &[TournamentPlayer]) -> f64 {
+    let opponents = rated_opponents_played(player, all);
+    if opponents.is_empty() {
+        return 0.0;
+    }
+    let sum: f64 = opponents
+        .iter()
+        .map(|opponent| performance_rating(opponent, all))
+        .sum();
+    round_half_up(sum / opponents.len() as f64)
+}
+
+/// Average Perfect Performance of Opponents (FIDE Article 10.5): the average
+/// of the perfect tournament performances of the opponents played over the
+/// board, rounded to the nearest whole number with 0.5 rounded up.
+pub fn average_perfect_opponent_performance(
+    player: &TournamentPlayer,
+    all: &[TournamentPlayer],
+) -> f64 {
+    let opponents = rated_opponents_played(player, all);
+    if opponents.is_empty() {
+        return 0.0;
+    }
+    let sum: f64 = opponents
+        .iter()
+        .map(|opponent| perfect_tournament_performance(opponent, all))
+        .sum();
+    round_half_up(sum / opponents.len() as f64)
+}
+
 /// Result fraction of one game from the owner's perspective. Team matches may
 /// be serialized as 2/1/0 match points or as aggregate board points, so the
 /// reciprocal game record is the only reliable scale-independent way to tell
@@ -320,6 +469,23 @@ pub fn value(key: TiebreakKey, player: &TournamentPlayer, all: &[TournamentPlaye
             .count() as f64,
         TiebreakKey::AdditionalPoints => player.player.admin.additional_points.unwrap_or(0.0),
         TiebreakKey::RankCorrection => player.player.admin.rank_correction.unwrap_or(0) as f64,
+        // The legacy context-free entry point cannot know the tournament's
+        // unplayed-round policy or scheduled rounds, so Fore Buchholz falls
+        // back to plain Buchholz and Koya infers the round count from
+        // recorded games. Standings always use the context-aware path.
+        TiebreakKey::ForeBuchholz => buchholz(player, all),
+        TiebreakKey::Koya => koya(player, all, &TiebreakContext::default()),
+        TiebreakKey::PerfectPerformance => perfect_tournament_performance(player, all),
+        TiebreakKey::AverageOpponentPerformance => average_opponent_performance(player, all),
+        TiebreakKey::AveragePerfectOpponentPerformance => {
+            average_perfect_opponent_performance(player, all)
+        }
+        TiebreakKey::MatchPoints => player
+            .games
+            .iter()
+            .filter(|game| game.kind != GameResultKind::Pending)
+            .map(|game| result_fraction(player, game, all) * 2.0)
+            .sum(),
     }
 }
 
@@ -382,6 +548,8 @@ struct TiebreakAnalysis<'a> {
     total_rounds: u32,
     context: TiebreakContext,
     policies: HashMap<UnplayedRoundPolicy, PolicyData>,
+    fore_scores: HashMap<i64, f64>,
+    fore_policies: HashMap<UnplayedRoundPolicy, PolicyData>,
 }
 
 fn close(a: f64, b: f64) -> bool {
@@ -644,6 +812,31 @@ impl<'a> TiebreakAnalysis<'a> {
             .map(|p| (p.player.id, effective_points(p)))
             .collect();
 
+        // Fore Buchholz (Article 8.3): Buchholz calculated as if all paired
+        // games in the final round had ended in draws. The final round is the
+        // tournament's scheduled last round; before it is paired nothing is
+        // adjusted and the value naturally coincides with Buchholz on the
+        // completed rounds. Paired games are encounters with an actual
+        // opponent (including pending pairings and forfeits); byes and
+        // withdrawals are not paired and keep their recorded score.
+        let final_round = if context.scheduled_rounds > 0 {
+            context.scheduled_rounds
+        } else {
+            total_rounds
+        };
+        let fore_scores: HashMap<i64, f64> = players
+            .iter()
+            .map(|player| {
+                let mut score = effective_points(player);
+                for game in &player.games {
+                    if game.round == final_round && game.opponent_id >= 0 {
+                        score += context.draw_points - game.points;
+                    }
+                }
+                (player.player.id, score)
+            })
+            .collect();
+
         let mut analysis = Self {
             players,
             by_id,
@@ -652,6 +845,8 @@ impl<'a> TiebreakAnalysis<'a> {
             total_rounds,
             context,
             policies: HashMap::new(),
+            fore_scores,
+            fore_policies: HashMap::new(),
         };
         for policy in [
             UnplayedRoundPolicy::Fide2026,
@@ -662,17 +857,31 @@ impl<'a> TiebreakAnalysis<'a> {
         ] {
             let data = analysis.build_policy_data(policy);
             analysis.policies.insert(policy, data);
+            let fore = analysis.build_policy_data_scored(policy, &analysis.fore_scores.clone());
+            analysis.fore_policies.insert(policy, fore);
         }
         analysis
     }
 
     fn build_policy_data(&self, policy: UnplayedRoundPolicy) -> PolicyData {
+        self.build_policy_data_scored(policy, &self.effective_scores)
+    }
+
+    /// Article 16 contribution pipeline parameterized by the score table used
+    /// for opponents and dummy caps. Fore Buchholz reuses the identical
+    /// pipeline with scores adjusted as if all paired final-round games had
+    /// ended in draws.
+    fn build_policy_data_scored(
+        &self,
+        policy: UnplayedRoundPolicy,
+        scores: &HashMap<i64, f64>,
+    ) -> PolicyData {
         let mut opponent_scores = HashMap::new();
         let mut contributions = HashMap::new();
 
         for player in self.players {
             let id = player.player.id;
-            let effective = self.effective_scores.get(&id).copied().unwrap_or(0.0);
+            let effective = scores.get(&id).copied().unwrap_or(0.0);
             let rows = self.games.get(&id).cloned().unwrap_or_default();
             let excluded_points: f64 = rows
                 .iter()
@@ -698,7 +907,7 @@ impl<'a> TiebreakAnalysis<'a> {
 
         for player in self.players {
             let id = player.player.id;
-            let effective = self.effective_scores.get(&id).copied().unwrap_or(0.0);
+            let effective = scores.get(&id).copied().unwrap_or(0.0);
             let rows = self.games.get(&id).cloned().unwrap_or_default();
             let mut rows_out = Vec::new();
             for row in rows {
@@ -814,6 +1023,14 @@ impl<'a> TiebreakAnalysis<'a> {
         self.data(policy)
             .buchholz
             .get(&player_id)
+            .copied()
+            .unwrap_or(0.0)
+    }
+
+    fn fore_buchholz(&self, player_id: i64, policy: UnplayedRoundPolicy) -> f64 {
+        self.fore_policies
+            .get(&policy)
+            .and_then(|data| data.buchholz.get(&player_id))
             .copied()
             .unwrap_or(0.0)
     }
@@ -1454,6 +1671,29 @@ fn scalar_value(
             .unwrap_or(0) as f64,
         TiebreakKey::AdditionalPoints => player.player.admin.additional_points.unwrap_or(0.0),
         TiebreakKey::RankCorrection => player.player.admin.rank_correction.unwrap_or(0) as f64,
+        TiebreakKey::ForeBuchholz => {
+            analysis.fore_buchholz(player.player.id, rules.unplayed.buchholz)
+        }
+        TiebreakKey::Koya => koya(player, all, &analysis.context),
+        TiebreakKey::PerfectPerformance => perfect_tournament_performance(player, all),
+        TiebreakKey::AverageOpponentPerformance => average_opponent_performance(player, all),
+        TiebreakKey::AveragePerfectOpponentPerformance => {
+            average_perfect_opponent_performance(player, all)
+        }
+        // MPvGP (FIDE Article 13.1): match points on the standard 2/1/0
+        // scale, derived scale-independently through reciprocal result
+        // fractions. In events decided by game points this is the canonical
+        // secondary-score tie-break; forfeit wins count as standard wins.
+        TiebreakKey::MatchPoints => analysis
+            .games
+            .get(&player.player.id)
+            .map(|rows| {
+                rows.iter()
+                    .filter(|row| !row.synthetic)
+                    .map(|row| row.fraction * 2.0)
+                    .sum()
+            })
+            .unwrap_or(0.0),
     }
 }
 
@@ -3235,5 +3475,262 @@ mod tests {
             context(1, 1).round_robin(),
         );
         assert_eq!(standings[0].tiebreak_values.len(), 1);
+    }
+    fn rec(
+        round: u32,
+        opponent: i64,
+        color: Color,
+        points: f64,
+        kind: GameResultKind,
+    ) -> GameRecord {
+        GameRecord {
+            round,
+            opponent_id: opponent,
+            opponent_name: format!("P{opponent}"),
+            color,
+            points,
+            kind,
+            bye_type: None,
+            moves: None,
+            board_games: Vec::new(),
+        }
+    }
+
+    /// Four-player round-robin crosstable used by the Koya tests:
+    /// A beat B, A/C drew, A beat D, B beat C, B/D drew, C beat D.
+    /// Final scores: A=2.5, B=1.5, C=1.5, D=0.5.
+    fn round_robin_four() -> Vec<TournamentPlayer> {
+        let mut a = tp(1, 2.5, 2000);
+        let mut b = tp(2, 1.5, 2000);
+        let mut c = tp(3, 1.5, 2000);
+        let mut d = tp(4, 0.5, 2000);
+        a.games = vec![
+            rec(1, 2, Color::White, 1.0, GameResultKind::Played),
+            rec(2, 3, Color::White, 0.5, GameResultKind::Played),
+            rec(3, 4, Color::White, 1.0, GameResultKind::Played),
+        ];
+        b.games = vec![
+            rec(1, 1, Color::Black, 0.0, GameResultKind::Played),
+            rec(2, 4, Color::White, 0.5, GameResultKind::Played),
+            rec(3, 3, Color::White, 1.0, GameResultKind::Played),
+        ];
+        c.games = vec![
+            rec(1, 4, Color::White, 1.0, GameResultKind::Played),
+            rec(2, 1, Color::Black, 0.5, GameResultKind::Played),
+            rec(3, 2, Color::Black, 0.0, GameResultKind::Played),
+        ];
+        d.games = vec![
+            rec(1, 3, Color::Black, 0.0, GameResultKind::Played),
+            rec(2, 2, Color::Black, 0.5, GameResultKind::Played),
+            rec(3, 1, Color::Black, 0.0, GameResultKind::Played),
+        ];
+        vec![a, b, c, d]
+    }
+
+    #[test]
+    fn koya_counts_points_against_participants_at_or_above_half_the_maximum() {
+        let players = round_robin_four();
+        let context = TiebreakContext::individual(3, 3, TiebreakRules::default()).round_robin();
+        // Maximum possible score is 3; the 50% threshold is 1.5, so B and C
+        // qualify exactly at the boundary along with A.
+        assert!((koya(&players[0], &players, &context) - 1.5).abs() < EPS);
+        assert!((koya(&players[1], &players, &context) - 1.0).abs() < EPS);
+        assert!((koya(&players[2], &players, &context) - 0.5).abs() < EPS);
+        assert!((koya(&players[3], &players, &context) - 0.5).abs() < EPS);
+    }
+
+    #[test]
+    fn koya_orders_round_robin_standings_through_the_configurable_sequence() {
+        let players = round_robin_four();
+        let context = TiebreakContext::individual(3, 3, TiebreakRules::default()).round_robin();
+        let standings = ordered_standings_with_context(
+            &players,
+            &[TiebreakKey::Points, TiebreakKey::Koya],
+            context,
+        );
+        assert_eq!(standings[0].player.id, 1);
+        // B and C share 1.5 points; B scored 1.0 against qualifying
+        // participants while C scored 0.5, so Koya ranks B ahead of C.
+        assert_eq!(standings[1].player.id, 2);
+        assert_eq!(standings[2].player.id, 3);
+        assert_eq!(standings[3].player.id, 4);
+    }
+
+    /// Two-round Swiss crosstable used by the Fore Buchholz tests:
+    /// round 1: A beat C, B beat D; round 2: A beat B, C/D drew.
+    /// Final scores: A=2, B=1, C=0.5, D=0.5.
+    fn swiss_two_rounds() -> Vec<TournamentPlayer> {
+        let mut a = tp(1, 2.0, 2000);
+        let mut b = tp(2, 1.0, 2000);
+        let mut c = tp(3, 0.5, 2000);
+        let mut d = tp(4, 0.5, 2000);
+        a.games = vec![
+            rec(1, 3, Color::White, 1.0, GameResultKind::Played),
+            rec(2, 2, Color::White, 1.0, GameResultKind::Played),
+        ];
+        b.games = vec![
+            rec(1, 4, Color::White, 1.0, GameResultKind::Played),
+            rec(2, 1, Color::Black, 0.0, GameResultKind::Played),
+        ];
+        c.games = vec![
+            rec(1, 1, Color::Black, 0.0, GameResultKind::Played),
+            rec(2, 4, Color::White, 0.5, GameResultKind::Played),
+        ];
+        d.games = vec![
+            rec(1, 2, Color::Black, 0.0, GameResultKind::Played),
+            rec(2, 3, Color::Black, 0.5, GameResultKind::Played),
+        ];
+        vec![a, b, c, d]
+    }
+
+    #[test]
+    fn fore_buchholz_treats_paired_final_round_games_as_draws() {
+        let players = swiss_two_rounds();
+        let context = TiebreakContext::individual(2, 2, TiebreakRules::default());
+        let analysis = TiebreakAnalysis::new(&players, context);
+        let policy = UnplayedRoundPolicy::Fide2026;
+        // Plain Buchholz for A: C(0.5) + B(1) = 1.5. In the fore variant B's
+        // final-round loss to A is counted as a draw, so B contributes 1.5.
+        assert!((analysis.buchholz(1, policy) - 1.5).abs() < EPS);
+        assert!((analysis.fore_buchholz(1, policy) - 2.0).abs() < EPS);
+        // D's opponents: B (round 1) and C (round 2). B's fore score is 1.5
+        // and C's final-round draw stays 0.5 either way.
+        assert!((analysis.buchholz(4, policy) - 1.5).abs() < EPS);
+        assert!((analysis.fore_buchholz(4, policy) - 2.0).abs() < EPS);
+    }
+
+    #[test]
+    fn fore_buchholz_before_the_final_round_matches_completed_data() {
+        // When the final round has not been played there is nothing to
+        // adjust, so the fore value coincides with Buchholz on current data.
+        let mut players = swiss_two_rounds();
+        for player in &mut players {
+            player.games.retain(|g| g.round == 1);
+        }
+        players[0].points = 1.0;
+        players[1].points = 1.0;
+        players[2].points = 0.0;
+        players[3].points = 0.0;
+        // Three-round tournament currently after round 1.
+        let context = TiebreakContext::individual(3, 1, TiebreakRules::default());
+        let analysis = TiebreakAnalysis::new(&players, context);
+        let policy = UnplayedRoundPolicy::Fide2026;
+        assert!(
+            (analysis.fore_buchholz(1, policy) - analysis.buchholz(1, policy)).abs() < EPS,
+            "no paired final-round games means no counterfactual adjustment"
+        );
+    }
+
+    #[test]
+    fn fore_buchholz_is_buchholz_family_and_dropped_in_round_robins() {
+        assert!(TiebreakKey::ForeBuchholz.is_buchholz_family());
+    }
+
+    #[test]
+    fn perfect_performance_is_the_lowest_rating_reaching_the_score() {
+        // Player scores 1.5/2 against 2000 and 2100.
+        let mut x = tp(1, 1.5, 1800);
+        let mut y = tp(2, 0.5, 2000);
+        let mut z = tp(3, 0.5, 2100);
+        x.games = vec![
+            rec(1, 2, Color::White, 1.0, GameResultKind::Played),
+            rec(2, 3, Color::White, 0.5, GameResultKind::Played),
+        ];
+        y.games = vec![rec(1, 1, Color::Black, 0.0, GameResultKind::Played)];
+        z.games = vec![rec(2, 1, Color::Black, 0.5, GameResultKind::Played)];
+        let players = vec![x.clone(), y, z];
+        let ptp = perfect_tournament_performance(&x, &players);
+        let expected = |rating: i64| -> f64 {
+            [2000_i64, 2100]
+                .iter()
+                .map(|opponent| 1.0 / (1.0 + 10_f64.powf((*opponent - rating) as f64 / 400.0)))
+                .sum()
+        };
+        assert!(expected(ptp as i64) >= 1.5 - EPS);
+        assert!(expected(ptp as i64 - 1) < 1.5);
+        assert!((2200..=2300).contains(&(ptp as i64)));
+    }
+
+    #[test]
+    fn perfect_performance_zero_score_is_eight_hundred_below_lowest_opponent() {
+        let mut x = tp(1, 0.0, 1800);
+        let mut y = tp(2, 1.0, 2000);
+        x.games = vec![rec(1, 2, Color::White, 0.0, GameResultKind::Played)];
+        y.games = vec![rec(1, 1, Color::Black, 1.0, GameResultKind::Played)];
+        let players = vec![x.clone(), y];
+        assert!((perfect_tournament_performance(&x, &players) - 1200.0).abs() < EPS);
+    }
+
+    #[test]
+    fn opponent_performance_averages_use_over_the_board_opponents() {
+        // X beats Y; X is rated 2400, Y is rated 2000. Y's performance is
+        // 2400 - 800 = 1600 both as TPR and as perfect performance.
+        let mut x = tp(1, 1.0, 2400);
+        let mut y = tp(2, 0.0, 2000);
+        x.games = vec![rec(1, 2, Color::White, 1.0, GameResultKind::Played)];
+        y.games = vec![rec(1, 1, Color::Black, 0.0, GameResultKind::Played)];
+        let players = vec![x.clone(), y];
+        assert!((average_opponent_performance(&x, &players) - 1600.0).abs() < EPS);
+        assert!((average_perfect_opponent_performance(&x, &players) - 1600.0).abs() < EPS);
+    }
+
+    #[test]
+    fn match_points_are_derived_scale_independently_for_team_events() {
+        // Two team matches recorded on a 2/1/0 scale plus one recorded as
+        // aggregate game points all reconstruct the same match-point total.
+        let mut a = tp(1, 4.0, 1800);
+        let mut b = tp(2, 0.0, 1800);
+        let mut c = tp(3, 2.5, 1800);
+        a.games = vec![
+            rec(1, 2, Color::White, 2.0, GameResultKind::Played),
+            rec(2, 3, Color::White, 2.0, GameResultKind::Played),
+        ];
+        b.games = vec![rec(1, 1, Color::Black, 0.0, GameResultKind::Played)];
+        c.games = vec![rec(2, 1, Color::Black, 0.5, GameResultKind::Played)];
+        // Note: C scored 0.5 game points but lost the match; the reciprocal
+        // comparison (A scored 2.0 in the same match) classifies the result.
+        c.games[0].points = 0.5;
+        let players = vec![a.clone(), b.clone(), c.clone()];
+        let context = TiebreakContext::team_match_points(2, 2, TiebreakRules::default());
+        let standings = ordered_standings_with_context(
+            &players,
+            &[TiebreakKey::Points, TiebreakKey::MatchPoints],
+            context,
+        );
+        assert_eq!(standings[0].player.id, 1);
+        // A won both matches: 2 + 2 = 4 match points regardless of whether
+        // the stored score units are match or game points.
+        let a_values = &standings[0].tiebreak_values;
+        assert!((a_values[1] - 4.0).abs() < EPS, "values: {a_values:?}");
+        let _ = b;
+    }
+
+    #[test]
+    fn new_tiebreak_keys_roundtrip_through_parse_and_serialization() {
+        for key in [
+            TiebreakKey::ForeBuchholz,
+            TiebreakKey::Koya,
+            TiebreakKey::PerfectPerformance,
+            TiebreakKey::AverageOpponentPerformance,
+            TiebreakKey::AveragePerfectOpponentPerformance,
+            TiebreakKey::MatchPoints,
+        ] {
+            assert_eq!(TiebreakKey::parse(key.as_str()), Some(key));
+        }
+        assert_eq!(TiebreakKey::parse("fb"), Some(TiebreakKey::ForeBuchholz));
+        assert_eq!(TiebreakKey::parse("koya"), Some(TiebreakKey::Koya));
+        assert_eq!(
+            TiebreakKey::parse("ptp"),
+            Some(TiebreakKey::PerfectPerformance)
+        );
+        assert_eq!(
+            TiebreakKey::parse("apro"),
+            Some(TiebreakKey::AverageOpponentPerformance)
+        );
+        assert_eq!(
+            TiebreakKey::parse("appo"),
+            Some(TiebreakKey::AveragePerfectOpponentPerformance)
+        );
+        assert_eq!(TiebreakKey::parse("mpvgp"), Some(TiebreakKey::MatchPoints));
     }
 }

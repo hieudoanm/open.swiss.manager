@@ -372,6 +372,13 @@ export const es: Record<I18nKey, string> = {
   'tb.gamesPlayed': 'Partidas jugadas',
   'tb.additionalPoints': 'Puntos adicionales',
   'tb.rankCorrection': 'Corrección de rango',
+  'tb.foreBuchholz': 'Buchholz anticipado',
+  'tb.koya': 'Sistema Koya',
+  'tb.perfectPerformance': 'Rendimiento perfecto del torneo',
+  'tb.averageOpponentPerformance': 'Rendimiento medio de los rivales',
+  'tb.averagePerfectOpponentPerformance':
+    'Rendimiento perfecto medio de los rivales',
+  'tb.matchPoints': 'Puntos de partido',
   'create.administration': 'Administración',
   'create.sorting': 'Orden inicial por elo',
   'create.sortingInternational': 'Elo internacional',

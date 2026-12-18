@@ -31,6 +31,7 @@ const BUCHHOLZ_FAMILY: readonly Tiebreaker[] = [
   'median_buchholz',
   'average',
   'average_opponent_buchholz',
+  'fore_buchholz',
 ];
 
 export const isRoundRobinFormat = (format: TournamentFormat): boolean =>
@@ -94,6 +95,12 @@ export const tiebreakerLabel: Record<Tiebreaker, string> = {
   games_played: 'Games played',
   additional_points: 'Additional points',
   rank_correction: 'Rank correction',
+  fore_buchholz: 'Fore Buchholz',
+  koya: 'Koya system',
+  perfect_performance: 'Perfect tournament performance',
+  average_opponent_performance: 'Average opponent performance',
+  average_perfect_opponent_performance: 'Average perfect opponent performance',
+  match_points: 'Match points',
 };
 
 export const neededSetWins = (bestOf: BestOf): number => Math.ceil(bestOf / 2);

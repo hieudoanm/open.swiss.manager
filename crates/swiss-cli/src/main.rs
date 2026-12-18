@@ -527,8 +527,25 @@ enum Commands {
         #[arg(long, default_value_t = 25)]
         limit: usize,
     },
+    /// List publicly documented direct rating-list sources as JSON
+    RatingSources,
+    /// Probe remote metadata and installed-version freshness for one source
+    RatingSourceProbe { source: String },
+    /// Download and atomically install the newest version of a documented rating-list source
+    RatingListDownload { source: String },
+    /// Activate/roll back to a retained immutable rating-list version
+    RatingListActivate { list: i64 },
     /// Refresh tournament player metadata from a local rating-list version
-    RatingListUpdate { tournament: i64, list: i64 },
+    RatingListUpdate {
+        tournament: i64,
+        list: i64,
+        /// Print the reviewable update plan without changing players
+        #[arg(long)]
+        preview: bool,
+        /// Permit reviewed replacement of conflicting federation identifiers
+        #[arg(long)]
+        overwrite_identifiers: bool,
+    },
     /// Export the complete offline tournament-state package
     ExportState { tournament: i64 },
     /// Import an offline tournament-state package as a new tournament
@@ -1100,6 +1117,7 @@ fn rating_entry_from_imported(player: &swiss_core::import::ImportedPlayer) -> Ra
         birth_date: player.birth_date.clone(),
         club: player.club.clone(),
         national_id: player.national_id.clone(),
+        chess_results_uid: player.chess_results_uid,
         admin: player.admin.clone(),
         ..Default::default()
     }
@@ -1963,17 +1981,39 @@ fn main() -> Result<()> {
             let id = store.create_rating_list(&name, source.as_deref(), &entries)?;
             println!("imported rating list {} with {} entries", id, entries.len());
         }
+        Commands::RatingSources => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&swiss_core::rating_sources::rating_sources())?
+            );
+        }
+        Commands::RatingSourceProbe { source } => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&swiss_core::rating_download::probe_rating_source(
+                    &store, &source
+                )?)?
+            );
+        }
+        Commands::RatingListDownload { source } => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(
+                    &swiss_core::rating_download::download_and_install_rating_source(
+                        &store, &source
+                    )?
+                )?
+            );
+        }
+        Commands::RatingListActivate { list } => {
+            store.activate_rating_list(list)?;
+            println!("activated rating-list version {}", list);
+        }
         Commands::RatingLists => {
-            for (id, name, source, count, imported_at) in store.rating_lists()? {
-                println!(
-                    "{}	{}	{} entries	{}	{}",
-                    id,
-                    name,
-                    count,
-                    imported_at,
-                    source.unwrap_or_default()
-                );
-            }
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&store.rating_list_infos()?)?
+            );
         }
         Commands::RatingListEntries { list } => {
             println!(
@@ -1995,12 +2035,26 @@ fn main() -> Result<()> {
                 )?)?
             );
         }
-        Commands::RatingListUpdate { tournament, list } => {
-            let count = store.update_players_from_rating_list(tournament, list)?;
-            println!(
-                "updated {} tournament players from rating list {}",
-                count, list
-            );
+        Commands::RatingListUpdate {
+            tournament,
+            list,
+            preview,
+            overwrite_identifiers,
+        } => {
+            let report = store.plan_rating_list_update(tournament, list, overwrite_identifiers)?;
+            if preview {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                let count = store.apply_rating_refresh_report(&report)?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "applied": count,
+                        "summary": report.summary,
+                        "conflicts": report.rows.iter().map(|row| row.conflicts.len()).sum::<usize>(),
+                    }))?
+                );
+            }
         }
         Commands::ExportState { tournament } => {
             let meta = store.tournament_meta(tournament)?;

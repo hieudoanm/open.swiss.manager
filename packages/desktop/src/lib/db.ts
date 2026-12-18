@@ -55,6 +55,46 @@ export interface RatingIdentityLookup {
   name?: string;
 }
 
+/** Ready versions are immutable and retained for rollback, but only the
+ * highest-precedence version of each managed source is authoritative for
+ * search/refresh. Sourceless compatibility/manual lists remain independently
+ * authoritative because they have no managed source identity. */
+const authoritativeRatingListIds = (lists: RatingList[]): Set<string> => {
+  const bySource = new Map<string, RatingList>();
+  for (const list of lists) {
+    const key = list.sourceKey ?? list.provenance?.sourceKey;
+    if (!key) continue;
+    const current = bySource.get(key);
+    if (
+      !current ||
+      list.priority < current.priority ||
+      (list.priority === current.priority &&
+        list.importedAt > current.importedAt)
+    ) {
+      bySource.set(key, list);
+    }
+  }
+  const ids = new Set<string>();
+  for (const list of lists) {
+    const key = list.sourceKey ?? list.provenance?.sourceKey;
+    if (!key || bySource.get(key)?.id === list.id) ids.add(list.id);
+  }
+  return ids;
+};
+
+/** SQL equivalent of authoritativeRatingListIds for managed source versions. */
+const AUTHORITATIVE_LIST_SQL = `(
+  l.source_key IS NULL OR l.source_key='' OR NOT EXISTS (
+    SELECT 1 FROM rating_lists newer
+    WHERE newer.status='ready'
+      AND newer.source_key=l.source_key
+      AND (
+        newer.priority<l.priority OR
+        (newer.priority=l.priority AND newer.imported_at>l.imported_at)
+      )
+  )
+)`;
+
 export interface RatingImportSession {
   listId: string;
   addEntries(entries: RatingLibraryEntry[]): Promise<void>;
@@ -90,6 +130,8 @@ interface Backend {
   beginRatingListImport(input: {
     name: string;
     source?: string;
+    sourceKey?: string;
+    provenance?: RatingList['provenance'];
     importedAt: number;
   }): Promise<RatingImportSession>;
   setRatingListOrder(listIds: string[]): Promise<void>;
@@ -230,6 +272,8 @@ const insertSqlRatingLists = async (
       'entry_count',
       'status',
       'heartbeat_at',
+      'source_key',
+      'provenance_json',
     ],
     lists.map((list) => [
       list.id,
@@ -241,6 +285,8 @@ const insertSqlRatingLists = async (
       list.status,
       (list as RatingList & { heartbeatAt?: number }).heartbeatAt ??
         list.importedAt,
+      list.sourceKey ?? list.provenance?.sourceKey ?? null,
+      list.provenance ? JSON.stringify(list.provenance) : null,
     ]),
     100
   );
@@ -318,9 +364,11 @@ const sqlAllRatingLists = async (
       priority: number;
       entry_count: number;
       status: 'importing' | 'ready';
+      source_key: string | null;
+      provenance_json: string | null;
     }>
   >(
-    `SELECT id,name,source,imported_at,priority,entry_count,status
+    `SELECT id,name,source,imported_at,priority,entry_count,status,source_key,provenance_json
      FROM rating_lists ${includeImporting ? '' : "WHERE status='ready'"}
      ORDER BY priority ASC, imported_at DESC, name ASC`
   );
@@ -332,6 +380,10 @@ const sqlAllRatingLists = async (
     priority: row.priority,
     entryCount: row.entry_count,
     status: row.status,
+    sourceKey: row.source_key ?? undefined,
+    provenance: row.provenance_json
+      ? (JSON.parse(row.provenance_json) as RatingList['provenance'])
+      : undefined,
   }));
 };
 
@@ -642,6 +694,12 @@ const sqlBackend = async (): Promise<Backend> => {
       'ALTER TABLE rating_lists ADD COLUMN heartbeat_at INTEGER NOT NULL DEFAULT 0'
     )
     .catch(() => undefined);
+  await conn
+    .execute('ALTER TABLE rating_lists ADD COLUMN source_key TEXT')
+    .catch(() => undefined);
+  await conn
+    .execute('ALTER TABLE rating_lists ADD COLUMN provenance_json TEXT')
+    .catch(() => undefined);
   await conn.execute(
     `CREATE TABLE IF NOT EXISTS rating_entries(
        id TEXT PRIMARY KEY,
@@ -807,7 +865,7 @@ const sqlBackend = async (): Promise<Backend> => {
       `SELECT e.data
        FROM rating_entries e
        JOIN rating_lists l ON l.id=e.list_id
-       WHERE l.status='ready' ${where.length ? `AND ${where.join(' AND ')}` : ''}
+       WHERE l.status='ready' AND ${AUTHORITATIVE_LIST_SQL} ${where.length ? `AND ${where.join(' AND ')}` : ''}
        ORDER BY ${rankWhens.length ? `CASE ${rankWhens.join(' ')} ELSE 3 END,` : ''}
                 l.priority ASC,
                 COALESCE(e.effective_rating,-1) DESC,
@@ -956,7 +1014,7 @@ const sqlBackend = async (): Promise<Backend> => {
       const result = await conn.select<Array<{ count: number }>>(
         `SELECT COUNT(*) AS count FROM rating_entries e
          JOIN rating_lists l ON l.id=e.list_id
-         WHERE l.status='ready'`
+         WHERE l.status='ready' AND ${AUTHORITATIVE_LIST_SQL}`
       );
       return result[0]?.count ?? 0;
     },
@@ -988,7 +1046,7 @@ const sqlBackend = async (): Promise<Backend> => {
       const result = await conn.select<Array<{ data: string }>>(
         `SELECT e.data FROM rating_entries e
          JOIN rating_lists l ON l.id=e.list_id
-         WHERE l.status='ready' AND (${conditions.join(' OR ')})
+         WHERE l.status='ready' AND ${AUTHORITATIVE_LIST_SQL} AND (${conditions.join(' OR ')})
          ORDER BY l.priority ASC,
                   COALESCE(e.effective_rating,-1) DESC,
                   e.normalized_name ASC`,
@@ -1013,7 +1071,13 @@ const sqlBackend = async (): Promise<Backend> => {
         )
       );
     },
-    beginRatingListImport: async ({ name, source, importedAt }) => {
+    beginRatingListImport: async ({
+      name,
+      source,
+      sourceKey,
+      provenance,
+      importedAt,
+    }) => {
       const release = await sqlRatingImportMutex.acquire();
       const listId = `list-${importedAt.toString(36)}-${Math.random()
         .toString(36)
@@ -1064,6 +1128,8 @@ const sqlBackend = async (): Promise<Backend> => {
             entryCount: 0,
             status: 'importing',
             heartbeatAt: Date.now(),
+            sourceKey,
+            provenance,
           } as RatingList & { heartbeatAt: number },
         ]);
       } catch (error) {
@@ -1755,7 +1821,7 @@ const idbBackend = async (): Promise<Backend> => {
 
       const lists = await idbRatingLists();
       const priority = new Map(lists.map((list) => [list.id, list.priority]));
-      const ready = new Set(lists.map((list) => list.id));
+      const ready = authoritativeRatingListIds(lists);
       const candidates = new Map<string, IndexedRatingLibraryEntry>();
       const add = (entries: IndexedRatingLibraryEntry[]): void => {
         for (const entry of entries) candidates.set(entry.id, entry);
@@ -1862,7 +1928,7 @@ const idbBackend = async (): Promise<Backend> => {
     findRatingEntriesByIdentity: async (identity) => {
       const lists = await idbRatingLists();
       const priority = new Map(lists.map((list) => [list.id, list.priority]));
-      const ready = new Set(lists.map((list) => list.id));
+      const ready = authoritativeRatingListIds(lists);
       const candidates = new Map<string, IndexedRatingLibraryEntry>();
       const add = (entries: IndexedRatingLibraryEntry[]): void => {
         for (const entry of entries) candidates.set(entry.id, entry);
@@ -1919,7 +1985,13 @@ const idbBackend = async (): Promise<Backend> => {
           .map(stripRatingEntryIndex)
       );
     },
-    beginRatingListImport: async ({ name, source, importedAt }) => {
+    beginRatingListImport: async ({
+      name,
+      source,
+      sourceKey,
+      provenance,
+      importedAt,
+    }) => {
       const listId = `list-${importedAt.toString(36)}-${Math.random()
         .toString(36)
         .slice(2, 10)}`;
@@ -1928,6 +2000,8 @@ const idbBackend = async (): Promise<Backend> => {
         id: listId,
         name,
         source,
+        sourceKey,
+        provenance,
         importedAt,
         priority: Number.MAX_SAFE_INTEGER,
         entryCount: 0,
@@ -2153,6 +2227,8 @@ export const db = {
   beginRatingListImport: (input: {
     name: string;
     source?: string;
+    sourceKey?: string;
+    provenance?: RatingList['provenance'];
     importedAt: number;
   }) => backend().then((b) => b.beginRatingListImport(input)),
   setRatingListOrder: (listIds: string[]) =>

@@ -26,7 +26,7 @@ OpenSwissManager is an open-source alternative to [swiss-manager.at](https://swi
 
 - **Tournament formats** — individual and team Swiss, individual and team round-robin, single/double elimination, group-stage + knockout, and multi-leg round-robin scheduling.
 - **Swiss pairing workflow** — exact FIDE Dutch pairing through the external Apache-2.0 bbpPairings engine (or JaVaFo when configured), plus a deterministic built-in Dutch-style fallback with top-half/bottom-half first round, score-group transpositions, downfloat handling, color-preference allocation, repeat-pairing avoidance, forfeit-aware pairing history, configurable round counts up to 23, optional FIDE Baku acceleration, manual pairing overrides, manual byes, withdrawals, and re-entry.
-- **Player/rating-list workflows** — header-based CSV, FIDE-style XML, fixed-width TRF16 player records, and chess-results.com alphabetic XML (including the server `Uid` required for result upload); locally managed immutable rating-list versions with text/ID/federation/rating-range search and tournament-player refresh; metadata for national ratings, K-factor, clubs, player types, board/team numbers, rank corrections, and additional points.
+- **Player/rating-list workflows** — header-based CSV, FIDE-style XML, fixed-width TRF16 player records, and chess-results.com alphabetic XML (including the server `Uid` required for result upload); direct managed downloads of documented FIDE standard/rapid/blitz, ECF, DSB DWZ, and KNSB rating-list sources with provenance, freshness probes, cancellation, immutable retained versions, activation/rollback, indexed text/ID/federation/rating-range search, and previewed tournament-player refresh; metadata for national ratings, K-factor, clubs, player types, board/team numbers, rank corrections, and additional points.
 - **Team events** — team Swiss and team round-robin formats with configurable board counts, structured independent roster-player identities, board-order validation, color-alternating board-level match sheets, played/forfeit board results, optional board movetext, substitution-preserving individual board histories, board-score aggregation, configurable team bye points, and either 2/1/0 match-point or aggregate game-point scoring.
 - **Tournament splitting** — split a seeded participant list into contiguous strength-band or snake-balanced draft section tournaments before play begins.
 - **FIDE reports & exports** — TRF16 fixed-width rating reports (including Baku virtual-point `XXA` records), print-ready text/HTML/Excel-compatible ranking reports with round-by-round result matrices, arbiter pairing sheets and player result slips, PGN export with optional SAN movetext, documented Swiss-Manager player/result XML interchange files, German DSB DWZ XML, English ECF text files, Dutch KNSB fixed-width files, Irish ICU foreign-tournament CSV files, and US Chess draft-2C DBF upload archives.
@@ -186,11 +186,15 @@ Options:
 | `schedule`                  | Show the planned schedule (slots may be unresolved)                                                                           |
 | `set-tournament-admin`      | Replace tournament administration metadata from inline/file JSON                                                              |
 | `set-player-admin`          | Replace player administration metadata from inline/file JSON                                                                  |
+| `rating-sources`            | List the registry of publicly documented managed rating-list sources                                                          |
+| `rating-source-probe`       | Probe remote publication metadata and compare installed-version freshness                                                     |
+| `rating-list-download`      | Download and atomically install the newest version of a documented source                                                     |
+| `rating-list-activate`      | Activate or roll back to a retained immutable rating-list version                                                             |
 | `rating-list-import`        | Install a local/offline rating-list file as an immutable managed version                                                      |
-| `rating-lists`              | List locally installed rating-list versions                                                                                   |
+| `rating-lists`              | List locally installed rating-list versions, activation state, age, and provenance                                            |
 | `rating-list-entries`       | Print entries of one rating-list version as JSON                                                                              |
 | `rating-list-search`        | Search local rating lists by name, FIDE ID, national ID, federation, or inclusive rating range                                |
-| `rating-list-update`        | Refresh tournament player metadata from a local rating-list version                                                           |
+| `rating-list-update`        | Preview or apply identity-safe tournament player metadata refresh from a rating-list version                                  |
 | `export-state`              | Export the complete implementation-neutral offline tournament package                                                         |
 | `import-state`              | Import an offline tournament-state package as a new tournament                                                                |
 | `diff-state`                | Compare local state with an offline package without changing data                                                             |
@@ -263,15 +267,24 @@ swiss-manager report 1 --format pairing-sheet --round 3 --print-template portrai
 
 The CLI accepts either one standalone template JSON object or an exported library containing `templates` and `assignments`; for a library it applies the same precedence as the desktop app (exact report assignment, report-kind/wildcard template, default assignment, then standard). Passing `--print-template` for a non-HTML export is an explicit error rather than a silent no-op.
 
-Local rating-list versions are file-based and offline-first:
+Managed rating-list versions are immutable and offline-first. Documented public sources can be downloaded directly, while manually exported files remain supported:
 
 ```sh
-swiss-manager rating-list-import FIDE players.csv --source FIDE
+swiss-manager rating-sources
+swiss-manager rating-source-probe fide-standard
+swiss-manager rating-list-download fide-standard
 swiss-manager rating-lists
+swiss-manager rating-list-activate 1          # roll back/select a retained version
+swiss-manager rating-list-import FIDE players.csv --source FIDE
 swiss-manager rating-list-search "Carlsen" --limit 10
 swiss-manager rating-list-search "" --min-rating 2200 --max-rating 2600
+swiss-manager rating-list-update 1 1 --preview
 swiss-manager rating-list-update 1 1
 ```
+
+The managed source registry currently covers the official FIDE standard/rapid/blitz ZIPs, the ECF rating API exports, the DSB DWZ player CSV archive, and the KNSB classical/rapid/blitz archives. Every installed version stores source URL, publisher homepage, licence/attribution text, publication metadata, remote validators, byte size, and SHA-256 provenance. Update probes compare strong validators where publishers expose them; the small ECF API payloads are content-fingerprinted because their publication filename does not change when nightly revised ratings change. Downloads use HTTPS, size/type validation, streaming parsing, cancellation, and atomic version activation. A failed or cancelled download is discarded cleanly and older ready versions are never mutated.
+
+Tournament refresh is review-first. Players are matched in strict stages by FIDE ID, national ID, chess-results UID, and finally exact normalized identity; multiple distinct candidates are reported as ambiguous rather than guessed. The preview separates updated, unchanged, ambiguous, and unmatched players. Sparse list fields never erase local corrections, and conflicting federation identifiers are preserved unless the arbiter explicitly enables identifier overwrite after reviewing the conflicts. The desktop modal applies exactly the reviewed rows rather than silently replanning them.
 
 The desktop rating library uses indexed storage rather than scanning serialized JSON rows. In the Tauri SQLite backend, exact FIDE IDs, national IDs, chess-results UIDs, federation/rating filters, exact name keys, and substring trigram postings are indexed; the browser-development IndexedDB fallback uses equivalent object-store indexes. Rating files are read in fixed-size chunks, parsed and written in batches, and staged under an invisible `importing` version until a single atomic commit activates the complete immutable version. Cancellation, parse failure, or storage failure therefore never exposes a partial list version to participants or search. Substring queries of at least three characters use the trigram index; shorter substring queries remain available but use the deliberate scan fallback because dense one/two-character posting lists would make large imports substantially slower.
 
@@ -355,7 +368,7 @@ OpenSwissManager now covers the main tournament-management workflows, but it is 
 
 - Exact FIDE Dutch pairing is available through external bbpPairings/JaVaFo integration in both the CLI and Tauri desktop app. The no-dependency internal fallback remains an approximation and is used only in built-in mode or with a visible automatic-mode warning when neither external engine is installed/configured.
 - chess-results.com round-result upload and public round-result download-back are implemented. Initial publication is automated only for an already prepared compatible XML file because chess-results.com does not publicly document the complete initial-upload schema; OpenSwissManager does not fabricate that schema.
-- Rating-list management is offline/file-based. Direct download/update of live FIDE or national rating-list sources is intentionally outside the current offline implementation.
+- Managed rating-list downloads cover the documented FIDE/ECF/DSB/KNSB endpoints in the source registry. Federations without a stable publicly documented machine-readable endpoint still require manual file import, and publisher terms/rate limits remain the organizer’s responsibility.
 - Desktop localization covers the 33-language swiss-manager.at catalogue plus additional languages (40 total), but translations beyond the core manually maintained dictionaries are machine-assisted drafts and need native chess-administration review.
 - Germany (DWZ XML), England (ECF text), Netherlands (KNSB fixed-width), Ireland (ICU CSV), and FIDE TRF rating data use independent board-level player histories for structured team tournaments. The US Chess exporter currently supports one individual Swiss section only. Other national variants remain unsupported where authoritative current schemas are proprietary or undocumented. Players still need the required federation identifiers, birth data, exact federation-list spellings, state/region codes, club metadata, and manual organizer review before submission.
 - Administrative printing now includes the main Swiss-Manager-style lists and batch output, but it does not reproduce every proprietary print-template customization, visual preview detail, or federation-specific form layout.

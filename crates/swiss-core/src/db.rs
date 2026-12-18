@@ -5,7 +5,7 @@ use crate::schedule::{self, Ctx, ScheduleOpts};
 use crate::tiebreak;
 use crate::types::{
     Acceleration, ByeType, Color, Format, GameRecord, GameResultKind, Pairing, Player,
-    RatingListEntry, Standing, TeamBoardGame, TournamentPlayer,
+    RatingListEntry, RatingListProvenance, Standing, TeamBoardGame, TournamentPlayer,
 };
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
@@ -19,6 +19,19 @@ pub type TournamentInfo = (i64, String, Format, u32, u32);
 
 /// Locally installed rating-list version summary.
 pub type RatingListSummary = (i64, String, Option<String>, usize, String);
+
+/// Complete installed rating-list version metadata, including managed-source
+/// provenance and whether this version is the active representation of its source.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct RatingListInfo {
+    pub id: i64,
+    pub name: String,
+    pub source: Option<String>,
+    pub entry_count: usize,
+    pub imported_at: String,
+    pub active: bool,
+    pub provenance: Option<RatingListProvenance>,
+}
 
 /// (white name, black name or None for bye, result or None if pending)
 pub type RoundRow = (String, Option<String>, Option<String>);
@@ -135,12 +148,14 @@ impl Store {
                UNIQUE(tournament_id, round, white_id));
              CREATE TABLE IF NOT EXISTS rating_lists(
                id INTEGER PRIMARY KEY, name TEXT NOT NULL, source TEXT,
-               imported_at TEXT NOT NULL DEFAULT (datetime('now')));
+               imported_at TEXT NOT NULL DEFAULT (datetime('now')),
+               source_key TEXT, provenance_json TEXT,
+               active INTEGER NOT NULL DEFAULT 1);
              CREATE TABLE IF NOT EXISTS rating_entries(
                id INTEGER PRIMARY KEY, list_id INTEGER NOT NULL,
                name TEXT NOT NULL, title TEXT, rating INTEGER, fide_id INTEGER,
                federation TEXT, sex TEXT, birth_date TEXT, club TEXT,
-               national_id TEXT, admin_json TEXT,
+               national_id TEXT, chess_results_uid INTEGER, admin_json TEXT,
                FOREIGN KEY(list_id) REFERENCES rating_lists(id));
              CREATE INDEX IF NOT EXISTS idx_players_tournament_seed ON players(tournament_id, seed);
              CREATE INDEX IF NOT EXISTS idx_players_lower_name ON players(tournament_id, lower(name));
@@ -173,6 +188,25 @@ impl Store {
             "players",
             "chess_results_uid",
             "chess_results_uid INTEGER",
+        )?;
+        ensure_column(
+            &conn,
+            "rating_entries",
+            "chess_results_uid",
+            "chess_results_uid INTEGER",
+        )?;
+        ensure_column(&conn, "rating_lists", "source_key", "source_key TEXT")?;
+        ensure_column(
+            &conn,
+            "rating_lists",
+            "provenance_json",
+            "provenance_json TEXT",
+        )?;
+        ensure_column(
+            &conn,
+            "rating_lists",
+            "active",
+            "active INTEGER NOT NULL DEFAULT 1",
         )?;
         for (col, ddl) in [
             ("city", "city TEXT"),
@@ -1865,15 +1899,37 @@ impl Store {
         source: Option<&str>,
         entries: &[RatingListEntry],
     ) -> Result<i64> {
-        self.conn.execute(
-            "INSERT INTO rating_lists(name,source) VALUES(?1,?2)",
-            params![name, source],
-        )?;
-        let list_id = self.conn.last_insert_rowid();
-        for entry in entries {
+        self.create_rating_list_iter(name, source, None, entries.iter().cloned())
+    }
+
+    /// Atomically create one immutable version from a fallible lazy entry
+    /// iterator. An iterator error aborts the transaction before commit.
+    pub fn create_rating_list_result_iter<I>(
+        &self,
+        name: &str,
+        source: Option<&str>,
+        provenance: Option<&RatingListProvenance>,
+        entries: I,
+    ) -> Result<i64>
+    where
+        I: IntoIterator<Item = Result<RatingListEntry>>,
+    {
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let result = (|| {
+            let provenance_json = provenance.map(serde_json::to_string).transpose()?;
+            let source_key = provenance.and_then(|item| item.source_key.as_deref());
             self.conn.execute(
-                "INSERT INTO rating_entries(list_id,name,title,rating,fide_id,federation,sex,birth_date,club,national_id,admin_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-                params![
+                "INSERT INTO rating_lists(name,source,source_key,provenance_json,active) VALUES(?1,?2,?3,?4,1)",
+                params![name, source, source_key, provenance_json],
+            )?;
+            let list_id = self.conn.last_insert_rowid();
+            let mut statement = self.conn.prepare(
+                "INSERT INTO rating_entries(list_id,name,title,rating,fide_id,federation,sex,birth_date,club,national_id,chess_results_uid,admin_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            )?;
+            let mut count = 0usize;
+            for item in entries {
+                let entry = item?;
+                statement.execute(params![
                     list_id,
                     entry.name,
                     entry.title,
@@ -1884,11 +1940,71 @@ impl Store {
                     entry.birth_date,
                     entry.club,
                     entry.national_id,
+                    entry.chess_results_uid,
                     serde_json::to_string(&entry.admin).ok()
-                ],
-            )?;
+                ])?;
+                count += 1;
+            }
+            drop(statement);
+            if count == 0 {
+                anyhow::bail!("rating-list source did not contain any importable player rows");
+            }
+            if let Some(source_key) = source_key {
+                self.conn.execute(
+                    "UPDATE rating_lists SET active=0 WHERE source_key=?1 AND id<>?2",
+                    params![source_key, list_id],
+                )?;
+            }
+            self.conn.execute_batch("COMMIT")?;
+            Ok(list_id)
+        })();
+        if result.is_err() {
+            let _ = self.conn.execute_batch("ROLLBACK");
         }
-        Ok(list_id)
+        result
+    }
+
+    /// Atomically create one immutable version from a lazy entry iterator.
+    /// The SQLite transaction is committed only after every row has been
+    /// inserted, so parse/storage failure or process termination cannot expose
+    /// a partial version. Managed-source versions atomically replace the active
+    /// flag of older versions of the same source while retaining those versions
+    /// for rollback and auditability.
+    pub fn create_rating_list_iter<I>(
+        &self,
+        name: &str,
+        source: Option<&str>,
+        provenance: Option<&RatingListProvenance>,
+        entries: I,
+    ) -> Result<i64>
+    where
+        I: IntoIterator<Item = RatingListEntry>,
+    {
+        self.create_rating_list_result_iter(name, source, provenance, entries.into_iter().map(Ok))
+    }
+
+    /// Activate one retained immutable version. For managed sources this is a
+    /// single atomic SQLite statement that simultaneously deactivates the other
+    /// versions of that source. Independent manual lists remain active.
+    pub fn activate_rating_list(&self, list_id: i64) -> Result<()> {
+        let source_key: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT source_key FROM rating_lists WHERE id=?1",
+                params![list_id],
+                |row| row.get(0),
+            )
+            .with_context(|| format!("rating-list version {list_id} does not exist"))?;
+        self.conn.execute(
+            "UPDATE rating_lists
+             SET active=CASE
+               WHEN id=?1 THEN 1
+               WHEN ?2 IS NOT NULL AND source_key=?2 THEN 0
+               ELSE active
+             END",
+            params![list_id, source_key],
+        )?;
+        Ok(())
     }
 
     /// List installed rating-list versions as (id, name, source, entry count, imported_at).
@@ -1908,6 +2024,28 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// List installed immutable versions with active/rollback and provenance metadata.
+    pub fn rating_list_infos(&self) -> Result<Vec<RatingListInfo>> {
+        let mut st = self.conn.prepare(
+            "SELECT l.id,l.name,l.source,COUNT(e.id),l.imported_at,l.active,l.provenance_json
+             FROM rating_lists l LEFT JOIN rating_entries e ON e.list_id=l.id
+             GROUP BY l.id ORDER BY l.id DESC",
+        )?;
+        let rows = st.query_map([], |r| {
+            let provenance_json: Option<String> = r.get(6)?;
+            Ok(RatingListInfo {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                source: r.get(2)?,
+                entry_count: r.get::<_, i64>(3)? as usize,
+                imported_at: r.get(4)?,
+                active: r.get::<_, i64>(5)? != 0,
+                provenance: provenance_json.and_then(|json| serde_json::from_str(&json).ok()),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     fn rating_entry_from_row(&self, r: &rusqlite::Row<'_>) -> rusqlite::Result<RatingListEntry> {
         Ok(RatingListEntry {
             id: r.get(0)?,
@@ -1920,17 +2058,19 @@ impl Store {
             birth_date: r.get(7)?,
             club: r.get(8)?,
             national_id: r.get(9)?,
+            chess_results_uid: r.get(10)?,
             admin: r
-                .get::<_, Option<String>>(10)?
+                .get::<_, Option<String>>(11)?
                 .and_then(|json| serde_json::from_str(&json).ok())
                 .unwrap_or_default(),
         })
     }
 
-    /// All entries in one locally installed rating-list version.
+    /// All entries in one locally installed rating-list version, including an
+    /// inactive retained version when explicitly requested for audit/rollback.
     pub fn rating_list_entries(&self, list_id: i64) -> Result<Vec<RatingListEntry>> {
         let mut st = self.conn.prepare(
-            "SELECT id,name,title,rating,fide_id,federation,sex,birth_date,club,national_id,admin_json FROM rating_entries WHERE list_id=?1 ORDER BY name",
+            "SELECT id,name,title,rating,fide_id,federation,sex,birth_date,club,national_id,chess_results_uid,admin_json FROM rating_entries WHERE list_id=?1 ORDER BY name",
         )?;
         let rows = st.query_map(params![list_id], |r| self.rating_entry_from_row(r))?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -1948,9 +2088,8 @@ impl Store {
     }
 
     /// Search installed rating entries with optional inclusive international
-    /// rating bounds. An empty query combined with rating bounds searches the
-    /// whole selected list/version set, matching rating-list workstation
-    /// filtering behaviour.
+    /// rating bounds. Without an explicit version only active versions are
+    /// searched; an explicit retained/inactive version remains inspectable.
     pub fn search_rating_entries_filtered(
         &self,
         query: &str,
@@ -1968,7 +2107,7 @@ impl Store {
             .filter(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
             .unwrap_or(q);
         let sql = format!(
-            "SELECT id,name,title,rating,fide_id,federation,sex,birth_date,club,national_id,admin_json              FROM rating_entries              WHERE (?1='' OR lower(name) LIKE '%'||lower(?1)||'%' OR CAST(COALESCE(fide_id,0) AS TEXT)=?1 OR COALESCE(national_id,'')=?1 OR lower(federation)=lower(?1))              AND (?2 IS NULL OR list_id=?2)              AND (?3 IS NULL OR (rating IS NOT NULL AND rating>=?3))              AND (?4 IS NULL OR (rating IS NOT NULL AND rating<=?4))              ORDER BY rating IS NULL, rating DESC, name LIMIT {}",
+            "SELECT id,name,title,rating,fide_id,federation,sex,birth_date,club,national_id,chess_results_uid,admin_json              FROM rating_entries              WHERE (?1='' OR lower(name) LIKE '%'||lower(?1)||'%' OR CAST(COALESCE(fide_id,0) AS TEXT)=?1 OR COALESCE(national_id,'')=?1 OR lower(federation)=lower(?1))              AND (?2 IS NULL OR list_id=?2)              AND (?2 IS NOT NULL OR list_id IN (SELECT id FROM rating_lists WHERE active=1))              AND (?3 IS NULL OR (rating IS NOT NULL AND rating>=?3))              AND (?4 IS NULL OR (rating IS NOT NULL AND rating<=?4))              ORDER BY rating IS NULL, rating DESC, name LIMIT {}",
             limit.max(1)
         );
         let mut st = self.conn.prepare(&sql)?;
@@ -1980,57 +2119,60 @@ impl Store {
         Ok(entries)
     }
 
-    /// Refresh tournament player metadata from a rating-list version. FIDE id
-    /// is preferred, then national id, then exact case-insensitive name. Only
-    /// fields present in the rating list overwrite existing values.
-    pub fn update_players_from_rating_list(&self, tid: i64, list_id: i64) -> Result<usize> {
+    /// Build a reviewable update report without mutating any tournament player.
+    pub fn plan_rating_list_update(
+        &self,
+        tid: i64,
+        list_id: i64,
+        overwrite_identifiers: bool,
+    ) -> Result<crate::rating_refresh::RatingRefreshReport> {
         let entries = self.rating_list_entries(list_id)?;
-        let players = self.players(tid)?;
-        let mut updated = 0usize;
-        for mut player in players {
-            let entry = entries
-                .iter()
-                .find(|e| e.fide_id.is_some() && e.fide_id == player.fide_id)
-                .or_else(|| {
-                    entries
-                        .iter()
-                        .find(|e| e.national_id.is_some() && e.national_id == player.national_id)
-                })
-                .or_else(|| {
-                    entries
-                        .iter()
-                        .find(|e| e.name.eq_ignore_ascii_case(&player.name))
-                });
-            let Some(entry) = entry else { continue };
-            if entry.rating.is_some() {
-                player.rating = entry.rating;
+        let players = self
+            .players(tid)?
+            .into_iter()
+            .map(|player| (player.id.to_string(), player))
+            .collect::<Vec<_>>();
+        Ok(crate::rating_refresh::plan_rating_refresh(
+            &players,
+            &entries,
+            overwrite_identifiers,
+        ))
+    }
+
+    /// Apply a previously reviewed refresh report. Rows without an updated
+    /// player (ambiguous/unmatched) are deliberately skipped.
+    pub fn apply_rating_refresh_report(
+        &self,
+        report: &crate::rating_refresh::RatingRefreshReport,
+    ) -> Result<usize> {
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let result = (|| {
+            let mut applied = 0usize;
+            for row in &report.rows {
+                if row.status != crate::rating_refresh::RatingRefreshStatus::Updated {
+                    continue;
+                }
+                if let Some(player) = &row.updated_player {
+                    self.update_player_record(player)?;
+                    applied += 1;
+                }
             }
-            if entry.title.is_some() {
-                player.title = entry.title.clone();
-            }
-            if entry.fide_id.is_some() {
-                player.fide_id = entry.fide_id;
-            }
-            if entry.federation.is_some() {
-                player.federation = entry.federation.clone();
-            }
-            if entry.sex.is_some() {
-                player.sex = entry.sex.clone();
-            }
-            if entry.birth_date.is_some() {
-                player.birth_date = entry.birth_date.clone();
-            }
-            if entry.club.is_some() {
-                player.club = entry.club.clone();
-            }
-            if entry.national_id.is_some() {
-                player.national_id = entry.national_id.clone();
-            }
-            player.admin = entry.admin.clone();
-            self.update_player_record(&player)?;
-            updated += 1;
+            self.conn.execute_batch("COMMIT")?;
+            Ok(applied)
+        })();
+        if result.is_err() {
+            let _ = self.conn.execute_batch("ROLLBACK");
         }
-        Ok(updated)
+        result
+    }
+
+    /// Refresh tournament player metadata conservatively. This compatibility
+    /// path uses the same staged matcher and conflict-preserving rules as the
+    /// explicit preview workflow; use plan_rating_list_update to review changes
+    /// before applying them.
+    pub fn update_players_from_rating_list(&self, tid: i64, list_id: i64) -> Result<usize> {
+        let report = self.plan_rating_list_update(tid, list_id, false)?;
+        self.apply_rating_refresh_report(&report)
     }
 
     pub fn export(&self, tid: i64) -> Result<serde_json::Value> {

@@ -46,10 +46,49 @@ export function ecf_report_json(
 ): string;
 
 /**
+ * Validate and generate the ICU foreign-tournament CSV report. `options_json`
+ * uses `website` for the publicly verifiable tournament address.
+ */
+export function icu_report_json(
+  meta_json: string,
+  players_json: string,
+  options_json: string
+): string;
+
+/**
+ * Validate ICU export data and return a JSON array of local validation errors.
+ */
+export function icu_validate_json(
+  meta_json: string,
+  players_json: string,
+  options_json: string
+): string;
+
+/**
  * Parse a rating-list/player import (auto-detects FIDE-style XML, TRF16, or CSV)
  * and serialize the normalized player records as JSON.
  */
 export function import_players_json(input: string): string;
+
+/**
+ * Validate and generate the KNSB national fixed-width rating report.
+ * `options_json` uses `contact` for the required director/submitter name and
+ * e-mail address.
+ */
+export function knsb_report_json(
+  meta_json: string,
+  players_json: string,
+  options_json: string
+): string;
+
+/**
+ * Validate KNSB export data and return a JSON array of local validation errors.
+ */
+export function knsb_validate_json(
+  meta_json: string,
+  players_json: string,
+  options_json: string
+): string;
 
 /**
  * Diff local/remote player histories. Input shape is the same as offline_merge_json.
@@ -309,6 +348,25 @@ export function team_rosters_validate_json(
  */
 export function trf16_json(meta_json: string, players_json: string): string;
 
+/**
+ * Validate and generate a ZIP archive containing the three US Chess draft-2C
+ * DBF upload files. The returned byte array is binary ZIP data.
+ */
+export function uscf_report_zip(
+  meta_json: string,
+  players_json: string,
+  options_json: string
+): Uint8Array;
+
+/**
+ * Validate USCF export data and return a JSON array of local validation errors.
+ */
+export function uscf_validate_json(
+  meta_json: string,
+  players_json: string,
+  options_json: string
+): string;
+
 export type InitInput =
   RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -345,9 +403,41 @@ export interface InitOutput {
     e: number,
     f: number
   ) => [number, number, number, number];
+  readonly icu_report_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number
+  ) => [number, number, number, number];
+  readonly icu_validate_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number
+  ) => [number, number, number, number];
   readonly import_players_json: (
     a: number,
     b: number
+  ) => [number, number, number, number];
+  readonly knsb_report_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number
+  ) => [number, number, number, number];
+  readonly knsb_validate_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number
   ) => [number, number, number, number];
   readonly offline_diff_json: (
     a: number,
@@ -536,6 +626,22 @@ export interface InitOutput {
     b: number,
     c: number,
     d: number
+  ) => [number, number, number, number];
+  readonly uscf_report_zip: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number
+  ) => [number, number, number, number];
+  readonly uscf_validate_json: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number
   ) => [number, number, number, number];
   readonly __wbindgen_externrefs: WebAssembly.Table;
   readonly __wbindgen_malloc: (a: number, b: number) => number;

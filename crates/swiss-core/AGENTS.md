@@ -18,6 +18,8 @@ SQLite store. No binary of its own.
   and the internal legal-chess/SAN validation engine
 - `src/print_template.rs` — structured print-template validation, template
   library selection, and conservative controlled-HTML report transformation
+- `src/federation.rs` — validated KNSB fixed-width, ICU foreign-tournament CSV,
+  and one-section US Chess draft-2C DBF/ZIP national federation exports
 - `src/schedule.rs` — `schedule(format, players, opts) -> Schedule`:
   `PlannedRound`s of `PlannedPair`s whose `Slot`s (`player` / `winner` /
   `loser` / `group_top`) resolve via `Ctx::resolve` against recorded games.

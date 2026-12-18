@@ -1,0 +1,16 @@
+012 KNSB Testopen
+022 Groningen
+032 NED
+042 2026/05/01
+052 2026/05/03
+062 4
+072 4
+082 0
+092 Swiss Dutch
+102 Arbiter Name <arbiter@example.org>
+122 90+30
+132                                                                                        26/05/01  26/05/02  26/05/03  
+001    1      Van Delft, Merijn                 2440 NED 1234567     1986/03/15  2.0       0002 w 1  0004 b 1          
+001    2      Bok, Benjamin                     2605 NED 2345678     1984/01/25  0.5       0001 b 0  0003 w =          
+001    3      Willemze, Thomas                  2390 NED 3456789     1979/06/01  1.0       0004 w =  0002 b =          
+001    4      Klein, David                      2450 GER 12345678    1992/11/20  0.5       0003 b =  0001 w 0          

@@ -499,6 +499,33 @@ export const en = {
   'tournament.importOffline': 'Import offline package',
   'tournament.offlineImportDone':
     'Merged {games} game records and {players} player records',
+  'players.region': 'Region/state',
+  'tournament.federationExportsTitle': 'Additional national federation exports',
+  'tournament.federationExportsDescription':
+    'Validated federation rating files. Member IDs, exact names, ratings, dates, and federation-specific manual review remain the organizer’s responsibility.',
+  'tournament.knsbTitle': 'KNSB rating file (Netherlands)',
+  'tournament.knsbDescription':
+    'Fixed-width KNSB/TRF variant. Played games only; forfeits and regulatory points are omitted. Dutch players use KNSB relation numbers; foreign players use FIDE IDs/ratings. Complete round dates are required.',
+  'tournament.knsbContact': 'Director/submitter name + e-mail',
+  'tournament.exportKnsb': 'Export KNSB',
+  'tournament.icuTitle': 'ICU foreign-tournament CSV (Ireland)',
+  'tournament.icuDescription':
+    'CSV for Irish players in a foreign FIDE event. Irish players use their ICU number as the national identifier; opponents without FIDE ratings are marked unrateable. Verify exact ICU name spellings before submission.',
+  'tournament.icuWebsite': 'Tournament website',
+  'tournament.exportIcu': 'Export ICU CSV',
+  'tournament.uscfTitle': 'US Chess DBF upload ZIP (USA)',
+  'tournament.uscfDescription':
+    'Draft-2C DBF upload archive for one individual Swiss section. Requires the assigned event ID plus valid USCF player, TD, and affiliate IDs. USCF ratings come from the national-rating field (zero means unrated); split multi-section events and review the MUIR response before submission.',
+  'tournament.uscfEventId': '12-digit event ID',
+  'tournament.uscfAffiliateId': 'Affiliate ID',
+  'tournament.uscfState': 'Event state',
+  'tournament.uscfZipCode': 'ZIP code',
+  'tournament.uscfCountry': 'Country',
+  'tournament.uscfChiefTdId': 'Chief TD ID',
+  'tournament.uscfAssistantTdId': 'Assistant TD ID',
+  'tournament.uscfRatingSystem': 'Rating system',
+  'tournament.uscfSectionType': 'Section type',
+  'tournament.exportUscf': 'Export USCF ZIP',
   'tournament.ecfTitle': 'ECF rating file (England)',
   'tournament.ecfDescription':
     'Generate the public ECF text submission format. Players need national IDs (ECF codes) or valid four-character club codes in the group field before final submission.',

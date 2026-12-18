@@ -44,7 +44,9 @@ import init, {
   chess_results_results_json,
   chess_results_xml_json,
   ecf_report_json,
+  icu_report_json,
   import_players_json,
+  knsb_report_json,
   pair_round_json,
   offline_diff_json,
   offline_merge_json,
@@ -74,6 +76,7 @@ import init, {
   team_board_totals_json,
   team_rosters_validate_json,
   trf16_json,
+  uscf_report_zip,
 } from '@swiss-manager/wasm';
 
 export type {
@@ -130,6 +133,7 @@ interface WasmPlayer {
     sex?: string | null;
     birth_date?: string | null;
     club?: string | null;
+    region?: string | null;
     chess_results_uid?: number | null;
     roster?: ReturnType<typeof swissTeamPlayer>[];
   };
@@ -332,6 +336,7 @@ export const toWasmPlayers = (
         player_type: p.playerType ?? null,
         club_number: p.clubNumber ?? null,
         club_name: p.clubName ?? null,
+        region: p.region ?? null,
         board_number: p.boardNumber ?? null,
         team_number: p.teamNumber ?? null,
         rank_correction: p.rankCorrection ?? null,
@@ -1027,6 +1032,101 @@ export const swissEcfReport = async (
       teamPointScoring(format, tournament.teamPoints),
       scoringScaleForTournament(tournament)
     ),
+    JSON.stringify(options)
+  );
+};
+
+export interface SwissKnsbReportOptions {
+  contact: string;
+}
+
+export interface SwissIcuReportOptions {
+  website: string;
+}
+
+export interface SwissUscfReportOptions {
+  eventId: string;
+  affiliateId: string;
+  state: string;
+  zipCode: string;
+  country: string;
+  sendCrosstable?: string;
+  chiefTdId: string;
+  assistantTdId?: string;
+  otherTdIds?: string;
+  sectionName?: string;
+  ratingSystem: 'R' | 'D' | 'Q';
+  sectionType?: 'N' | 'P' | 'J' | 'S';
+  grandPrixStatus?: 'N' | 'G' | 'E';
+  grandPrixPoints?: string;
+  fideRated?: boolean;
+  fideChiefArbiterId?: string;
+  fideDeputyArbiterId?: string;
+}
+
+const federationPlayersJson = (
+  participants: AppParticipant[],
+  matches: AppMatch[],
+  format: SwissFormat,
+  tournament: import('@/types').Tournament,
+  groupName?: (groupId: string) => string | undefined
+): string =>
+  playersJson(
+    participants,
+    matches,
+    groupName,
+    teamPointScoring(format, tournament.teamPoints),
+    scoringScaleForTournament(tournament)
+  );
+
+/// Dutch KNSB fixed-width national rating report generated and validated by swiss-core.
+export const swissKnsbReport = async (
+  tournament: import('@/types').Tournament,
+  format: SwissFormat,
+  participants: AppParticipant[],
+  matches: AppMatch[],
+  options: SwissKnsbReportOptions,
+  groupName?: (groupId: string) => string | undefined
+): Promise<string> => {
+  await ensureWasm();
+  return knsb_report_json(
+    JSON.stringify(swissTournamentMeta(tournament, format)),
+    federationPlayersJson(participants, matches, format, tournament, groupName),
+    JSON.stringify(options)
+  );
+};
+
+/// Irish Chess Union foreign-tournament CSV generated and validated by swiss-core.
+export const swissIcuReport = async (
+  tournament: import('@/types').Tournament,
+  format: SwissFormat,
+  participants: AppParticipant[],
+  matches: AppMatch[],
+  options: SwissIcuReportOptions,
+  groupName?: (groupId: string) => string | undefined
+): Promise<string> => {
+  await ensureWasm();
+  return icu_report_json(
+    JSON.stringify(swissTournamentMeta(tournament, format)),
+    federationPlayersJson(participants, matches, format, tournament, groupName),
+    JSON.stringify(options)
+  );
+};
+
+/// ZIP archive containing THEXPORT.DBF, TSEXPORT.DBF, and TDEXPORT.DBF in the
+/// US Chess draft-2C upload format, generated and validated by swiss-core.
+export const swissUscfReportZip = async (
+  tournament: import('@/types').Tournament,
+  format: SwissFormat,
+  participants: AppParticipant[],
+  matches: AppMatch[],
+  options: SwissUscfReportOptions,
+  groupName?: (groupId: string) => string | undefined
+): Promise<Uint8Array> => {
+  await ensureWasm();
+  return uscf_report_zip(
+    JSON.stringify(swissTournamentMeta(tournament, format)),
+    federationPlayersJson(participants, matches, format, tournament, groupName),
     JSON.stringify(options)
   );
 };

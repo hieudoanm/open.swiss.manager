@@ -519,4 +519,31 @@ export const fr: Record<I18nKey, string> = {
   'tournament.importOffline': 'Importer le paquet hors ligne',
   'tournament.offlineImportDone':
     '{games} parties et {players} joueurs fusionnés',
+  'players.region': 'Région/État',
+  'tournament.federationExportsTitle': 'Exports nationaux supplémentaires',
+  'tournament.federationExportsDescription':
+    'Fichiers fédéraux validés; la vérification finale des identifiants, noms, classements et dates reste manuelle.',
+  'tournament.knsbTitle': 'Fichier KNSB (Pays-Bas)',
+  'tournament.knsbDescription':
+    'Format KNSB/TRF. Parties jouées seulement; les Néerlandais utilisent leurs numéros KNSB et les étrangers leurs identifiants/classements FIDE. Les dates complètes des rondes sont requises.',
+  'tournament.knsbContact': 'Directeur/déclarant + e-mail',
+  'tournament.exportKnsb': 'Exporter KNSB',
+  'tournament.icuTitle': 'CSV ICU (Irlande)',
+  'tournament.icuDescription':
+    'CSV pour joueurs irlandais dans un tournoi FIDE étranger. Le numéro ICU sert d’identifiant national; les adversaires sans classement FIDE sont non classables. Vérifiez les noms exacts avant envoi.',
+  'tournament.icuWebsite': 'Site web du tournoi',
+  'tournament.exportIcu': 'Exporter le CSV ICU',
+  'tournament.uscfTitle': 'ZIP DBF US Chess (États-Unis)',
+  'tournament.uscfDescription':
+    'Archive DBF draft-2C pour une section suisse individuelle. Identifiant attribué et identifiants USCF valides requis. Le classement USCF vient du champ national (0 signifie non classé); séparez les sections et vérifiez la réponse MUIR avant envoi.',
+  'tournament.uscfEventId': 'ID d’événement à 12 chiffres',
+  'tournament.uscfAffiliateId': 'ID d’affilié',
+  'tournament.uscfState': 'État',
+  'tournament.uscfZipCode': 'Code postal',
+  'tournament.uscfCountry': 'Pays',
+  'tournament.uscfChiefTdId': 'ID du TD principal',
+  'tournament.uscfAssistantTdId': 'ID du TD adjoint',
+  'tournament.uscfRatingSystem': 'Système de classement',
+  'tournament.uscfSectionType': 'Type de section',
+  'tournament.exportUscf': 'Exporter le ZIP USCF',
 };

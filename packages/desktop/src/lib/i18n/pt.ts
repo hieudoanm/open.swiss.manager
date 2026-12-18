@@ -223,4 +223,31 @@ export const pt: Record<I18nKey, string> = {
   'tb.headToHead': 'Confronto direto',
   'score.standard': 'Standard',
   'score.sets': 'Partidas (pontos de encontro)',
+  'players.region': 'Região/estado',
+  'tournament.federationExportsTitle': 'Exportações nacionais adicionais',
+  'tournament.federationExportsDescription':
+    'Ficheiros federativos validados; a revisão final de identificadores, nomes, ratings e datas continua manual.',
+  'tournament.knsbTitle': 'Ficheiro KNSB (Países Baixos)',
+  'tournament.knsbDescription':
+    'Formato KNSB/TRF. Apenas partidas jogadas; jogadores holandeses usam números KNSB e estrangeiros identificadores/ratings FIDE. Datas completas das rondas são obrigatórias.',
+  'tournament.knsbContact': 'Diretor/remetente + e-mail',
+  'tournament.exportKnsb': 'Exportar KNSB',
+  'tournament.icuTitle': 'CSV ICU (Irlanda)',
+  'tournament.icuDescription':
+    'CSV para jogadores irlandeses num torneio FIDE estrangeiro. O número ICU é o identificador nacional; adversários sem rating FIDE ficam não avaliáveis. Verifique os nomes exatos antes da submissão.',
+  'tournament.icuWebsite': 'Site do torneio',
+  'tournament.exportIcu': 'Exportar CSV ICU',
+  'tournament.uscfTitle': 'ZIP DBF da US Chess (EUA)',
+  'tournament.uscfDescription':
+    'Arquivo DBF draft-2C para uma seção suíça individual. Requer o ID atribuído e identificadores USCF válidos. O rating USCF vem do campo nacional (0 significa sem rating); divida as seções e revise a resposta MUIR antes da submissão.',
+  'tournament.uscfEventId': 'ID de evento de 12 dígitos',
+  'tournament.uscfAffiliateId': 'ID de afiliado',
+  'tournament.uscfState': 'Estado',
+  'tournament.uscfZipCode': 'Código postal',
+  'tournament.uscfCountry': 'País',
+  'tournament.uscfChiefTdId': 'ID do TD principal',
+  'tournament.uscfAssistantTdId': 'ID do TD assistente',
+  'tournament.uscfRatingSystem': 'Sistema de rating',
+  'tournament.uscfSectionType': 'Tipo de seção',
+  'tournament.exportUscf': 'Exportar ZIP USCF',
 };

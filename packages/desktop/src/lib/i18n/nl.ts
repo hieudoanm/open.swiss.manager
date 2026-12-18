@@ -223,4 +223,31 @@ export const nl: Record<I18nKey, string> = {
   'tb.headToHead': 'Onderling resultaat',
   'score.standard': 'Standaard',
   'score.sets': 'Partijen (matchpunten)',
+  'players.region': 'Regio/staat',
+  'tournament.federationExportsTitle': 'Extra nationale bondsexports',
+  'tournament.federationExportsDescription':
+    'Gevalideerde bondsbestanden; eindcontrole van identificaties, namen, ratings en datums blijft handmatig.',
+  'tournament.knsbTitle': 'KNSB-ratingbestand (Nederland)',
+  'tournament.knsbDescription':
+    'KNSB/TRF-indeling. Alleen gespeelde partijen; Nederlandse spelers gebruiken KNSB-relatienummers en buitenlanders FIDE-id’s/-ratings. Volledige rondedatums zijn vereist.',
+  'tournament.knsbContact': 'Wedstrijdleider/inzender + e-mail',
+  'tournament.exportKnsb': 'KNSB exporteren',
+  'tournament.icuTitle': 'ICU-CSV (Ierland)',
+  'tournament.icuDescription':
+    'CSV voor Ierse spelers in een buitenlands FIDE-toernooi. Het ICU-nummer is de nationale identificatie; tegenstanders zonder FIDE-rating zijn niet ratebaar. Controleer exacte namen vóór indiening.',
+  'tournament.icuWebsite': 'Toernooiwebsite',
+  'tournament.exportIcu': 'ICU-CSV exporteren',
+  'tournament.uscfTitle': 'US Chess DBF-ZIP (VS)',
+  'tournament.uscfDescription':
+    'Draft-2C-DBF-archief voor één individuele Zwitserse sectie. Vereist de toegewezen event-ID en geldige USCF-identificaties. De USCF-rating komt uit het nationale ratingveld (0 betekent ongerankt); splits secties en controleer de MUIR-reactie vóór indiening.',
+  'tournament.uscfEventId': '12-cijferige event-id',
+  'tournament.uscfAffiliateId': 'Affiliate-id',
+  'tournament.uscfState': 'Staat',
+  'tournament.uscfZipCode': 'Postcode',
+  'tournament.uscfCountry': 'Land',
+  'tournament.uscfChiefTdId': 'Hoofd-TD-id',
+  'tournament.uscfAssistantTdId': 'Assistent-TD-id',
+  'tournament.uscfRatingSystem': 'Ratingsysteem',
+  'tournament.uscfSectionType': 'Sectietype',
+  'tournament.exportUscf': 'USCF-ZIP exporteren',
 };

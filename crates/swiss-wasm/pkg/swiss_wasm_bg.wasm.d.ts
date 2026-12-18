@@ -32,9 +32,41 @@ export const ecf_report_json: (
   e: number,
   f: number
 ) => [number, number, number, number];
+export const icu_report_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number
+) => [number, number, number, number];
+export const icu_validate_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number
+) => [number, number, number, number];
 export const import_players_json: (
   a: number,
   b: number
+) => [number, number, number, number];
+export const knsb_report_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number
+) => [number, number, number, number];
+export const knsb_validate_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number
 ) => [number, number, number, number];
 export const offline_diff_json: (
   a: number,
@@ -228,6 +260,22 @@ export const trf16_json: (
   b: number,
   c: number,
   d: number
+) => [number, number, number, number];
+export const uscf_report_zip: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number
+) => [number, number, number, number];
+export const uscf_validate_json: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number
 ) => [number, number, number, number];
 export const __wbindgen_externrefs: WebAssembly.Table;
 export const __wbindgen_malloc: (a: number, b: number) => number;

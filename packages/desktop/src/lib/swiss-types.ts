@@ -43,6 +43,7 @@ export interface SwissTeamPlayer {
   birth_date?: string | null;
   club?: string | null;
   national_id?: string | null;
+  region?: string | null;
   chess_results_uid?: number | null;
   family_name?: string | null;
   given_name?: string | null;
@@ -59,6 +60,7 @@ export interface SwissPlayerAdmin {
   player_type?: string | null;
   club_number?: string | null;
   club_name?: string | null;
+  region?: string | null;
   board_number?: number | null;
   team_number?: number | null;
   rank_correction?: number | null;
@@ -174,6 +176,7 @@ export interface SwissPlayer {
   player_type?: string | null;
   club_number?: string | null;
   club_name?: string | null;
+  region?: string | null;
   board_number?: number | null;
   team_number?: number | null;
   rank_correction?: number | null;
@@ -420,6 +423,7 @@ export interface SwissImportedPlayer {
   player_type?: string | null;
   club_number?: string | null;
   club_name?: string | null;
+  region?: string | null;
   board_number?: number | null;
   team_number?: number | null;
   rank_correction?: number | null;

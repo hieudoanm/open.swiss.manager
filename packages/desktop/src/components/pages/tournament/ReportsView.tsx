@@ -15,12 +15,15 @@ import {
   swissOfflinePackage,
   swissPlanPgnImport,
   swissEcfReport,
+  swissIcuReport,
+  swissKnsbReport,
   swissManagerXml,
   swissPgn,
   swissPrizeAllocation,
   swissPrintLayout,
   swissReport,
   swissTrf16,
+  swissUscfReportZip,
 } from '@/lib/swiss';
 import { useI18n } from '@/lib/i18n';
 import {
@@ -117,6 +120,21 @@ export const ReportsView: FC<ReportsViewProps> = ({
   const [ecfResultsOfficerAddress, setEcfResultsOfficerAddress] = useState('');
   const [ecfTreasurer, setEcfTreasurer] = useState('');
   const [ecfTreasurerAddress, setEcfTreasurerAddress] = useState('');
+  const [knsbContact, setKnsbContact] = useState(tournament.chiefArbiter ?? '');
+  const [icuWebsite, setIcuWebsite] = useState('');
+  const [uscfEventId, setUscfEventId] = useState('');
+  const [uscfAffiliateId, setUscfAffiliateId] = useState('');
+  const [uscfState, setUscfState] = useState('');
+  const [uscfZipCode, setUscfZipCode] = useState('');
+  const [uscfCountry, setUscfCountry] = useState('USA');
+  const [uscfChiefTdId, setUscfChiefTdId] = useState('');
+  const [uscfAssistantTdId, setUscfAssistantTdId] = useState('');
+  const [uscfRatingSystem, setUscfRatingSystem] = useState<'R' | 'D' | 'Q'>(
+    'R'
+  );
+  const [uscfSectionType, setUscfSectionType] = useState<'N' | 'P' | 'J' | 'S'>(
+    'N'
+  );
 
   const groupName = (groupId: string): string | undefined =>
     groups.find((g) => g.id === groupId)?.name;
@@ -328,6 +346,61 @@ export const ReportsView: FC<ReportsViewProps> = ({
         groupName
       );
       downloadFile(text, `${base}-ecf.txt`, 'text/plain;charset=utf-8');
+    });
+
+  const exportKnsb = (): Promise<void> =>
+    run('knsb', async () => {
+      const text = await swissKnsbReport(
+        tournament,
+        format,
+        participants,
+        matches,
+        { contact: knsbContact },
+        groupName
+      );
+      downloadFile(text, `${base}-knsb.txt`, 'text/plain;charset=utf-8');
+    });
+
+  const exportIcu = (): Promise<void> =>
+    run('icu', async () => {
+      const text = await swissIcuReport(
+        tournament,
+        format,
+        participants,
+        matches,
+        { website: icuWebsite },
+        groupName
+      );
+      downloadFile(text, `${base}-icu.csv`, 'text/csv;charset=utf-8');
+    });
+
+  const exportUscf = (): Promise<void> =>
+    run('uscf', async () => {
+      const zip = await swissUscfReportZip(
+        tournament,
+        format,
+        participants,
+        matches,
+        {
+          eventId: uscfEventId,
+          affiliateId: uscfAffiliateId,
+          state: uscfState,
+          zipCode: uscfZipCode,
+          country: uscfCountry,
+          chiefTdId: uscfChiefTdId,
+          assistantTdId: uscfAssistantTdId,
+          ratingSystem: uscfRatingSystem,
+          sectionType: uscfSectionType,
+        },
+        groupName
+      );
+      downloadFile(
+        new Blob([zip.slice().buffer as ArrayBuffer], {
+          type: 'application/zip',
+        }),
+        `${base}-uscf-dbf.zip`,
+        'application/zip'
+      );
     });
 
   const exportSmXml = (kind: 'players' | 'results'): Promise<void> =>
@@ -1215,6 +1288,219 @@ export const ReportsView: FC<ReportsViewProps> = ({
             {t('tournament.exportEcf')}
           </button>
         </details>
+
+        <div className="border-base-content/10 mt-4 rounded-xl border p-3">
+          <h4 className="font-medium">
+            {t('tournament.federationExportsTitle')}
+          </h4>
+          <p className="text-base-content/60 mt-1 mb-3 text-sm">
+            {t('tournament.federationExportsDescription')}
+          </p>
+
+          <details className="border-base-content/10 rounded-lg border p-3">
+            <summary className="cursor-pointer font-medium">
+              {t('tournament.knsbTitle')}
+            </summary>
+            <p className="text-base-content/60 mt-2 mb-3 text-sm">
+              {t('tournament.knsbDescription')}
+            </p>
+            <label className="form-control max-w-xl">
+              <span className="label-text mb-1">
+                {t('tournament.knsbContact')}
+              </span>
+              <input
+                className="input input-bordered input-sm"
+                value={knsbContact}
+                onChange={(event) => setKnsbContact(event.target.value)}
+              />
+            </label>
+            <button
+              onClick={() => void exportKnsb()}
+              disabled={
+                busy !== null ||
+                participants.length === 0 ||
+                !knsbContact.trim()
+              }
+              className="btn btn-outline btn-sm mt-3">
+              {busy === 'knsb' ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : null}
+              {t('tournament.exportKnsb')}
+            </button>
+          </details>
+
+          <details className="border-base-content/10 mt-3 rounded-lg border p-3">
+            <summary className="cursor-pointer font-medium">
+              {t('tournament.icuTitle')}
+            </summary>
+            <p className="text-base-content/60 mt-2 mb-3 text-sm">
+              {t('tournament.icuDescription')}
+            </p>
+            <label className="form-control max-w-xl">
+              <span className="label-text mb-1">
+                {t('tournament.icuWebsite')}
+              </span>
+              <input
+                className="input input-bordered input-sm"
+                value={icuWebsite}
+                onChange={(event) => setIcuWebsite(event.target.value)}
+              />
+            </label>
+            <button
+              onClick={() => void exportIcu()}
+              disabled={
+                busy !== null || participants.length === 0 || !icuWebsite.trim()
+              }
+              className="btn btn-outline btn-sm mt-3">
+              {busy === 'icu' ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : null}
+              {t('tournament.exportIcu')}
+            </button>
+          </details>
+
+          <details className="border-base-content/10 mt-3 rounded-lg border p-3">
+            <summary className="cursor-pointer font-medium">
+              {t('tournament.uscfTitle')}
+            </summary>
+            <p className="text-base-content/60 mt-2 mb-3 text-sm">
+              {t('tournament.uscfDescription')}
+            </p>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <label className="form-control">
+                <span className="label-text mb-1">
+                  {t('tournament.uscfEventId')}
+                </span>
+                <input
+                  className="input input-bordered input-sm"
+                  value={uscfEventId}
+                  maxLength={12}
+                  onChange={(event) => setUscfEventId(event.target.value)}
+                />
+              </label>
+              <label className="form-control">
+                <span className="label-text mb-1">
+                  {t('tournament.uscfAffiliateId')}
+                </span>
+                <input
+                  className="input input-bordered input-sm"
+                  value={uscfAffiliateId}
+                  maxLength={8}
+                  onChange={(event) => setUscfAffiliateId(event.target.value)}
+                />
+              </label>
+              <label className="form-control">
+                <span className="label-text mb-1">
+                  {t('tournament.uscfState')}
+                </span>
+                <input
+                  className="input input-bordered input-sm"
+                  value={uscfState}
+                  maxLength={2}
+                  onChange={(event) =>
+                    setUscfState(event.target.value.toUpperCase())
+                  }
+                />
+              </label>
+              <label className="form-control">
+                <span className="label-text mb-1">
+                  {t('tournament.uscfZipCode')}
+                </span>
+                <input
+                  className="input input-bordered input-sm"
+                  value={uscfZipCode}
+                  maxLength={10}
+                  onChange={(event) => setUscfZipCode(event.target.value)}
+                />
+              </label>
+              <label className="form-control">
+                <span className="label-text mb-1">
+                  {t('tournament.uscfCountry')}
+                </span>
+                <input
+                  className="input input-bordered input-sm"
+                  value={uscfCountry}
+                  onChange={(event) => setUscfCountry(event.target.value)}
+                />
+              </label>
+              <label className="form-control">
+                <span className="label-text mb-1">
+                  {t('tournament.uscfChiefTdId')}
+                </span>
+                <input
+                  className="input input-bordered input-sm"
+                  value={uscfChiefTdId}
+                  maxLength={8}
+                  onChange={(event) => setUscfChiefTdId(event.target.value)}
+                />
+              </label>
+              <label className="form-control">
+                <span className="label-text mb-1">
+                  {t('tournament.uscfAssistantTdId')}
+                </span>
+                <input
+                  className="input input-bordered input-sm"
+                  value={uscfAssistantTdId}
+                  maxLength={8}
+                  onChange={(event) => setUscfAssistantTdId(event.target.value)}
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="form-control">
+                  <span className="label-text mb-1">
+                    {t('tournament.uscfRatingSystem')}
+                  </span>
+                  <select
+                    className="select select-bordered select-sm"
+                    value={uscfRatingSystem}
+                    onChange={(event) =>
+                      setUscfRatingSystem(event.target.value as 'R' | 'D' | 'Q')
+                    }>
+                    <option value="R">R</option>
+                    <option value="D">D</option>
+                    <option value="Q">Q</option>
+                  </select>
+                </label>
+                <label className="form-control">
+                  <span className="label-text mb-1">
+                    {t('tournament.uscfSectionType')}
+                  </span>
+                  <select
+                    className="select select-bordered select-sm"
+                    value={uscfSectionType}
+                    onChange={(event) =>
+                      setUscfSectionType(
+                        event.target.value as 'N' | 'P' | 'J' | 'S'
+                      )
+                    }>
+                    <option value="N">N</option>
+                    <option value="P">P</option>
+                    <option value="J">J</option>
+                    <option value="S">S</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <button
+              onClick={() => void exportUscf()}
+              disabled={
+                busy !== null ||
+                participants.length === 0 ||
+                uscfEventId.trim().length !== 12 ||
+                !uscfAffiliateId.trim() ||
+                !uscfState.trim() ||
+                !uscfZipCode.trim() ||
+                !uscfCountry.trim() ||
+                !uscfChiefTdId.trim()
+              }
+              className="btn btn-outline btn-sm mt-3">
+              {busy === 'uscf' ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : null}
+              {t('tournament.exportUscf')}
+            </button>
+          </details>
+        </div>
       </div>
 
       <PrintTemplateEditor

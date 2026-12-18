@@ -146,6 +146,7 @@ pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
     let type_i = col(&["player_type", "type", "category"]);
     let club_number_i = col(&["club_number", "club_no", "clubnumber"]);
     let club_name_i = col(&["club_name", "clubname"]);
+    let region_i = col(&["region", "state", "province"]);
     let board_i = col(&["board_number", "board", "bno"]);
     let team_number_i = col(&["team_number", "team_no", "tno"]);
     let rankcorr_i = col(&["rank_correction", "rankcorr"]);
@@ -191,6 +192,7 @@ pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
                     player_type: text(get(type_i)),
                     club_number: text(get(club_number_i)),
                     club_name: text(get(club_name_i)),
+                    region: text(get(region_i)),
                     board_number: number(get(board_i)).and_then(|v| u32::try_from(v).ok()),
                     team_number: number(get(team_number_i)).and_then(|v| u32::try_from(v).ok()),
                     rank_correction: number(get(rankcorr_i)),
@@ -290,6 +292,7 @@ pub fn parse_players_xml(input: &str) -> Vec<ImportedPlayer> {
                     player_type: xml_tag(block, &["player_type", "type", "category"]),
                     club_number: xml_tag(block, &["club_number", "club_no"]),
                     club_name: xml_tag(block, &["club_name", "clubname"]),
+                    region: xml_tag(block, &["region", "state", "province"]),
                     board_number: xml_number(block, &["board_number", "board", "bno"])
                         .and_then(|v| u32::try_from(v).ok()),
                     team_number: xml_number(block, &["team_number", "team_no", "tno"])

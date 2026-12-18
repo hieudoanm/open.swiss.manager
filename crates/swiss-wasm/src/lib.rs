@@ -550,6 +550,163 @@ pub fn ecf_report_json(
         .map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
+fn option_text(raw: &serde_json::Value, camel: &str, snake: &str) -> String {
+    raw.get(camel)
+        .or_else(|| raw.get(snake))
+        .and_then(|value| value.as_str())
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+fn option_bool(raw: &serde_json::Value, camel: &str, snake: &str) -> bool {
+    raw.get(camel)
+        .or_else(|| raw.get(snake))
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+}
+
+fn parse_options_json(options_json: &str) -> Result<serde_json::Value, JsValue> {
+    if options_json.trim().is_empty() {
+        return Ok(serde_json::json!({}));
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(options_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    if !value.is_object() {
+        return Err(JsValue::from_str("options must be a JSON object"));
+    }
+    Ok(value)
+}
+
+fn uscf_options_from_value(raw: &serde_json::Value) -> swiss_core::federation::UscfReportOptions {
+    let text = |camel: &str, snake: &str| option_text(raw, camel, snake);
+    swiss_core::federation::UscfReportOptions {
+        event_id: text("eventId", "event_id"),
+        affiliate_id: text("affiliateId", "affiliate_id"),
+        state: text("state", "state"),
+        zipcode: text("zipCode", "zipcode"),
+        country: text("country", "country"),
+        send_crosstable: text("sendCrosstable", "send_crosstable"),
+        chief_td_id: text("chiefTdId", "chief_td_id"),
+        assistant_td_id: text("assistantTdId", "assistant_td_id"),
+        other_td_ids: text("otherTdIds", "other_td_ids"),
+        section_name: text("sectionName", "section_name"),
+        rating_system: text("ratingSystem", "rating_system"),
+        section_type: text("sectionType", "section_type"),
+        grand_prix_status: text("grandPrixStatus", "grand_prix_status"),
+        grand_prix_points: text("grandPrixPoints", "grand_prix_points"),
+        fide_rated: option_bool(raw, "fideRated", "fide_rated"),
+        fide_chief_arbiter_id: text("fideChiefArbiterId", "fide_chief_arbiter_id"),
+        fide_deputy_arbiter_id: text("fideDeputyArbiterId", "fide_deputy_arbiter_id"),
+    }
+}
+
+fn federation_inputs(
+    meta_json: &str,
+    players_json: &str,
+    options_json: &str,
+) -> Result<(TournamentMeta, Vec<TournamentPlayer>, serde_json::Value), JsValue> {
+    let players = load_players(players_json)?;
+    let meta: TournamentMeta =
+        serde_json::from_str(meta_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let options = parse_options_json(options_json)?;
+    Ok((meta, players, options))
+}
+
+/// Validate and generate the KNSB national fixed-width rating report.
+/// `options_json` uses `contact` for the required director/submitter name and
+/// e-mail address.
+#[wasm_bindgen]
+pub fn knsb_report_json(
+    meta_json: &str,
+    players_json: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    let (meta, players, raw) = federation_inputs(meta_json, players_json, options_json)?;
+    let standings = standings_with_meta(&meta, &players);
+    let options = swiss_core::federation::KnsbReportOptions {
+        contact: option_text(&raw, "contact", "contact"),
+    };
+    swiss_core::federation::knsb_rating_file(&meta, &players, &standings, &options)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Validate KNSB export data and return a JSON array of local validation errors.
+#[wasm_bindgen]
+pub fn knsb_validate_json(
+    meta_json: &str,
+    players_json: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    let (meta, players, raw) = federation_inputs(meta_json, players_json, options_json)?;
+    let options = swiss_core::federation::KnsbReportOptions {
+        contact: option_text(&raw, "contact", "contact"),
+    };
+    to_json(&swiss_core::federation::validate_knsb_report(
+        &meta, &players, &options,
+    ))
+}
+
+/// Validate and generate the ICU foreign-tournament CSV report. `options_json`
+/// uses `website` for the publicly verifiable tournament address.
+#[wasm_bindgen]
+pub fn icu_report_json(
+    meta_json: &str,
+    players_json: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    let (meta, players, raw) = federation_inputs(meta_json, players_json, options_json)?;
+    let options = swiss_core::federation::IcuReportOptions {
+        website: option_text(&raw, "website", "website"),
+    };
+    swiss_core::federation::icu_rating_file(&meta, &players, &options)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Validate ICU export data and return a JSON array of local validation errors.
+#[wasm_bindgen]
+pub fn icu_validate_json(
+    meta_json: &str,
+    players_json: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    let (meta, players, raw) = federation_inputs(meta_json, players_json, options_json)?;
+    let options = swiss_core::federation::IcuReportOptions {
+        website: option_text(&raw, "website", "website"),
+    };
+    to_json(&swiss_core::federation::validate_icu_report(
+        &meta, &players, &options,
+    ))
+}
+
+/// Validate and generate a ZIP archive containing the three US Chess draft-2C
+/// DBF upload files. The returned byte array is binary ZIP data.
+#[wasm_bindgen]
+pub fn uscf_report_zip(
+    meta_json: &str,
+    players_json: &str,
+    options_json: &str,
+) -> Result<Vec<u8>, JsValue> {
+    let (meta, players, raw) = federation_inputs(meta_json, players_json, options_json)?;
+    let options = uscf_options_from_value(&raw);
+    swiss_core::federation::uscf_zip(&meta, &players, &options)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Validate USCF export data and return a JSON array of local validation errors.
+#[wasm_bindgen]
+pub fn uscf_validate_json(
+    meta_json: &str,
+    players_json: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    let (meta, players, raw) = federation_inputs(meta_json, players_json, options_json)?;
+    let options = uscf_options_from_value(&raw);
+    to_json(&swiss_core::federation::validate_uscf_report(
+        &meta, &players, &options,
+    ))
+}
+
 /// Generate documented Swiss-Manager XML interchange data.
 /// `kind`: players | results.
 #[wasm_bindgen]

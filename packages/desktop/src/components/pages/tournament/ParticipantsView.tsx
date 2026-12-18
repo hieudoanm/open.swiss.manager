@@ -46,6 +46,7 @@ interface ParticipantDraft {
   playerType: string;
   clubNumber: string;
   clubName: string;
+  region: string;
   boardNumber: string;
   teamNumber: string;
   rankCorrection: string;
@@ -76,6 +77,7 @@ const draftFromParticipant = (
   playerType: participant.playerType ?? '',
   clubNumber: participant.clubNumber ?? '',
   clubName: participant.clubName ?? '',
+  region: participant.region ?? '',
   boardNumber: participant.boardNumber?.toString() ?? '',
   teamNumber: participant.teamNumber?.toString() ?? '',
   rankCorrection: participant.rankCorrection?.toString() ?? '',
@@ -487,6 +489,7 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
             playerType: p.player_type ?? existing.playerType,
             clubNumber: p.club_number ?? existing.clubNumber,
             clubName: p.club_name ?? existing.clubName,
+            region: p.region ?? existing.region,
             boardNumber: p.board_number ?? existing.boardNumber,
             teamNumber: p.team_number ?? existing.teamNumber,
             rankCorrection: p.rank_correction ?? existing.rankCorrection,
@@ -524,6 +527,7 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
             ),
           clubNumber: p.club_number ?? undefined,
           clubName: p.club_name ?? undefined,
+          region: p.region ?? undefined,
           boardNumber: p.board_number ?? undefined,
           teamNumber: p.team_number ?? undefined,
           rankCorrection: p.rank_correction ?? undefined,
@@ -603,6 +607,7 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
         ),
       clubNumber: optionalText(detailsDraft.clubNumber),
       clubName: optionalText(detailsDraft.clubName),
+      region: optionalText(detailsDraft.region),
       boardNumber: optionalNumber(detailsDraft.boardNumber),
       teamNumber: optionalNumber(detailsDraft.teamNumber),
       rankCorrection: optionalNumber(detailsDraft.rankCorrection),
@@ -771,6 +776,7 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
     { field: 'playerType', label: 'players.playerType' },
     { field: 'clubNumber', label: 'players.clubNumber' },
     { field: 'clubName', label: 'players.clubName' },
+    { field: 'region', label: 'players.region' },
     { field: 'boardNumber', label: 'players.boardNumber', type: 'number' },
     { field: 'teamNumber', label: 'players.teamNumber', type: 'number' },
     {

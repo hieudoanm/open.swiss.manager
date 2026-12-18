@@ -616,6 +616,10 @@ pub struct PlayerAdmin {
     pub club_number: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub club_name: Option<String>,
+    /// Federation-specific state/province/region code (for example the
+    /// two-letter state required by US Chess rating reports).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub board_number: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -670,6 +674,9 @@ pub struct TeamPlayer {
     pub club: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub national_id: Option<String>,
+    /// Federation-specific state/province/region code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chess_results_uid: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -696,6 +703,7 @@ impl Default for TeamPlayer {
             birth_date: None,
             club: None,
             national_id: None,
+            region: None,
             chess_results_uid: None,
             family_name: None,
             given_name: None,
@@ -1274,7 +1282,8 @@ pub struct Player {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub club: Option<String>,
     /// Federation-specific national rating/member identifier (for example an
-    /// ECF rating code, DSB member id, Swiss code, or Czech LOK id).
+    /// ECF rating code, DSB member id, Swiss code, KNSB relation number,
+    /// ICU number, USCF id, or Czech LOK id).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub national_id: Option<String>,
     /// chess-results.com unique player id (not the starting rank), used by

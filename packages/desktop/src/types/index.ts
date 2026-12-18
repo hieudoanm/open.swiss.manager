@@ -59,6 +59,8 @@ export interface TeamPlayer {
   birthDate?: string;
   club?: string;
   nationalId?: string;
+  /** Federation-specific state/province/region code. */
+  region?: string;
   chessResultsUid?: number;
   familyName?: string;
   givenName?: string;
@@ -269,6 +271,8 @@ export interface Participant {
   playerType?: string;
   clubNumber?: string;
   clubName?: string;
+  /** Federation-specific state/province/region code (for example a US state). */
+  region?: string;
   boardNumber?: number;
   teamNumber?: number;
   /** Lower values manually sort ahead when rank correction is selected. */
@@ -324,6 +328,8 @@ export interface RatingLibraryEntry {
   clubNumber?: string;
   clubName?: string;
   nationalId?: string;
+  /** Federation-specific state/province/region code (for example a US state). */
+  region?: string;
   chessResultsUid?: number;
   kFactor?: number;
   playerType?: string;

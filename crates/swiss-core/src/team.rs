@@ -426,6 +426,7 @@ fn team_player_to_player(synthetic_id: i64, team_name: &str, entry: &TeamPlayer)
             family_name: entry.family_name.clone(),
             given_name: entry.given_name.clone(),
             national_rating: entry.national_rating,
+            region: entry.region.clone(),
             board_number: entry.board_number,
             source: Some("team_roster".to_string()),
             ..Default::default()

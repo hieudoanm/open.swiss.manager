@@ -29,7 +29,7 @@ OpenSwissManager is an open-source alternative to [swiss-manager.at](https://swi
 - **Player/rating-list workflows** — header-based CSV, FIDE-style XML, fixed-width TRF16 player records, and chess-results.com alphabetic XML (including the server `Uid` required for result upload); locally managed immutable rating-list versions with text/ID/federation/rating-range search and tournament-player refresh; metadata for national ratings, K-factor, clubs, player types, board/team numbers, rank corrections, and additional points.
 - **Team events** — team Swiss and team round-robin formats with configurable board counts, structured independent roster-player identities, board-order validation, color-alternating board-level match sheets, played/forfeit board results, optional board movetext, substitution-preserving individual board histories, board-score aggregation, configurable team bye points, and either 2/1/0 match-point or aggregate game-point scoring.
 - **Tournament splitting** — split a seeded participant list into contiguous strength-band or snake-balanced draft section tournaments before play begins.
-- **FIDE reports & exports** — TRF16 fixed-width rating reports (including Baku virtual-point `XXA` records), print-ready text/HTML/Excel-compatible ranking reports with round-by-round result matrices, arbiter pairing sheets and player result slips, PGN export with optional SAN movetext, documented Swiss-Manager player/result XML interchange files, German DSB DWZ XML, and English ECF text rating files.
+- **FIDE reports & exports** — TRF16 fixed-width rating reports (including Baku virtual-point `XXA` records), print-ready text/HTML/Excel-compatible ranking reports with round-by-round result matrices, arbiter pairing sheets and player result slips, PGN export with optional SAN movetext, documented Swiss-Manager player/result XML interchange files, German DSB DWZ XML, English ECF text files, Dutch KNSB fixed-width files, Irish ICU foreign-tournament CSV files, and US Chess draft-2C DBF upload archives.
 - **Tournament administration** — city, federation, start/end dates, arbiters, time control, remarks, sites, round dates, age-group cutoffs, rating categories, structured money/non-money prize rules, configurable individual/team bye points, team scoring basis, and printable status lines.
 - **Configurable FIDE 2026 tiebreaks** — tournament score is always primary, followed by user-selected Buchholz/median/cut variants, Sonneborn-Berger, average opponent Buchholz/rating, progress, direct encounter, wins/games won, black-game statistics, FIDE-table tournament performance, games played, rating/national rating, additional points, and manual rank corrections. Direct Encounter uses recursive tied-subgroup resolution, average scores for repeated encounters, the Swiss guaranteed-top procedure for incomplete pools, and configurable forfeit inclusion. Buchholz-family and Sonneborn-Berger calculations implement Article 16 dummy opponents and requested/terminal bye adjustment; implemented Buchholz cut/median modifiers apply the voluntary-unplayed-round cut exception. The engine also supports late-entry/withdrawal zero-point-bye synthesis, configurable bye/forfeit exclusion policies, team match/game-point scales, round-robin withdrawal status markers, and validated custom scoring scales.
 - **Administrative print repertoire** — alphabetical and starting-rank lists, pairing/result lists, Swiss and round-robin cross-tables, match cards, category/prize-allocation lists, prize audits and certificates, pairing checklists, team-composition and board-performance lists, team board-order validation, indicative title-norm tables, batch printing, and reusable structured print templates for page setup, typography, headers/footers, metadata, column subsets/order, and pagination.
@@ -38,7 +38,7 @@ OpenSwissManager is an open-source alternative to [swiss-manager.at](https://swi
 - **PGN utilities** — annotation-preserving parsing/export of comments, rest-of-line comments, NAGs, suffix annotations, symbols, and recursive variations; legal chess move generation with SAN, ambiguity, check/checkmate, en-passant, promotion, castling, and FEN validation; strict/lenient multi-game import into matching pairings; metadata correction; duplicate/reversed-color/result/round mismatch diagnostics; and validated desktop movetext entry.
 - **SQLite storage** — All tournaments, players, rounds, and games are persisted in a single SQLite database (`swiss-manager.db` by default, configurable via `--db`).
 - **CLI (`swiss-manager`)** — Fast static Rust binary for tournament administration, rating lists, offline state, PGN workflows, pairing/results/standings, reports, and JSON/TRF/XML/PGN export.
-- **Desktop app** — Cross-platform Tauri 2 + Next.js 16 application backed by SQLite via `tauri-plugin-sql`, with manual pairing/bye controls, walkovers/double forfeits, withdrawal/re-entry, participant chess/federation metadata editing, local rating-library search/import, configurable tournament templates, persistent print-template management with preview/import/export and per-report assignments, report downloads/printing/batch printing, offline-state synchronization, PGN import/adjustment, chess-results round-HTML synchronization, cross-window data refresh, tournament cloning/splitting, and a 40-language machine-assisted UI catalogue with English fallback for untranslated specialist chess-administration strings.
+- **Desktop app** — Cross-platform Tauri 2 + Next.js 16 application backed by SQLite via `tauri-plugin-sql`, with manual pairing/bye controls, walkovers/double forfeits, withdrawal/re-entry, participant chess/federation metadata editing, validated KNSB/ICU/USCF federation-export controls, local rating-library search/import, configurable tournament templates, persistent print-template management with preview/import/export and per-report assignments, report downloads/printing/batch printing, offline-state synchronization, PGN import/adjustment, chess-results round-HTML synchronization, cross-window data refresh, tournament cloning/splitting, and a 40-language machine-assisted UI catalogue with English fallback for untranslated specialist chess-administration strings.
 - **Seed data & landing site** — CSV seed data with a Python (`uv`) SQLite port, plus a Next.js static-export landing page deployed to GitHub Pages.
 
 ## Repository layout
@@ -123,6 +123,12 @@ swiss-manager report 1 --format ecf --event-code ABTEST26 \
   --results-officer "Chief Arbiter" \
   --results-officer-address chief@example.org \
   --treasurer Treasurer --treasurer-address treasurer@example.org
+swiss-manager report 1 --format knsb \
+  --federation-options-json '{"contact":"Arbiter <arbiter@example.org>"}'
+swiss-manager report 1 --format icu \
+  --federation-options-json '{"website":"https://example.org/event"}'
+swiss-manager report 1 --format uscf --output uscf.zip \
+  --federation-options-json '{"eventId":"202506030001","affiliateId":"12345678","state":"TX","zipCode":"78701","country":"USA","chiefTdId":"12345678","ratingSystem":"R"}'
 swiss-manager export-pgn 1                    # PGN export (moves when recorded)
 swiss-manager export-state 1 > state.json     # offline tournament package
 swiss-manager import-state state.json         # import as a new local tournament
@@ -149,49 +155,49 @@ Options:
   -V, --version  Print version
 ```
 
-| Command                     | Description                                                                                                  |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `new`                       | Create a tournament with format, administration JSON, round/acceleration/group/leg, and metadata options     |
-| `list`                      | List tournaments                                                                                             |
-| `show`                      | Show tournament info                                                                                         |
-| `add`                       | Add a player with identity, rating, federation, club, board/team, rank-correction, and source metadata       |
-| `import-players`            | Import players from CSV, FIDE-style XML, TRF16, or chess-results alphabetic XML                              |
-| `exclude`                   | Withdraw/exclude a player from future rounds while retaining history                                         |
-| `continue`                  | Re-include a withdrawn player                                                                                |
-| `set-pairing`               | Manually set one pairing before automatic pairing fills the round                                            |
-| `assign-bye`                | Manually assign a configurable-score bye                                                                     |
-| `pair`                      | Generate pairings using an external FIDE engine when configured or the built-in fallback                     |
-| `games`                     | Show pairings of a round                                                                                     |
-| `result`                    | Record played/forfeit results, optional SAN moves, exact aggregate team points, and validated board sheets   |
-| `set-roster`                | Replace a team participant's structured independent board-player roster from JSON                            |
-| `show-roster`               | Print one team participant's structured roster as JSON                                                       |
-| `validate-teams`            | Validate structured team rosters, board numbering, and configured board-order policy                         |
-| `standings`                 | Standings using the tournament's configured tie-break sequence                                               |
-| `schedule`                  | Show the planned schedule (slots may be unresolved)                                                          |
-| `set-tournament-admin`      | Replace tournament administration metadata from inline/file JSON                                             |
-| `set-player-admin`          | Replace player administration metadata from inline/file JSON                                                 |
-| `rating-list-import`        | Install a local/offline rating-list file as an immutable managed version                                     |
-| `rating-lists`              | List locally installed rating-list versions                                                                  |
-| `rating-list-entries`       | Print entries of one rating-list version as JSON                                                             |
-| `rating-list-search`        | Search local rating lists by name, FIDE ID, national ID, federation, or inclusive rating range               |
-| `rating-list-update`        | Refresh tournament player metadata from a local rating-list version                                          |
-| `export-state`              | Export the complete implementation-neutral offline tournament package                                        |
-| `import-state`              | Import an offline tournament-state package as a new tournament                                               |
-| `diff-state`                | Compare local state with an offline package without changing data                                            |
-| `validate-pgn`              | Validate multi-game PGN structure, annotations, FEN positions, and SAN moves with line/column diagnostics    |
-| `import-pgn`                | Strictly or leniently import validated annotation-preserving movetext into matching existing pairings        |
-| `adjust-pgn`                | Correct PGN metadata/results against tournament data and print annotation-preserving PGN                     |
-| `export-trf`                | Export tournament as FIDE TRF16 fixed-width text                                                             |
-| `report`                    | Print text, detailed HTML/Excel, administrative, prize, validation, DWZ, ECF, pairing-sheet, or slip reports |
-| `prizes`                    | Allocate configured prizes and print either the recipient table or complete allocation/audit JSON            |
-| `export-pgn`                | Export completed games as annotation-preserving PGN, including recorded SAN movetext                         |
-| `export-swiss-manager-xml`  | Export documented Swiss-Manager player or result XML interchange data                                        |
-| `export-chess-results-xml`  | Export one round in the chess-results.com result-upload XML shape                                            |
-| `download-chess-results`    | Download public chess-results round results and merge them into matching local pairings                      |
-| `upload-chess-results`      | Explicitly POST one round to chess-results.com through the documented XML interface                          |
-| `publish-chess-results-xml` | POST an already prepared tournament XML file to chess-results.com's public UploadXml.aspx form               |
-| `export`                    | Export tournament as JSON                                                                                    |
-| `help`                      | Print help for `swiss-manager` or a subcommand                                                               |
+| Command                     | Description                                                                                                                   |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `new`                       | Create a tournament with format, administration JSON, round/acceleration/group/leg, and metadata options                      |
+| `list`                      | List tournaments                                                                                                              |
+| `show`                      | Show tournament info                                                                                                          |
+| `add`                       | Add a player with identity, rating, federation, club, board/team, rank-correction, and source metadata                        |
+| `import-players`            | Import players from CSV, FIDE-style XML, TRF16, or chess-results alphabetic XML                                               |
+| `exclude`                   | Withdraw/exclude a player from future rounds while retaining history                                                          |
+| `continue`                  | Re-include a withdrawn player                                                                                                 |
+| `set-pairing`               | Manually set one pairing before automatic pairing fills the round                                                             |
+| `assign-bye`                | Manually assign a configurable-score bye                                                                                      |
+| `pair`                      | Generate pairings using an external FIDE engine when configured or the built-in fallback                                      |
+| `games`                     | Show pairings of a round                                                                                                      |
+| `result`                    | Record played/forfeit results, optional SAN moves, exact aggregate team points, and validated board sheets                    |
+| `set-roster`                | Replace a team participant's structured independent board-player roster from JSON                                             |
+| `show-roster`               | Print one team participant's structured roster as JSON                                                                        |
+| `validate-teams`            | Validate structured team rosters, board numbering, and configured board-order policy                                          |
+| `standings`                 | Standings using the tournament's configured tie-break sequence                                                                |
+| `schedule`                  | Show the planned schedule (slots may be unresolved)                                                                           |
+| `set-tournament-admin`      | Replace tournament administration metadata from inline/file JSON                                                              |
+| `set-player-admin`          | Replace player administration metadata from inline/file JSON                                                                  |
+| `rating-list-import`        | Install a local/offline rating-list file as an immutable managed version                                                      |
+| `rating-lists`              | List locally installed rating-list versions                                                                                   |
+| `rating-list-entries`       | Print entries of one rating-list version as JSON                                                                              |
+| `rating-list-search`        | Search local rating lists by name, FIDE ID, national ID, federation, or inclusive rating range                                |
+| `rating-list-update`        | Refresh tournament player metadata from a local rating-list version                                                           |
+| `export-state`              | Export the complete implementation-neutral offline tournament package                                                         |
+| `import-state`              | Import an offline tournament-state package as a new tournament                                                                |
+| `diff-state`                | Compare local state with an offline package without changing data                                                             |
+| `validate-pgn`              | Validate multi-game PGN structure, annotations, FEN positions, and SAN moves with line/column diagnostics                     |
+| `import-pgn`                | Strictly or leniently import validated annotation-preserving movetext into matching existing pairings                         |
+| `adjust-pgn`                | Correct PGN metadata/results against tournament data and print annotation-preserving PGN                                      |
+| `export-trf`                | Export tournament as FIDE TRF16 fixed-width text                                                                              |
+| `report`                    | Print text, detailed HTML/Excel, administrative, prize, validation, DWZ, ECF, KNSB, ICU, USCF, pairing-sheet, or slip reports |
+| `prizes`                    | Allocate configured prizes and print either the recipient table or complete allocation/audit JSON                             |
+| `export-pgn`                | Export completed games as annotation-preserving PGN, including recorded SAN movetext                                          |
+| `export-swiss-manager-xml`  | Export documented Swiss-Manager player or result XML interchange data                                                         |
+| `export-chess-results-xml`  | Export one round in the chess-results.com result-upload XML shape                                                             |
+| `download-chess-results`    | Download public chess-results round results and merge them into matching local pairings                                       |
+| `upload-chess-results`      | Explicitly POST one round to chess-results.com through the documented XML interface                                           |
+| `publish-chess-results-xml` | POST an already prepared tournament XML file to chess-results.com's public UploadXml.aspx form                                |
+| `export`                    | Export tournament as JSON                                                                                                     |
+| `help`                      | Print help for `swiss-manager` or a subcommand                                                                                |
 
 ## Administration, rating lists, offline state, and PGN
 
@@ -326,6 +332,9 @@ The desktop Reports tab provides the round-upload fields/downloads, Swiss-Manage
 - **FIDE** — TRF16 fixed-width export, including Baku acceleration `XXA` records.
 - **Germany (DSB)** — `--format dwz` emits schema-oriented DWZ XML v2.5.3. The exporter validates the required tournament dates, birth years, player count, and played-game data; alphanumeric `national_id` values are emitted as DSB person IDs, numeric values as club-member numbers, and five-character `group` values as club VKZ when present. Byes/forfeits are omitted because they are not DWZ-rated.
 - **England (ECF)** — `--format ecf` emits the public ECF text submission field format. Player ECF codes are stored in the generic `national_id` player field. The exporter validates the public six-digit-plus-check-letter shape and requires every player to have either an ECF code or a structurally valid four-character club code; club-code correctness still needs organizer review before submission, matching the ECF/Swiss-Manager manual workflow.
+- **Netherlands (KNSB)** — `--format knsb` emits the KNSB fixed-width TRF variant. Dutch players use their KNSB relation number in `national_id` and their KNSB rating in `national_rating`; foreign players are identified by FIDE ID/rating rather than having an unrelated home-federation ID mistaken for a KNSB number. The exporter requires valid event dates, host location/country, time control, a contact e-mail, complete per-round dates, reciprocal played-game records, federation codes, and birth dates where the KNSB specification requires them. Only played games and played-game points are emitted; forfeits, regulatory points, and unplayed rounds are blank. Structured team board players are exported for team events.
+- **Ireland (ICU)** — `--format icu` emits the ICU foreign-tournament CSV. Only players with federation `IRL` receive `Player` blocks, and they must store their numeric ICU number in `national_id`; opponents remain opponent rows even when they do not request ICU rating. The exporter writes FIDE ratings/titles/federations, uses `=` for draws, and marks byes/defaults/unrateable games with `-`. Games against opponents without a FIDE rating are deliberately marked unrateable rather than emitted as malformed opponent rows. The total is the score attributed for the tournament, including any score explicitly attributed for a default/bye as required by the ICU format.
+- **USA (US Chess)** — `--format uscf --output uscf.zip` writes a deterministic ZIP containing `THEXPORT.DBF`, `TSEXPORT.DBF`, and `TDEXPORT.DBF` in the supported one-section individual-Swiss subset of the US Chess draft 2C upload format. The exporter validates assigned 12-digit event IDs (including their tournament-ending-date prefix), eight-digit player/TD/affiliate IDs, uppercase two-letter state codes, rating-system/section/Grand-Prix codes, reciprocal results, and at most 32 rounds. USCF ratings come only from `national_rating`; unrated or unknown players are emitted as zero because a FIDE rating is not a USCF-rating substitute. Round-robin, match, team, and multi-section events must be split or reviewed manually rather than silently exported as the wrong tournament type. Because the upstream format is a draft and MUIR acceptance behavior may change, the organizer must inspect the generated DBF files and MUIR validation response before final submission.
 - **Print layouts** — `--format pairing-sheet` and `--format result-slips` produce print-ready HTML for a selected round, including pending games with blank result areas. The desktop Reports tab can download or print the same layouts.
 
 Other national feeds are not invented where the authoritative schema is proprietary or undocumented. Switzerland historically accepts pairing-program CSV through its RSC, Canada requires `.ctr`/`.tms`, and Czech submissions use proprietary Swiss-Manager data; exact current specifications for those formats were not publicly available during implementation.
@@ -338,7 +347,7 @@ OpenSwissManager now covers the main tournament-management workflows, but it is 
 - chess-results.com round-result upload and public round-result download-back are implemented. Initial publication is automated only for an already prepared compatible XML file because chess-results.com does not publicly document the complete initial-upload schema; OpenSwissManager does not fabricate that schema.
 - Rating-list management is offline/file-based. Direct download/update of live FIDE or national rating-list sources is intentionally outside the current offline implementation.
 - Desktop localization covers the 33-language swiss-manager.at catalogue plus additional languages (40 total), but translations beyond the core manually maintained dictionaries are machine-assisted drafts and need native chess-administration review.
-- Germany (DWZ XML), England (ECF text), and FIDE TRF rating data use independent board-level player histories for structured team tournaments; other national variants remain unsupported where authoritative current schemas are proprietary or undocumented. Players still need the required federation identifiers, birth data, and club metadata before submission.
+- Germany (DWZ XML), England (ECF text), Netherlands (KNSB fixed-width), Ireland (ICU CSV), and FIDE TRF rating data use independent board-level player histories for structured team tournaments. The US Chess exporter currently supports one individual Swiss section only. Other national variants remain unsupported where authoritative current schemas are proprietary or undocumented. Players still need the required federation identifiers, birth data, exact federation-list spellings, state/region codes, club metadata, and manual organizer review before submission.
 - Administrative printing now includes the main Swiss-Manager-style lists and batch output, but it does not reproduce every proprietary print-template customization, visual preview detail, or federation-specific form layout.
 - The supported tie-break criteria now use hardened FIDE 2026 semantics, but the catalogue is not exhaustive: specialized FIDE criteria such as Koya, Fore Buchholz, tournament/perfect-opponent performance combinations, and team-knockout/SSSC compositions remain separate catalogue-expansion work rather than semantic corrections to the implemented criteria.
 - Title-norm output is an indicative arbiter calculation aid, not an official FIDE norm certificate; all title-regulation conditions still require manual verification.

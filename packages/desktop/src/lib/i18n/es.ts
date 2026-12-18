@@ -519,4 +519,31 @@ export const es: Record<I18nKey, string> = {
   'tournament.importOffline': 'Importar paquete offline',
   'tournament.offlineImportDone':
     '{games} partidas y {players} jugadores combinados',
+  'players.region': 'Región/estado',
+  'tournament.federationExportsTitle': 'Exportaciones nacionales adicionales',
+  'tournament.federationExportsDescription':
+    'Archivos federativos validados; la revisión final de identificadores, nombres, ratings y fechas sigue siendo manual.',
+  'tournament.knsbTitle': 'Archivo KNSB (Países Bajos)',
+  'tournament.knsbDescription':
+    'Formato KNSB/TRF. Solo partidas jugadas; los holandeses usan números de relación KNSB y los extranjeros identificadores/valoraciones FIDE. Se requieren fechas completas de las rondas.',
+  'tournament.knsbContact': 'Director/remitente + correo',
+  'tournament.exportKnsb': 'Exportar KNSB',
+  'tournament.icuTitle': 'CSV ICU (Irlanda)',
+  'tournament.icuDescription':
+    'CSV para jugadores irlandeses en un torneo FIDE extranjero. Usan su número ICU como identificador nacional; los rivales sin valoración FIDE quedan no valorables. Verifique los nombres exactos antes de enviarlo.',
+  'tournament.icuWebsite': 'Sitio web del torneo',
+  'tournament.exportIcu': 'Exportar CSV ICU',
+  'tournament.uscfTitle': 'ZIP DBF de US Chess (EE. UU.)',
+  'tournament.uscfDescription':
+    'Archivo DBF draft-2C para una sección suiza individual. Requiere el ID asignado y identificadores USCF válidos. La valoración USCF procede del campo nacional (0 significa sin valoración); divida las secciones y revise la respuesta MUIR antes de enviarlo.',
+  'tournament.uscfEventId': 'ID de evento de 12 dígitos',
+  'tournament.uscfAffiliateId': 'ID de afiliado',
+  'tournament.uscfState': 'Estado',
+  'tournament.uscfZipCode': 'Código postal',
+  'tournament.uscfCountry': 'País',
+  'tournament.uscfChiefTdId': 'ID del TD principal',
+  'tournament.uscfAssistantTdId': 'ID del TD asistente',
+  'tournament.uscfRatingSystem': 'Sistema de rating',
+  'tournament.uscfSectionType': 'Tipo de sección',
+  'tournament.exportUscf': 'Exportar ZIP USCF',
 };

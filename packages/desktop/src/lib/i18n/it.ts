@@ -222,4 +222,31 @@ export const it: Record<I18nKey, string> = {
   'tb.headToHead': 'Scontro diretto',
   'score.standard': 'Standard',
   'score.sets': 'Partite (punti match)',
+  'players.region': 'Regione/stato',
+  'tournament.federationExportsTitle': 'Esportazioni nazionali aggiuntive',
+  'tournament.federationExportsDescription':
+    'File federali validati; la verifica finale di identificativi, nomi, rating e date resta manuale.',
+  'tournament.knsbTitle': 'File KNSB (Paesi Bassi)',
+  'tournament.knsbDescription':
+    'Formato KNSB/TRF. Solo partite giocate; gli olandesi usano i numeri KNSB e gli stranieri identificativi/valutazioni FIDE. Sono richieste date complete dei turni.',
+  'tournament.knsbContact': 'Direttore/mittente + e-mail',
+  'tournament.exportKnsb': 'Esporta KNSB',
+  'tournament.icuTitle': 'CSV ICU (Irlanda)',
+  'tournament.icuDescription':
+    'CSV per giocatori irlandesi in un torneo FIDE estero. Il numero ICU è l’identificativo nazionale; gli avversari senza valutazione FIDE sono non valutabili. Verificare i nomi esatti prima dell’invio.',
+  'tournament.icuWebsite': 'Sito web del torneo',
+  'tournament.exportIcu': 'Esporta CSV ICU',
+  'tournament.uscfTitle': 'ZIP DBF US Chess (USA)',
+  'tournament.uscfDescription':
+    'Archivio DBF draft-2C per una sezione svizzera individuale. Richiede ID assegnato e identificativi USCF validi. La valutazione USCF proviene dal campo nazionale (0 significa non valutato); separare le sezioni e controllare la risposta MUIR prima dell’invio.',
+  'tournament.uscfEventId': 'ID evento di 12 cifre',
+  'tournament.uscfAffiliateId': 'ID affiliato',
+  'tournament.uscfState': 'Stato',
+  'tournament.uscfZipCode': 'CAP',
+  'tournament.uscfCountry': 'Paese',
+  'tournament.uscfChiefTdId': 'ID TD principale',
+  'tournament.uscfAssistantTdId': 'ID TD assistente',
+  'tournament.uscfRatingSystem': 'Sistema di rating',
+  'tournament.uscfSectionType': 'Tipo di sezione',
+  'tournament.exportUscf': 'Esporta ZIP USCF',
 };

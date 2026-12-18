@@ -289,6 +289,21 @@ export const TeamRosterEditor: FC<TeamRosterEditorProps> = ({
                 </label>
                 <label className="form-control">
                   <span className="label-text text-xs">
+                    {t('players.region')}
+                  </span>
+                  <input
+                    type="text"
+                    className="input input-bordered input-xs"
+                    value={player.region ?? ''}
+                    onChange={(event) =>
+                      update(index, {
+                        region: textValue(event.target.value),
+                      })
+                    }
+                  />
+                </label>
+                <label className="form-control">
+                  <span className="label-text text-xs">
                     {t('players.chessResultsUid')}
                   </span>
                   <input

@@ -113,6 +113,7 @@ fn merge_team_player(local: &TeamPlayer, remote: &TeamPlayer) -> TeamPlayer {
     fill!(birth_date);
     fill!(club);
     fill!(national_id);
+    fill!(region);
     fill!(chess_results_uid);
     fill!(family_name);
     fill!(given_name);

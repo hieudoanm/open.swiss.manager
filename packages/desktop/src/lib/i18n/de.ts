@@ -317,6 +317,33 @@ export const de: Record<I18nKey, string> = {
   'tournament.exportChessResultsPost': 'POST-Body exportieren',
   'tournament.exportSmPlayersXml': 'Spieler-XML',
   'tournament.exportSmResultsXml': 'Ergebnis-XML',
+  'players.region': 'Region/Bundesland',
+  'tournament.federationExportsTitle': 'Weitere nationale Verbandsexporte',
+  'tournament.federationExportsDescription':
+    'Validierte nationale Wertungsdateien. Mitgliedsnummern, exakte Namen, Ratings, Termine und verbandsspezifische Nachprüfung bleiben Aufgabe des Veranstalters.',
+  'tournament.knsbTitle': 'KNSB-Wertungsdatei (Niederlande)',
+  'tournament.knsbDescription':
+    'KNSB/TRF-Fixformat. Nur gespielte Partien; kampflose und regulative Punkte werden weggelassen. Niederländische Spieler verwenden KNSB-Relatienummern, ausländische Spieler FIDE-IDs/-Wertungen. Vollständige Rundentermine sind erforderlich.',
+  'tournament.knsbContact': 'Turnierleiter/Einreichender + E-Mail',
+  'tournament.exportKnsb': 'KNSB exportieren',
+  'tournament.icuTitle': 'ICU-Auslands-CSV (Irland)',
+  'tournament.icuDescription':
+    'CSV für irische Spieler in einem ausländischen FIDE-Turnier. Irische Spieler verwenden ihre ICU-Nummer als nationale Kennung; Gegner ohne FIDE-Wertung werden als nicht wertbar markiert. Exakte ICU-Namensschreibweise vor dem Einreichen prüfen.',
+  'tournament.icuWebsite': 'Turnier-Website',
+  'tournament.exportIcu': 'ICU-CSV exportieren',
+  'tournament.uscfTitle': 'US-Chess-DBF-ZIP (USA)',
+  'tournament.uscfDescription':
+    'Draft-2C-DBF-Archiv für eine einzelne Schweizer Sektion. Zugewiesene Event-ID sowie gültige USCF-Spieler-, TD- und Affiliate-IDs erforderlich. USCF-Wertungen kommen aus dem nationalen Wertungsfeld (0 bedeutet ungewertet); Sektionen trennen und die MUIR-Antwort vor dem Einreichen prüfen.',
+  'tournament.uscfEventId': '12-stellige Event-ID',
+  'tournament.uscfAffiliateId': 'Affiliate-ID',
+  'tournament.uscfState': 'Bundesstaat',
+  'tournament.uscfZipCode': 'Postleitzahl',
+  'tournament.uscfCountry': 'Land',
+  'tournament.uscfChiefTdId': 'Chief-TD-ID',
+  'tournament.uscfAssistantTdId': 'Assistant-TD-ID',
+  'tournament.uscfRatingSystem': 'Wertungssystem',
+  'tournament.uscfSectionType': 'Sektionstyp',
+  'tournament.exportUscf': 'USCF-ZIP exportieren',
   'tournament.ecfTitle': 'ECF-Wertungsdatei (England)',
   'tournament.ecfDescription':
     'Erzeugt das öffentliche ECF-Textübermittlungsformat. Spieler benötigen nationale IDs (ECF-Codes) oder gültige vierstellige Clubcodes im Gruppenfeld vor der endgültigen Übermittlung.',

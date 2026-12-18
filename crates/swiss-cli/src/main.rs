@@ -100,6 +100,65 @@ fn apply_tiebreak_rule_flags(rules: &mut TiebreakRules, flags: &TiebreakRuleFlag
     Ok(())
 }
 
+fn federation_options_value<'a>(
+    json: &'a serde_json::Value,
+    camel: &str,
+    snake: &str,
+) -> Option<&'a serde_json::Value> {
+    json.get(camel).or_else(|| json.get(snake))
+}
+
+fn federation_options_string(json: &serde_json::Value, camel: &str, snake: &str) -> String {
+    federation_options_value(json, camel, snake)
+        .and_then(|value| value.as_str())
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+fn federation_options_bool(json: &serde_json::Value, camel: &str, snake: &str) -> bool {
+    federation_options_value(json, camel, snake)
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+}
+
+fn parse_federation_options_json(input: Option<&str>) -> anyhow::Result<serde_json::Value> {
+    match input.map(str::trim).filter(|input| !input.is_empty()) {
+        None => Ok(serde_json::json!({})),
+        Some(input) => {
+            let value: serde_json::Value = serde_json::from_str(input)
+                .context("--federation-options-json must be a JSON object")?;
+            if !value.is_object() {
+                anyhow::bail!("--federation-options-json must be a JSON object");
+            }
+            Ok(value)
+        }
+    }
+}
+
+fn uscf_options_from_json(json: &serde_json::Value) -> swiss_core::federation::UscfReportOptions {
+    let text = |camel: &str, snake: &str| federation_options_string(json, camel, snake);
+    swiss_core::federation::UscfReportOptions {
+        event_id: text("eventId", "event_id"),
+        affiliate_id: text("affiliateId", "affiliate_id"),
+        state: text("state", "state"),
+        zipcode: text("zipCode", "zipcode"),
+        country: text("country", "country"),
+        send_crosstable: text("sendCrosstable", "send_crosstable"),
+        chief_td_id: text("chiefTdId", "chief_td_id"),
+        assistant_td_id: text("assistantTdId", "assistant_td_id"),
+        other_td_ids: text("otherTdIds", "other_td_ids"),
+        section_name: text("sectionName", "section_name"),
+        rating_system: text("ratingSystem", "rating_system"),
+        section_type: text("sectionType", "section_type"),
+        grand_prix_status: text("grandPrixStatus", "grand_prix_status"),
+        grand_prix_points: text("grandPrixPoints", "grand_prix_points"),
+        fide_rated: federation_options_bool(json, "fideRated", "fide_rated"),
+        fide_chief_arbiter_id: text("fideChiefArbiterId", "fide_chief_arbiter_id"),
+        fide_deputy_arbiter_id: text("fideDeputyArbiterId", "fide_deputy_arbiter_id"),
+    }
+}
+
 #[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum Commands {
@@ -206,6 +265,9 @@ enum Commands {
         club_number: Option<String>,
         #[arg(long)]
         club_name: Option<String>,
+        /// Federation-specific state/province/region code (for example a US state)
+        #[arg(long)]
+        region: Option<String>,
         #[arg(long)]
         board_number: Option<u32>,
         #[arg(long)]
@@ -337,6 +399,12 @@ enum Commands {
         /// Structured print-template JSON applied to generated HTML reports/layouts
         #[arg(long)]
         print_template: Option<String>,
+        /// Federation exporter options as JSON (KNSB contact, ICU website, or USCF ids/section data)
+        #[arg(long)]
+        federation_options_json: Option<String>,
+        /// Write the report to a file instead of stdout. Required for --format uscf, whose value is a ZIP archive.
+        #[arg(long)]
+        output: Option<String>,
     },
     /// Generate pairings for the next round and print them
     Pair {
@@ -1188,6 +1256,7 @@ fn main() -> Result<()> {
             player_type,
             club_number,
             club_name,
+            region,
             board_number,
             team_number,
             rank_correction,
@@ -1217,6 +1286,7 @@ fn main() -> Result<()> {
             override_admin!(player_type, player_type);
             override_admin!(club_number, club_number);
             override_admin!(club_name, club_name);
+            override_admin!(region, region);
             override_admin!(board_number, board_number);
             override_admin!(team_number, team_number);
             override_admin!(rank_correction, rank_correction);
@@ -1469,6 +1539,8 @@ fn main() -> Result<()> {
             minutes_for_game,
             seconds_per_move,
             print_template,
+            federation_options_json,
+            output: output_path,
         } => {
             let meta = store.tournament_meta(tournament)?;
             let print_layout = matches!(
@@ -1481,6 +1553,23 @@ fn main() -> Result<()> {
                 store.tournament_players(tournament)?
             };
             let standings = store.standings(tournament)?;
+            let federation_options =
+                parse_federation_options_json(federation_options_json.as_deref())?;
+            if matches!(format.as_str(), "uscf" | "uscf-dbf" | "us-chess") {
+                if print_template.is_some() {
+                    anyhow::bail!(
+                        "--print-template cannot be applied to the binary USCF DBF export"
+                    );
+                }
+                let path = output_path.as_deref().ok_or_else(|| {
+                    anyhow::anyhow!("--output path is required for the binary USCF ZIP export")
+                })?;
+                let options = uscf_options_from_json(&federation_options);
+                let zip = swiss_core::federation::uscf_zip(&meta, &players, &options)?;
+                std::fs::write(path, zip)
+                    .with_context(|| format!("could not write USCF ZIP export to {path}"))?;
+                return Ok(());
+            }
             let mut output = match format.as_str() {
                 "text" | "txt" => report::text_report(&meta, &standings),
                 "html" | "excel" | "xls" => {
@@ -1500,6 +1589,28 @@ fn main() -> Result<()> {
                         seconds_per_move,
                     };
                     report::ecf_rating_file(&meta, &players, &options)?
+                }
+                "knsb" | "knsb-trf" | "ned" => {
+                    let contact =
+                        federation_options_string(&federation_options, "contact", "contact");
+                    let options = swiss_core::federation::KnsbReportOptions {
+                        contact: if contact.is_empty() {
+                            meta.chief_arbiter.clone().unwrap_or_default()
+                        } else {
+                            contact
+                        },
+                    };
+                    swiss_core::federation::knsb_rating_file(&meta, &players, &standings, &options)?
+                }
+                "icu" | "icu-csv" | "irl" => {
+                    let options = swiss_core::federation::IcuReportOptions {
+                        website: federation_options_string(
+                            &federation_options,
+                            "website",
+                            "website",
+                        ),
+                    };
+                    swiss_core::federation::icu_rating_file(&meta, &players, &options)?
                 }
                 "pairing-sheet" | "pairings-html" => {
                     let (_, _, _, current) = store.tournament(tournament)?;
@@ -1567,7 +1678,7 @@ fn main() -> Result<()> {
                         html
                     } else {
                         anyhow::bail!(
-                            "unknown report format '{}' (use text, html, excel, dwz, ecf, pairing-sheet, result-slips, alphabetical, starting-rank, pairings, results, cross-table, round-robin-cross-table, match-cards, category-prizes, money-prizes, prize-audit, prize-certificates, pairing-checklist, team-composition, board-performance, team-validation, title-norms, batch)",
+                            "unknown report format '{}' (use text, html, excel, dwz, ecf, knsb, icu, uscf, pairing-sheet, result-slips, alphabetical, starting-rank, pairings, results, cross-table, round-robin-cross-table, match-cards, category-prizes, money-prizes, prize-audit, prize-certificates, pairing-checklist, team-composition, board-performance, team-validation, title-norms, batch)",
                             other
                         )
                     }
@@ -1592,7 +1703,12 @@ fn main() -> Result<()> {
                     print_template_effective_round(&format, round, current),
                 )?;
             }
-            print!("{}", output);
+            if let Some(path) = output_path.as_deref() {
+                std::fs::write(path, output)
+                    .with_context(|| format!("could not write report to {path}"))?;
+            } else {
+                print!("{}", output);
+            }
         }
         Commands::Pair {
             tournament,
@@ -1639,7 +1755,11 @@ fn main() -> Result<()> {
             let (points, kind) = parse_result_score(&score)?;
             validate_entered_movetext(moves.as_deref(), points, kind)?;
             let explicit_points = white_points.zip(black_points);
-            let board_input = json_input(boards_json, boards_file)?;
+            let board_input = if boards_json.is_some() || boards_file.is_some() {
+                json_input(boards_json, boards_file)?
+            } else {
+                String::new()
+            };
             let boards: Option<Vec<TeamBoardGame>> = if board_input.trim().is_empty() {
                 None
             } else {

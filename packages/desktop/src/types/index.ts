@@ -232,6 +232,9 @@ export interface Tournament {
   remarks?: string;
   /** Playing sites used by round/venue assignment and printouts. */
   sites?: string[];
+  /** Physical table capacity of the playing venue, used for assignment and
+   * over-capacity conflict warnings. */
+  tableCount?: number;
   /** Optional per-round date/time labels. */
   roundDates?: string[];
   /** Age-group definitions such as U12,U14,U20,S50. */
@@ -388,6 +391,8 @@ export interface Match {
   byeType?: 'pairing_allocated' | 'requested';
   /// Position within the swiss-core PlannedRound (upsert key with `round`).
   slotIndex?: number;
+  /** Physical venue table/board number assigned for this round's match. */
+  table?: number;
   /// Unresolved swiss-core Slot JSON for pending participants.
   slotW?: string;
   slotB?: string;

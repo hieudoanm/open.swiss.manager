@@ -29,7 +29,13 @@ export type SwissTiebreakKey =
   | 'performance_rating'
   | 'games_played'
   | 'additional_points'
-  | 'rank_correction';
+  | 'rank_correction'
+  | 'fore_buchholz'
+  | 'koya'
+  | 'perfect_performance'
+  | 'average_opponent_performance'
+  | 'average_perfect_opponent_performance'
+  | 'match_points';
 
 export interface SwissTeamPlayer {
   id: string;

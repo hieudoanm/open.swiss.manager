@@ -29,9 +29,11 @@ SQLite store. No binary of its own.
   groups, transpositions, downfloats, colour allocation, optional Baku
   acceleration) + circle-method round-robin; exact FIDE Dutch pairing is
   delegated through `external_pairing.rs` to bbpPairings/JaVaFo
-- `src/tiebreak.rs` — configurable Buchholz family, Sonneborn-Berger,
-  direct-encounter/progress/black-game/rating tiebreaks; team scores are
-  classified scale-independently using reciprocal game records
+- `src/tiebreak.rs` — configurable Buchholz family (including Fore
+  Buchholz counterfactual final-round draws), Sonneborn-Berger, Koya,
+  perfect/opponent performance ratings (PTP/APRO/APPO), team match points
+  (MPvGP), direct-encounter/progress/black-game/rating tiebreaks; team
+  scores are classified scale-independently using reciprocal game records
 - `src/db.rs` — `Store` (rusqlite, `cfg(not(wasm32))`): tournaments, players,
   games, schedule-driven `pair_round`, `record_result`, `standings`, `export`
 

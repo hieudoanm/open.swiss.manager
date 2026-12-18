@@ -43,7 +43,13 @@ export type Tiebreaker =
   | 'performance_rating'
   | 'games_played'
   | 'additional_points'
-  | 'rank_correction';
+  | 'rank_correction'
+  | 'fore_buchholz'
+  | 'koya'
+  | 'perfect_performance'
+  | 'average_opponent_performance'
+  | 'average_perfect_opponent_performance'
+  | 'match_points';
 
 /** Independent player in a team participant's roster. Stable ids allow board
  * results, rating reports, and PGN to survive substitutions and name corrections. */

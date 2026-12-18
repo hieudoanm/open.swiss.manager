@@ -7,6 +7,7 @@ import {
   formatMatchScore,
   defaultTiebreakersForFormat,
   tiebreakersForFormat,
+  isBuchholzFamilyTiebreaker,
 } from '@/lib/match-rules';
 import type { Match } from '@/types';
 
@@ -211,5 +212,33 @@ describe('format-aware tiebreaker defaults', () => {
     expect(
       tiebreakersForFormat('swiss', ['buchholz', 'sonneborn-berger'])
     ).toEqual(['buchholz', 'sonneborn-berger']);
+  });
+
+  it('treats Fore Buchholz as Buchholz family in round-robins only', () => {
+    expect(isBuchholzFamilyTiebreaker('fore_buchholz')).toBe(true);
+    expect(
+      tiebreakersForFormat('round-robin', [
+        'fore_buchholz',
+        'koya',
+        'direct_encounter',
+      ])
+    ).toEqual(['koya', 'direct_encounter']);
+    expect(
+      tiebreakersForFormat('swiss', [
+        'fore_buchholz',
+        'koya',
+        'perfect_performance',
+        'average_opponent_performance',
+        'average_perfect_opponent_performance',
+        'match_points',
+      ])
+    ).toEqual([
+      'fore_buchholz',
+      'koya',
+      'perfect_performance',
+      'average_opponent_performance',
+      'average_perfect_opponent_performance',
+      'match_points',
+    ]);
   });
 });

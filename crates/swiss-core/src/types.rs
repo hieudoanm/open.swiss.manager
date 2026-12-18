@@ -156,6 +156,12 @@ pub enum TiebreakKey {
     GamesPlayed,
     AdditionalPoints,
     RankCorrection,
+    ForeBuchholz,
+    Koya,
+    PerfectPerformance,
+    AverageOpponentPerformance,
+    AveragePerfectOpponentPerformance,
+    MatchPoints,
 }
 
 impl TiebreakKey {
@@ -169,6 +175,7 @@ impl TiebreakKey {
                 | Self::BuchholzCut2
                 | Self::MedianBuchholz
                 | Self::AverageOpponentBuchholz
+                | Self::ForeBuchholz
         )
     }
 
@@ -199,6 +206,16 @@ impl TiebreakKey {
             "games_played" | "played" => Self::GamesPlayed,
             "additional_points" | "points_added" | "ptsadd" => Self::AdditionalPoints,
             "rank_correction" | "rankcorr" => Self::RankCorrection,
+            "fore_buchholz" | "fore" | "fb" => Self::ForeBuchholz,
+            "koya" | "koya_system" | "ks" => Self::Koya,
+            "perfect_performance" | "perfect_tournament_performance" | "ptp" => {
+                Self::PerfectPerformance
+            }
+            "average_opponent_performance" | "apro" => Self::AverageOpponentPerformance,
+            "average_perfect_opponent_performance"
+            | "average_perfect_performance_of_opponents"
+            | "appo" => Self::AveragePerfectOpponentPerformance,
+            "match_points" | "mp" | "mpvgp" => Self::MatchPoints,
             _ => return None,
         })
     }
@@ -226,6 +243,12 @@ impl TiebreakKey {
             Self::GamesPlayed => "games_played",
             Self::AdditionalPoints => "additional_points",
             Self::RankCorrection => "rank_correction",
+            Self::ForeBuchholz => "fore_buchholz",
+            Self::Koya => "koya",
+            Self::PerfectPerformance => "perfect_performance",
+            Self::AverageOpponentPerformance => "average_opponent_performance",
+            Self::AveragePerfectOpponentPerformance => "average_perfect_opponent_performance",
+            Self::MatchPoints => "match_points",
         }
     }
 }

@@ -428,6 +428,13 @@ export const de: Record<I18nKey, string> = {
   'tb.gamesPlayed': 'Gespielte Partien',
   'tb.additionalPoints': 'Zusatzpunkte',
   'tb.rankCorrection': 'Rangkorrektur',
+  'tb.foreBuchholz': 'Fore-Buchholz',
+  'tb.koya': 'Koya-System',
+  'tb.perfectPerformance': 'Perfekte Turnierleistung',
+  'tb.averageOpponentPerformance': 'Durchschnittliche Gegnerleistung',
+  'tb.averagePerfectOpponentPerformance':
+    'Durchschnittliche perfekte Gegnerleistung',
+  'tb.matchPoints': 'Matchpunkte',
   'create.administration': 'Administration',
   'create.sorting': 'Startsortierung',
   'create.sortingInternational': 'Internationale Wertung',

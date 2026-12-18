@@ -10,15 +10,23 @@ import {
   getRatingLists,
   importRatingListFile,
   queryRatingEntries,
+  planParticipantsRatingRefresh,
   ratingEntryParticipantPatch,
   ratingEntryToParticipant,
-  refreshParticipantsFromRatingLibrary,
   setRatingListOrder,
   subscribeRatingLibraryChanges,
 } from '@/lib/rating-library';
-import type { RatingLibraryEntry, RatingList, TeamPlayer } from '@/types';
+import type { RatingParticipantRefreshRow } from '@/lib/rating-library';
+import type {
+  Participant,
+  RatingLibraryEntry,
+  RatingList,
+  TeamPlayer,
+} from '@/types';
 import { ratingNameKey } from '@/lib/rating-index';
 import { teamRoster, withTeamRoster } from '@/lib/team-model';
+import { RatingLibraryManager } from './RatingLibraryManager';
+import { RatingRefreshPreviewModal } from './RatingRefreshPreviewModal';
 import { TeamRosterEditor } from './TeamRosterEditor';
 
 interface ParticipantsViewProps {
@@ -217,6 +225,12 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
   const [ratingMax, setRatingMax] = useState('');
   const [ratingFederation, setRatingFederation] = useState('');
   const [ratingNotice, setRatingNotice] = useState('');
+  const [ratingRefreshRows, setRatingRefreshRows] = useState<
+    RatingParticipantRefreshRow<Participant>[] | null
+  >(null);
+  const [ratingRefreshOverwrite, setRatingRefreshOverwrite] = useState(false);
+  const [ratingRefreshApplying, setRatingRefreshApplying] = useState(false);
+  const [ratingRefreshReplanning, setRatingRefreshReplanning] = useState(false);
 
   const reloadRatingLibraryMetadata = async (): Promise<void> => {
     const [lists, count] = await Promise.all([
@@ -377,23 +391,55 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
     setRatingNotice(t('players.ratingEntryApplied', { name: entry.name }));
   };
 
+  const planRatingRefresh = async (
+    overwriteIdentifiers: boolean
+  ): Promise<RatingParticipantRefreshRow<Participant>[]> =>
+    planParticipantsRatingRefresh(participants, { overwriteIdentifiers });
+
   const refreshParticipants = async (): Promise<void> => {
     if (ratingRefreshing) return;
     setRatingRefreshing(true);
     setRatingNotice('');
     try {
-      const updated = await refreshParticipantsFromRatingLibrary(
-        participants,
-        updateParticipant,
-        { updateParticipants }
-      );
-      setRatingNotice(
-        t('players.ratingRefreshDone', { count: String(updated) })
-      );
+      const rows = await planRatingRefresh(ratingRefreshOverwrite);
+      setRatingRefreshRows(rows);
     } catch {
       setRatingNotice(t('players.ratingRefreshFailed'));
     } finally {
       setRatingRefreshing(false);
+    }
+  };
+
+  const changeRatingRefreshOverwrite = async (
+    overwriteIdentifiers: boolean
+  ): Promise<void> => {
+    setRatingRefreshOverwrite(overwriteIdentifiers);
+    setRatingRefreshReplanning(true);
+    try {
+      setRatingRefreshRows(await planRatingRefresh(overwriteIdentifiers));
+    } catch {
+      setRatingNotice(t('players.ratingRefreshFailed'));
+    } finally {
+      setRatingRefreshReplanning(false);
+    }
+  };
+
+  const applyRatingRefresh = async (): Promise<void> => {
+    if (!ratingRefreshRows || ratingRefreshApplying) return;
+    setRatingRefreshApplying(true);
+    try {
+      const updated = ratingRefreshRows
+        .filter((row) => row.status === 'updated' && row.updatedParticipant)
+        .map((row) => row.updatedParticipant!);
+      await updateParticipants(updated);
+      setRatingNotice(
+        t('players.ratingRefreshDone', { count: String(updated.length) })
+      );
+      setRatingRefreshRows(null);
+    } catch {
+      setRatingNotice(t('players.ratingRefreshFailed'));
+    } finally {
+      setRatingRefreshApplying(false);
     }
   };
 
@@ -953,6 +999,10 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
               {ratingNotice}
             </p>
           )}
+          <RatingLibraryManager
+            lists={ratingLists}
+            onChanged={reloadRatingLibraryMetadata}
+          />
           {ratingLists.length > 0 && (
             <div className="flex flex-col gap-1">
               <div className="text-base-content/60 text-xs font-medium">
@@ -1234,6 +1284,17 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
         <div className="text-base-content/50 py-8 text-center text-sm">
           {t('players.empty')}
         </div>
+      )}
+      {ratingRefreshRows && (
+        <RatingRefreshPreviewModal
+          rows={ratingRefreshRows}
+          overwriteIdentifiers={ratingRefreshOverwrite}
+          applying={ratingRefreshApplying}
+          replanning={ratingRefreshReplanning}
+          onOverwriteIdentifiersChange={changeRatingRefreshOverwrite}
+          onApply={applyRatingRefresh}
+          onClose={() => setRatingRefreshRows(null)}
+        />
       )}
     </div>
   );

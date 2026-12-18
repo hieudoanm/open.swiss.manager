@@ -8,6 +8,7 @@ import {
   effectiveRating,
   normalizedRatingText,
   ratingEntryMatches,
+  ratingNameKey,
 } from '@/lib/rating-index';
 
 export const ratingEntryId = (
@@ -91,6 +92,11 @@ const ratingLibraryChannel = (): BroadcastChannel | null => {
 const publishRatingLibraryChange = (): void => {
   ratingLibraryChannel()?.postMessage({ type: 'rating-library-changed' });
 };
+
+/** Notify other open views/windows after a workflow outside this module
+ * commits rating-library metadata through the storage layer. */
+export const notifyRatingLibraryChanged = (): void =>
+  publishRatingLibraryChange();
 
 /** Subscribe other windows/views to committed rating-library metadata changes. */
 export const subscribeRatingLibraryChanges = (
@@ -219,6 +225,36 @@ export const clearRatingLibrary = async (): Promise<void> => {
   publishRatingLibraryChange();
 };
 
+/** Make one retained immutable version authoritative within its managed
+ * source family. This is a non-destructive rollback/selection operation: all
+ * versions remain installed, and precedence outside that source family is
+ * preserved as much as the global priority ordering allows. */
+export const activateRatingListVersion = async (
+  listId: string
+): Promise<void> => {
+  const lists = await getRatingLists();
+  const target = lists.find((list) => list.id === listId);
+  if (!target) throw new Error('Rating-list version does not exist');
+  const sourceKey = target.sourceKey ?? target.provenance?.sourceKey;
+  if (!sourceKey) {
+    const ids = [
+      listId,
+      ...lists.filter((list) => list.id !== listId).map((list) => list.id),
+    ];
+    await setRatingListOrder(ids);
+    return;
+  }
+  const sameSource = lists.filter(
+    (list) => (list.sourceKey ?? list.provenance?.sourceKey) === sourceKey
+  );
+  if (sameSource[0]?.id === listId) return;
+  const ids = lists.map((list) => list.id);
+  ids.splice(ids.indexOf(listId), 1);
+  const insertAt = ids.indexOf(sameSource[0].id);
+  ids.splice(insertAt, 0, listId);
+  await setRatingListOrder(ids);
+};
+
 const normalized = normalizedRatingText;
 
 export interface RatingEntrySearchFilters {
@@ -292,6 +328,198 @@ export interface RatingRefreshParticipant {
   nationalId?: string;
 }
 
+export type RatingParticipantMatchKind =
+  'fideId' | 'nationalId' | 'chessResultsUid' | 'exactIdentity';
+
+export type RatingParticipantRefreshStatus =
+  'updated' | 'unchanged' | 'ambiguous' | 'unmatched';
+
+export interface RatingParticipantFieldChange {
+  field: string;
+  before?: string;
+  after?: string;
+}
+
+export interface RatingParticipantRefreshRow<
+  T extends RatingRefreshParticipant,
+> {
+  participant: T;
+  status: RatingParticipantRefreshStatus;
+  matchKind?: RatingParticipantMatchKind;
+  matchedEntryName?: string;
+  candidateCount: number;
+  changes: RatingParticipantFieldChange[];
+  /** Identifier differences deliberately preserved unless the arbiter
+   * explicitly applies the preview with identifier overwrite enabled. */
+  conflicts: RatingParticipantFieldChange[];
+  updatedParticipant?: T;
+}
+
+const displayValue = (value: unknown): string | undefined =>
+  value == null || value === '' ? undefined : String(value);
+
+const uniqueByPlayerIdentity = (
+  entries: RatingLibraryEntry[]
+): RatingLibraryEntry[] => {
+  const seen = new Set<string>();
+  return entries.filter((entry) => {
+    const key = ratingEntryId({
+      name: entry.name,
+      fide_id: entry.fideId,
+      national_id: entry.nationalId,
+      chess_results_uid: entry.chessResultsUid,
+      federation: entry.federation,
+    });
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
+
+const stagedParticipantMatch = <T extends RatingRefreshParticipant>(
+  participant: T,
+  entries: RatingLibraryEntry[]
+): {
+  kind?: RatingParticipantMatchKind;
+  matches: RatingLibraryEntry[];
+} => {
+  const unique = uniqueByPlayerIdentity(entries);
+  if (participant.fideId != null) {
+    const matches = unique.filter(
+      (entry) => entry.fideId === participant.fideId
+    );
+    if (matches.length) return { kind: 'fideId', matches };
+  }
+  const nationalId = participant.nationalId?.trim();
+  if (nationalId) {
+    const wanted = normalized(nationalId);
+    const matches = unique.filter(
+      (entry) => entry.nationalId && normalized(entry.nationalId) === wanted
+    );
+    if (matches.length) return { kind: 'nationalId', matches };
+  }
+  if (participant.chessResultsUid != null) {
+    const matches = unique.filter(
+      (entry) => entry.chessResultsUid === participant.chessResultsUid
+    );
+    if (matches.length) return { kind: 'chessResultsUid', matches };
+  }
+  const name = ratingNameKey(participant.name);
+  const matches = name
+    ? unique.filter((entry) => ratingNameKey(entry.name) === name)
+    : [];
+  return matches.length ? { kind: 'exactIdentity', matches } : { matches: [] };
+};
+
+/** Produce one reviewable participant-refresh row. Sparse rating-list fields
+ * never erase local data. Existing non-empty federation/chess-results
+ * identifiers are conflicts rather than silently overwritten. */
+export const planParticipantRatingRefreshRow = <
+  T extends RatingRefreshParticipant,
+>(
+  participant: T,
+  entries: RatingLibraryEntry[],
+  overwriteIdentifiers = false
+): RatingParticipantRefreshRow<T> => {
+  const { kind, matches } = stagedParticipantMatch(participant, entries);
+  if (!kind || !matches.length) {
+    return {
+      participant,
+      status: 'unmatched',
+      candidateCount: 0,
+      changes: [],
+      conflicts: [],
+    };
+  }
+  if (matches.length !== 1) {
+    return {
+      participant,
+      status: 'ambiguous',
+      matchKind: kind,
+      candidateCount: matches.length,
+      changes: [],
+      conflicts: [],
+    };
+  }
+  const entry = matches[0];
+  const patch = ratingEntryRefreshPatch(entry);
+  const changes: RatingParticipantFieldChange[] = [];
+  const conflicts: RatingParticipantFieldChange[] = [];
+  const updated: Record<string, unknown> = {
+    ...(participant as unknown as Record<string, unknown>),
+  };
+  const identifierFields = new Set(['fideId', 'nationalId', 'chessResultsUid']);
+  for (const [field, incoming] of Object.entries(patch)) {
+    if (incoming === undefined) continue;
+    const current = (participant as unknown as Record<string, unknown>)[field];
+    if (current === incoming) continue;
+    const item = {
+      field,
+      before: displayValue(current),
+      after: displayValue(incoming),
+    };
+    if (
+      identifierFields.has(field) &&
+      current != null &&
+      current !== '' &&
+      !overwriteIdentifiers
+    ) {
+      conflicts.push(item);
+    } else {
+      changes.push(item);
+      updated[field] = incoming;
+    }
+  }
+  return {
+    participant,
+    status: changes.length ? 'updated' : 'unchanged',
+    matchKind: kind,
+    matchedEntryName: entry.name,
+    candidateCount: 1,
+    changes,
+    conflicts,
+    updatedParticipant: {
+      ...(updated as object),
+      seed: participant.seed,
+    } as T,
+  };
+};
+
+/** Plan a complete tournament refresh using indexed exact-identity lookups.
+ * No participant is mutated; the UI can present every change/conflict before
+ * the arbiter chooses to apply the reviewed rows. */
+export const planParticipantsRatingRefresh = async <
+  T extends RatingRefreshParticipant,
+>(
+  participants: T[],
+  options: { overwriteIdentifiers?: boolean; concurrency?: number } = {}
+): Promise<RatingParticipantRefreshRow<T>[]> => {
+  const concurrency = Math.max(1, options.concurrency ?? 8);
+  const rows: RatingParticipantRefreshRow<T>[] = [];
+  for (let index = 0; index < participants.length; index += concurrency) {
+    rows.push(
+      ...(await Promise.all(
+        participants
+          .slice(index, index + concurrency)
+          .map(async (participant) => {
+            const entries = await findRatingEntriesByIdentity({
+              fideId: participant.fideId,
+              chessResultsUid: participant.chessResultsUid,
+              nationalId: participant.nationalId,
+              name: participant.name,
+            });
+            return planParticipantRatingRefreshRow(
+              participant,
+              entries,
+              options.overwriteIdentifiers ?? false
+            );
+          })
+      ))
+    );
+  }
+  return rows;
+};
+
 /** Refresh participant metadata through indexed exact-identity lookups. Small
  * bounded worker batches avoid serial round-trip latency without
  * materializing the rating library or flooding storage. Sparse rating rows
@@ -308,17 +536,19 @@ export const refreshParticipantsFromRatingLibrary = async <
 >(
   participants: T[],
   updateParticipant: (participant: T) => unknown | Promise<unknown>,
-  options: RatingParticipantRefreshOptions<T> = {}
+  options: RatingParticipantRefreshOptions<T> & {
+    overwriteIdentifiers?: boolean;
+  } = {}
 ): Promise<number> => {
-  let updated = 0;
-  const concurrency = 8;
+  const rows = await planParticipantsRatingRefresh(participants, {
+    overwriteIdentifiers: options.overwriteIdentifiers ?? false,
+  });
+  const changed = rows
+    .filter((row) => row.status === 'updated' && row.updatedParticipant)
+    .map((row) => row.updatedParticipant!);
   const writeBatchSize = Math.max(1, options.batchSize ?? 100);
-  let pendingWrites: T[] = [];
-
-  const flushWrites = async (): Promise<void> => {
-    if (!pendingWrites.length) return;
-    const batch = pendingWrites;
-    pendingWrites = [];
+  for (let index = 0; index < changed.length; index += writeBatchSize) {
+    const batch = changed.slice(index, index + writeBatchSize);
     if (options.updateParticipants) {
       await options.updateParticipants(batch);
     } else {
@@ -326,43 +556,8 @@ export const refreshParticipantsFromRatingLibrary = async <
         batch.map((participant) => updateParticipant(participant))
       );
     }
-  };
-
-  for (let index = 0; index < participants.length; index += concurrency) {
-    const changedParticipants = await Promise.all(
-      participants
-        .slice(index, index + concurrency)
-        .map(async (participant) => {
-          const entry = await bestRatingEntryForIdentity({
-            fideId: participant.fideId,
-            chessResultsUid: participant.chessResultsUid,
-            nationalId: participant.nationalId,
-            name: participant.name,
-          });
-          if (!entry) return undefined;
-          const patch = ratingEntryParticipantPatch(entry);
-          const changed = Object.entries(patch).some(
-            ([key, value]) =>
-              (participant as unknown as Record<string, unknown>)[key] !== value
-          );
-          if (!changed) return undefined;
-          return {
-            ...participant,
-            ...patch,
-            seed: participant.seed,
-          } as T;
-        })
-    );
-    const changed: T[] = [];
-    for (const participant of changedParticipants) {
-      if (participant) changed.push(participant as T);
-    }
-    updated += changed.length;
-    pendingWrites.push(...changed);
-    if (pendingWrites.length >= writeBatchSize) await flushWrites();
   }
-  await flushWrites();
-  return updated;
+  return changed.length;
 };
 
 export const ratingEntryToParticipant = (
@@ -436,6 +631,24 @@ export const ratingEntryParticipantPatch = (
     playerStatus: entry.playerStatus,
     source: entry.source ?? entry.listName,
   });
+
+/** Fields safe for an in-event metadata refresh. Tournament/pairing
+ * administration such as board assignments, rank corrections, additional
+ * points, pairing order, and status is deliberately excluded even when a TRF
+ * file was imported into the library: those values belong to the event that
+ * originally produced the file, not necessarily to this tournament. */
+export const ratingEntryRefreshPatch = (
+  entry: RatingLibraryEntry
+): Partial<import('@/types').Participant> => {
+  const patch = ratingEntryParticipantPatch(entry);
+  delete patch.boardNumber;
+  delete patch.teamNumber;
+  delete patch.rankCorrection;
+  delete patch.additionalPoints;
+  delete patch.pairingOrder;
+  delete patch.playerStatus;
+  return patch;
+};
 
 export const sortEntriesByConfiguredPrecedence = (
   entries: RatingLibraryEntry[],

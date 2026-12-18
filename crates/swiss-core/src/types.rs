@@ -1341,8 +1341,40 @@ pub struct RatingListEntry {
     pub club: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub national_id: Option<String>,
+    /// chess-results.com unique player id when the list source carries one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chess_results_uid: Option<i64>,
     #[serde(default, flatten)]
     pub admin: PlayerAdmin,
+}
+
+/// Provenance attached to one immutable rating-list version.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RatingListProvenance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub homepage: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_cadence: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_last_modified: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_etag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_size: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 /// How a game result was reached. Forfeits affect external result-upload

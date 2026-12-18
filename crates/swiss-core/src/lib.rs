@@ -5,12 +5,17 @@ pub mod chess_results;
 pub mod db;
 pub mod external_pairing;
 pub mod federation;
+pub mod hash;
 pub mod import;
 pub mod offline;
 pub mod pairing;
 pub mod pgn;
 pub mod print_template;
 pub mod prizes;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod rating_download;
+pub mod rating_refresh;
+pub mod rating_sources;
 pub mod report;
 pub mod schedule;
 pub mod team;

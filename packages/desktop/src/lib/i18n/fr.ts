@@ -435,6 +435,65 @@ export const fr: Record<I18nKey, string> = {
   'players.ratingListEntries': '{count} entrées',
   'players.ratingListMoveUp': 'Monter {name}',
   'players.ratingListMoveDown': 'Descendre {name}',
+  'players.ratingSourcesFailed':
+    'Impossible de charger le registre des sources de classement gérées',
+  'players.ratingProbePartial':
+    'Vérification : {updates} source(s) ont des données plus récentes ; {failed} échec(s)',
+  'players.ratingProbeDone':
+    'Vérification : {updates} source(s) ont des données plus récentes',
+  'players.ratingDownloadDone':
+    '{count} entrées de classement téléchargées et installées',
+  'players.ratingDownloadCancelled':
+    'Téléchargement géré de la liste de classement annulé',
+  'players.ratingVersionActivated': 'Version de la liste de classement activée',
+  'players.managedRatingSources':
+    'Téléchargements gérés des listes de classement',
+  'players.managedRatingSourcesBrowser':
+    'Les téléchargements directs nécessitent l’application Tauri ; l’import de fichiers reste disponible dans le navigateur.',
+  'players.managedRatingSource': 'Source de classement gérée',
+  'players.checkingRatingUpdates': 'Vérification…',
+  'players.checkRatingUpdates': 'Vérifier les mises à jour',
+  'players.cancelRatingDownload': 'Annuler le téléchargement',
+  'players.downloadRatingList': 'Télécharger / mettre à jour',
+  'players.ratingSourceHomepage': 'page de la source',
+  'players.ratingRemoteMetadata': 'Publication distante : {date} · {size}',
+  'players.ratingDownloadProgress':
+    '{count} entrées importées sur {total} ({percent} %)',
+  'players.preparingRatingDownload':
+    'Préparation du téléchargement et validation des données…',
+  'players.installedRatingVersions': 'Versions installées',
+  'players.ratingVersionAge': 'âge de {days} jours',
+  'players.ratingVersionActive': 'active',
+  'players.activatingRatingVersion': 'Activation…',
+  'players.useRatingVersion': 'Utiliser cette version',
+  'players.ratingUpdateAvailable': 'mise à jour disponible',
+  'players.ratingVersionCurrent': 'actuelle',
+  'players.ratingSourceLicense': 'Licence/conditions',
+  'players.ratingSourceNotes': 'Notes de la source',
+  'players.ratingRefreshPreview': 'Aperçu de la mise à jour des classements',
+  'players.ratingRefreshSummary':
+    '{updated} mis à jour · {unchanged} inchangés · {ambiguous} ambigus · {unmatched} introuvables · {conflicts} conflit(s) d’identifiants préservés',
+  'players.overwriteRatingIdentifiers':
+    'Remplacer les identifiants en conflit après vérification',
+  'players.ratingPreviewActionable': 'À traiter',
+  'players.ratingPreviewAll': 'Tout',
+  'players.preparingRatingPreview': 'Préparation de l’aperçu…',
+  'players.ratingIdentifierConflictWarning':
+    '{count} identifiant(s) existant(s) seront préservés sans activation explicite.',
+  'players.ratingRefreshStatus.updated': 'mis à jour',
+  'players.ratingRefreshStatus.unchanged': 'inchangé',
+  'players.ratingRefreshStatus.ambiguous': 'ambigu',
+  'players.ratingRefreshStatus.unmatched': 'introuvable',
+  'players.ratingMatchKind.fideId': 'correspondance ID FIDE',
+  'players.ratingMatchKind.nationalId': 'correspondance ID national',
+  'players.ratingMatchKind.chessResultsUid': 'correspondance UID chess-results',
+  'players.ratingMatchKind.exactIdentity': 'correspondance exacte d’identité',
+  'players.ratingCandidateCount': '{count} candidats',
+  'players.ratingIdentifierPreserved': 'identifiant préservé',
+  'players.ratingPreviewEmpty':
+    'Aucun joueur ne nécessite de modification ou de vérification.',
+  'players.applyingRatingRefresh': 'Application…',
+  'players.applyRatingRefresh': 'Appliquer {count} mises à jour',
   'tournament.adminReports': 'Listes administratives',
   'tournament.adminReportsHelp':
     'Listes locales pour inscriptions, appariements, résultats, grilles, feuilles de match, prix, performances par échiquier, validation et normes.',

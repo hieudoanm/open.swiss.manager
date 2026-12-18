@@ -295,10 +295,28 @@ export interface Participant {
   withdrawnRound?: number;
 }
 
+export interface RatingListProvenance {
+  sourceKey?: string;
+  format?: string;
+  downloadUrl?: string;
+  homepage?: string;
+  updateCadence?: string;
+  license?: string;
+  attribution?: string;
+  sourceDate?: string;
+  remoteLastModified?: string;
+  remoteEtag?: string;
+  remoteSize?: number;
+  sha256?: string;
+}
+
 export interface RatingList {
   id: string;
   name: string;
   source?: string;
+  /** Stable managed-source key shared by immutable versions of one source. */
+  sourceKey?: string;
+  provenance?: RatingListProvenance;
   importedAt: number;
   /** Lower values win when multiple list versions contain the same player. */
   priority: number;

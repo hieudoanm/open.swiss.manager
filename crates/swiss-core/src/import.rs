@@ -24,7 +24,7 @@ pub struct ImportedPlayer {
     pub admin: PlayerAdmin,
 }
 
-fn split_csv_line(line: &str, delimiter: char) -> Vec<String> {
+pub(crate) fn split_csv_line(line: &str, delimiter: char) -> Vec<String> {
     let mut cells = Vec::new();
     let mut current = String::new();
     let mut quoted = false;
@@ -54,7 +54,7 @@ fn split_csv_line(line: &str, delimiter: char) -> Vec<String> {
 
 /// Split CSV text into logical records. Newlines inside quoted fields are
 /// part of the record; doubled quotes neither end the field nor the record.
-fn split_csv_records(input: &str) -> Vec<String> {
+pub(crate) fn split_csv_records(input: &str) -> Vec<String> {
     let mut records = Vec::new();
     let mut current = String::new();
     let mut quoted = false;
@@ -125,7 +125,7 @@ pub fn parse_players_csv(input: &str) -> Vec<ImportedPlayer> {
     let group_i = col(&["group", "team"]);
     let federation_i = col(&["federation", "country", "fed"]);
     let sex_i = col(&["sex", "gender"]);
-    let birth_i = col(&["birth_date", "birthdate", "birth", "year"]);
+    let birth_i = col(&["birth_date", "birthdate", "birth", "birthday", "year"]);
     let club_i = col(&["club"]);
     let national_i = col(&[
         "national_id",
@@ -273,7 +273,10 @@ pub fn parse_players_xml(input: &str) -> Vec<ImportedPlayer> {
                 group: xml_tag(block, &["group", "team"]),
                 federation: xml_tag(block, &["federation", "country", "fed"]),
                 sex: xml_tag(block, &["sex", "gender"]),
-                birth_date: xml_tag(block, &["birth_date", "birthdate", "birth", "year"]),
+                birth_date: xml_tag(
+                    block,
+                    &["birth_date", "birthdate", "birth", "birthday", "year"],
+                ),
                 club: xml_tag(block, &["club"]),
                 national_id: xml_tag(
                     block,

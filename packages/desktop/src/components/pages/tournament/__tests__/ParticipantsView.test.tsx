@@ -464,6 +464,13 @@ describe('ParticipantsView', () => {
     await waitFor(() => expect(refreshButton).not.toBeDisabled());
     fireEvent.click(refreshButton);
 
+    expect(
+      await screen.findByText('Rating refresh preview')
+    ).toBeInTheDocument();
+    expect(screen.getByText('rating: 2000 → 2200')).toBeInTheDocument();
+    expect(mockData.updateParticipants).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply 1 updates' }));
+
     await waitFor(() =>
       expect(mockData.updateParticipants).toHaveBeenCalledWith([
         expect.objectContaining({
@@ -475,6 +482,66 @@ describe('ParticipantsView', () => {
     );
     expect(mockData.updateParticipant).not.toHaveBeenCalledWith(
       expect.objectContaining({ id: 'p1', rating: 2200 })
+    );
+  });
+
+  it('reviews identifier conflicts before optionally overwriting them', async () => {
+    await importRatingEntries(
+      [
+        {
+          name: 'Alpha',
+          fide_id: 123,
+          national_id: 'FED-1',
+          chess_results_uid: 77,
+          rating: 2200,
+        },
+      ],
+      'February'
+    );
+    const existing = {
+      ...participant('p1', 'Alpha'),
+      fideId: 123,
+      nationalId: 'LOCAL-1',
+      chessResultsUid: 76,
+      rating: 2200,
+    };
+    render(
+      <ParticipantsView
+        tournament={mockData.tournaments[0]}
+        participants={[existing]}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Rating library' }));
+    const refreshButton = await screen.findByRole('button', {
+      name: 'Update players from library',
+    });
+    await waitFor(() => expect(refreshButton).not.toBeDisabled());
+    fireEvent.click(refreshButton);
+
+    expect(
+      await screen.findByText('Rating refresh preview')
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/identifier preserved/).length
+    ).toBeGreaterThanOrEqual(2);
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: 'Replace conflicting identifiers after review',
+      })
+    );
+    await waitFor(() =>
+      expect(screen.queryAllByText(/identifier preserved/)).toHaveLength(0)
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Apply 1 updates' }));
+
+    await waitFor(() =>
+      expect(mockData.updateParticipants).toHaveBeenCalledWith([
+        expect.objectContaining({
+          id: 'p1',
+          nationalId: 'FED-1',
+          chessResultsUid: 77,
+        }),
+      ])
     );
   });
 

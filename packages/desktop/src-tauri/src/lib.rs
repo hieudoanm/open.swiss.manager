@@ -1,9 +1,10 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -985,6 +986,290 @@ fn install_bbp() -> Result<EngineProbe, String> {
     Ok(probe)
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RatingDownloadPrepareRequest {
+    source_id: String,
+    session_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RatingDownloadCancelRequest {
+    session_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RatingDownloadReadRequest {
+    path: String,
+    offset: u64,
+    max_bytes: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RatingDownloadCleanupRequest {
+    path: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RatingSourceProbeShellResponse {
+    source: serde_json::Value,
+    remote: swiss_core::rating_download::RemoteRatingMetadata,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RatingDownloadPrepareResponse {
+    session_id: String,
+    entries_path: String,
+    entry_count: usize,
+    source: serde_json::Value,
+    provenance: serde_json::Value,
+    remote: swiss_core::rating_download::RemoteRatingMetadata,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RatingDownloadReadResponse {
+    text: String,
+    next_offset: u64,
+    done: bool,
+}
+
+static RATING_DOWNLOAD_CANCELLATIONS: OnceLock<Mutex<std::collections::HashSet<String>>> =
+    OnceLock::new();
+
+fn rating_download_cancellations() -> &'static Mutex<std::collections::HashSet<String>> {
+    RATING_DOWNLOAD_CANCELLATIONS.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+}
+
+fn rating_download_cancelled(session_id: &str) -> bool {
+    rating_download_cancellations()
+        .lock()
+        .map(|sessions| sessions.contains(session_id))
+        .unwrap_or(false)
+}
+
+fn clear_rating_download_cancellation(session_id: &str) {
+    if let Ok(mut sessions) = rating_download_cancellations().lock() {
+        sessions.remove(session_id);
+    }
+}
+
+fn rating_session_root() -> PathBuf {
+    std::env::temp_dir()
+}
+
+fn validate_rating_entries_file(path: &Path) -> Result<PathBuf, String> {
+    let canonical = fs::canonicalize(path)
+        .map_err(|error| format!("rating-list entries file does not exist: {error}"))?;
+    if canonical.file_name().and_then(|name| name.to_str()) != Some("entries.jsonl") {
+        return Err("invalid rating-list entries file".to_string());
+    }
+    let Some(parent) = canonical.parent() else {
+        return Err("invalid rating-list session directory".to_string());
+    };
+    if !parent
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("openswissmanager-rating-session-"))
+    {
+        return Err("invalid rating-list session directory".to_string());
+    }
+    let temp = fs::canonicalize(rating_session_root())
+        .map_err(|error| format!("could not inspect temporary directory: {error}"))?;
+    if !parent.starts_with(&temp) {
+        return Err(
+            "rating-list session file is outside the managed temporary directory".to_string(),
+        );
+    }
+    Ok(canonical)
+}
+
+fn prepare_rating_download(
+    request: RatingDownloadPrepareRequest,
+) -> Result<RatingDownloadPrepareResponse, String> {
+    if request.session_id.trim().is_empty() {
+        return Err("rating-list download session id is empty".to_string());
+    }
+    if rating_download_cancelled(&request.session_id) {
+        clear_rating_download_cancellation(&request.session_id);
+        return Err("rating-list download cancelled".to_string());
+    }
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let session_dir = rating_session_root().join(format!(
+        "openswissmanager-rating-session-{}-{nanos}",
+        std::process::id()
+    ));
+    let result = (|| {
+        fs::create_dir_all(&session_dir)
+            .map_err(|error| format!("create rating-list download session: {error}"))?;
+        let cancellation_session = request.session_id.clone();
+        let prepared = swiss_core::rating_download::prepare_rating_source_download_with_cancel(
+            &request.source_id,
+            Some(&|| rating_download_cancelled(&cancellation_session)),
+        )
+        .map_err(|error| error.to_string())?;
+        let temporary_entries = session_dir.join("entries.jsonl.tmp");
+        let entries_path = session_dir.join("entries.jsonl");
+        let mut count = 0usize;
+        {
+            let file = fs::File::create(&temporary_entries)
+                .map_err(|error| format!("create parsed rating-list stream: {error}"))?;
+            let mut writer = std::io::BufWriter::with_capacity(256 * 1024, file);
+            let entries = prepared
+                .entries()
+                .map_err(|error| format!("read rating-list payload: {error}"))?;
+            for item in entries {
+                if count.is_multiple_of(256) && rating_download_cancelled(&request.session_id) {
+                    return Err("rating-list download cancelled".to_string());
+                }
+                let player = item.map_err(|error| error.to_string())?;
+                let line = serde_json::to_string(&player)
+                    .map_err(|error| format!("serialize parsed rating-list player: {error}"))?;
+                writer
+                    .write_all(line.as_bytes())
+                    .and_then(|_| writer.write_all(b"\n"))
+                    .map_err(|error| format!("write parsed rating-list stream: {error}"))?;
+                count += 1;
+            }
+            writer
+                .flush()
+                .map_err(|error| format!("flush parsed rating-list stream: {error}"))?;
+        }
+        if count == 0 {
+            return Err(
+                "rating-list source did not contain any importable player rows".to_string(),
+            );
+        }
+        fs::rename(&temporary_entries, &entries_path)
+            .map_err(|error| format!("publish parsed rating-list stream: {error}"))?;
+        Ok(RatingDownloadPrepareResponse {
+            session_id: request.session_id.clone(),
+            entries_path: entries_path.display().to_string(),
+            entry_count: count,
+            source: serde_json::to_value(&prepared.source)
+                .map_err(|error| format!("serialize rating-list source metadata: {error}"))?,
+            provenance: serde_json::to_value(&prepared.provenance)
+                .map_err(|error| format!("serialize rating-list provenance: {error}"))?,
+            remote: prepared.remote.clone(),
+        })
+    })();
+    clear_rating_download_cancellation(&request.session_id);
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&session_dir);
+    }
+    result
+}
+
+#[tauri::command]
+async fn rating_source_registry() -> Result<serde_json::Value, String> {
+    serde_json::to_value(swiss_core::rating_sources::rating_sources())
+        .map_err(|error| format!("serialize rating-list source registry: {error}"))
+}
+
+#[tauri::command]
+async fn rating_source_probe_remote(
+    source_id: String,
+) -> Result<RatingSourceProbeShellResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = swiss_core::rating_sources::rating_source(&source_id)
+            .ok_or_else(|| format!("unknown rating-list source '{source_id}'"))?;
+        let remote = swiss_core::rating_download::probe_rating_source_remote(&source)
+            .map_err(|error| error.to_string())?;
+        Ok(RatingSourceProbeShellResponse {
+            source: serde_json::to_value(&source)
+                .map_err(|error| format!("serialize rating-list source: {error}"))?,
+            remote,
+        })
+    })
+    .await
+    .map_err(|error| format!("rating-list source probe task failed: {error}"))?
+}
+
+#[tauri::command]
+async fn rating_download_prepare(
+    request: RatingDownloadPrepareRequest,
+) -> Result<RatingDownloadPrepareResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || prepare_rating_download(request))
+        .await
+        .map_err(|error| format!("rating-list download task failed: {error}"))?
+}
+
+#[tauri::command]
+async fn rating_download_cancel(request: RatingDownloadCancelRequest) -> Result<(), String> {
+    if let Ok(mut sessions) = rating_download_cancellations().lock() {
+        sessions.insert(request.session_id);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn rating_download_read(
+    request: RatingDownloadReadRequest,
+) -> Result<RatingDownloadReadResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = validate_rating_entries_file(Path::new(&request.path))?;
+        let max_bytes = request.max_bytes.unwrap_or(1024 * 1024).clamp(16 * 1024, 4 * 1024 * 1024);
+        let mut file = fs::File::open(&path)
+            .map_err(|error| format!("open parsed rating-list stream: {error}"))?;
+        file.seek(SeekFrom::Start(request.offset))
+            .map_err(|error| format!("seek parsed rating-list stream: {error}"))?;
+        let mut buffer = vec![0u8; max_bytes + 1];
+        let read = file
+            .read(&mut buffer)
+            .map_err(|error| format!("read parsed rating-list stream: {error}"))?;
+        if read == 0 {
+            return Ok(RatingDownloadReadResponse {
+                text: String::new(),
+                next_offset: request.offset,
+                done: true,
+            });
+        }
+        let (end, done) = if read <= max_bytes {
+            (read, true)
+        } else {
+            let newline = buffer[..max_bytes]
+                .iter()
+                .rposition(|byte| *byte == b'\n')
+                .ok_or_else(|| {
+                    "parsed rating-list row exceeded the maximum read chunk; temporary data is malformed"
+                        .to_string()
+                })?;
+            (newline + 1, false)
+        };
+        let text = String::from_utf8(buffer[..end].to_vec())
+            .map_err(|error| format!("parsed rating-list stream is not valid UTF-8: {error}"))?;
+        Ok(RatingDownloadReadResponse {
+            text,
+            next_offset: request.offset + end as u64,
+            done,
+        })
+    })
+    .await
+    .map_err(|error| format!("rating-list stream read task failed: {error}"))?
+}
+
+#[tauri::command]
+async fn rating_download_cleanup(request: RatingDownloadCleanupRequest) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = validate_rating_entries_file(Path::new(&request.path))?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| "invalid rating-list session directory".to_string())?;
+        fs::remove_dir_all(parent)
+            .map_err(|error| format!("remove rating-list temporary session: {error}"))
+    })
+    .await
+    .map_err(|error| format!("rating-list cleanup task failed: {error}"))?
+}
+
 #[tauri::command]
 async fn external_pairing_probe(
     request: Option<PairingProbeRequest>,
@@ -1016,7 +1301,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             external_pairing_probe,
             external_pairing_execute,
-            external_pairing_install_bbp
+            external_pairing_install_bbp,
+            rating_source_registry,
+            rating_source_probe_remote,
+            rating_download_prepare,
+            rating_download_cancel,
+            rating_download_read,
+            rating_download_cleanup
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

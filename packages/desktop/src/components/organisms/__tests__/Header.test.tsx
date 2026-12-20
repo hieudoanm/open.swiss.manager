@@ -47,7 +47,7 @@ describe('Header', () => {
     render(<Header />);
     await user.click(screen.getByTestId('theme-toggle'));
     expect(document.documentElement.getAttribute('data-theme')).toBe(
-      'chess-light'
+      'chess-dark'
     );
   });
 
@@ -58,7 +58,7 @@ describe('Header', () => {
     await user.click(toggle);
     await user.click(toggle);
     expect(document.documentElement.getAttribute('data-theme')).toBe(
-      'chess-dark'
+      'chess-light'
     );
   });
 
@@ -66,13 +66,13 @@ describe('Header', () => {
     const user = userEvent.setup();
     render(<Header />);
     await user.click(screen.getByTestId('theme-toggle'));
-    expect(localStorage.getItem('chess-theme')).toBe('chess-light');
+    expect(localStorage.getItem('chess-theme')).toBe('chess-dark');
   });
 
   it('sets data-theme attribute on html', () => {
     render(<Header />);
     expect(document.documentElement.getAttribute('data-theme')).toBe(
-      'chess-dark'
+      'chess-light'
     );
   });
 

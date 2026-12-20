@@ -67,8 +67,6 @@ export const nl: Record<I18nKey, string> = {
   'dashboard.empty': 'Nog geen toernooien',
   'dashboard.emptyHint': 'Maak je eerste toernooi om te beginnen',
   'dashboard.create': 'Nieuw toernooi',
-  'dashboard.viewGrid': 'Kaartweergave',
-  'dashboard.viewList': 'Lijstweergave',
   'tournament.start': 'Start toernooi',
   'tournament.startHint': 'Voeg minstens 2 deelnemers toe om te starten',
   'tournament.delete': 'Toernooi verwijderen',

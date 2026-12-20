@@ -135,7 +135,9 @@ test('can delete tournament via context menu', async ({ page }) => {
     .first()
     .fill('Temp Tournament');
   await page.locator('button:has-text("Create")').first().click();
-  await expect(page.locator('h3:has-text("Temp Tournament")')).toBeVisible();
+  await expect(
+    page.locator('td:has-text("Temp Tournament")').first()
+  ).toBeVisible();
 
   const count = await page
     .locator('a[href*="/tournament"][href*="id="]')

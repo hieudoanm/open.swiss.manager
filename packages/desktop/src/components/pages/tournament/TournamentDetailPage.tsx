@@ -36,11 +36,11 @@ const TAB_KEYS: {
   key: Parameters<ReturnType<typeof useI18n>['t']>[0];
   value: Tab;
 }[] = [
+  { key: 'nav.players', value: 'participants' },
   { key: 'nav.pairings', value: 'pairings' },
   { key: 'nav.standings', value: 'standings' },
-  { key: 'nav.bracket', value: 'bracket' },
   { key: 'nav.matches', value: 'matches' },
-  { key: 'nav.players', value: 'participants' },
+  { key: 'nav.bracket', value: 'bracket' },
   { key: 'tournament.reports', value: 'reports' },
   { key: 'nav.info', value: 'overview' },
 ];
@@ -181,7 +181,7 @@ const TournamentDetailPageContent: FC = () => {
   };
 
   const tab: Tab =
-    activeTab ?? (tournamentMatches.length > 0 ? 'pairings' : 'overview');
+    activeTab ?? (tournamentMatches.length > 0 ? 'pairings' : 'participants');
 
   if (!id) {
     return (
@@ -207,7 +207,7 @@ const TournamentDetailPageContent: FC = () => {
     <div className="flex min-h-dvh flex-col">
       <div className="border-base-300 bg-base-100 sticky top-14 z-10 border-b">
         <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-          <div role="tablist" className="tabs tabs-border w-full">
+          <div role="tablist" className="tabs tabs-border sm-menustrip w-full">
             {TAB_KEYS.map((tb) => (
               <button
                 key={tb.value}

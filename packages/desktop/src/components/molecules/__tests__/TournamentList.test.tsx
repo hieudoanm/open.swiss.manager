@@ -76,7 +76,6 @@ describe('TournamentList', () => {
         loading={false}
         tournaments={mockData.tournaments}
         participantCounts={{ t1: 3 }}
-        view="list"
       />
     );
     expect(screen.getByText('3/8')).toBeInTheDocument();

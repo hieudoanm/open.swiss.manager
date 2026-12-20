@@ -67,8 +67,6 @@ export const it: Record<I18nKey, string> = {
   'dashboard.empty': 'Nessun torneo',
   'dashboard.emptyHint': 'Crea il tuo primo torneo per iniziare',
   'dashboard.create': 'Nuovo torneo',
-  'dashboard.viewGrid': 'Vista schede',
-  'dashboard.viewList': 'Vista elenco',
   'tournament.start': 'Avvia torneo',
   'tournament.startHint': 'Aggiungi almeno 2 partecipanti per iniziare',
   'tournament.delete': 'Elimina torneo',

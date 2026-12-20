@@ -1,7 +1,6 @@
 import type { FC } from 'react';
 import Link from 'next/link';
 import { FiAward } from 'react-icons/fi';
-import { TournamentCard } from '@/components/molecules/TournamentCard';
 import { FormatBadge } from '@/components/molecules/FormatBadge';
 import { StatusBadge } from '@/components/molecules/StatusBadge';
 import { ContextMenu } from '@/components/atoms/ContextMenu';
@@ -11,13 +10,10 @@ import { formatDate } from '@/lib/utils';
 import type { Tournament } from '@/types';
 import { useI18n } from '@/lib/i18n';
 
-export type TournamentView = 'grid' | 'list';
-
 interface TournamentListProps {
   loading: boolean;
   tournaments: Tournament[];
   participantCounts: Record<string, number>;
-  view?: TournamentView;
 }
 
 const TournamentRow: FC<{
@@ -26,25 +22,29 @@ const TournamentRow: FC<{
 }> = ({ tournament, participantCount }) => {
   const { contextItems } = useTournamentActions(tournament);
   return (
-    <ContextMenu items={contextItems}>
-      <Link
-        href={`/tournament?id=${tournament.id}`}
-        className="border-base-content/10 bg-base-200 hover:bg-base-300 flex items-center gap-3 rounded-xl border px-4 py-3 transition-colors">
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{tournament.name}</div>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <FormatBadge format={tournament.format} />
-            <StatusBadge status={tournament.status} />
-          </div>
-        </div>
-        <div className="text-base-content/50 flex shrink-0 flex-col items-end gap-0.5 text-xs">
-          <span>
-            {participantCount}/{tournament.maxParticipants}
-          </span>
-          <span>{formatDate(tournament.createdAt)}</span>
-        </div>
-      </Link>
-    </ContextMenu>
+    <tr className="hover:bg-base-300/60 cursor-pointer transition-colors">
+      <td className="font-medium">
+        <ContextMenu items={contextItems}>
+          <Link
+            href={`/tournament?id=${tournament.id}`}
+            className="link-hover block">
+            {tournament.name}
+          </Link>
+        </ContextMenu>
+      </td>
+      <td>
+        <FormatBadge format={tournament.format} />
+      </td>
+      <td>
+        <StatusBadge status={tournament.status} />
+      </td>
+      <td className="sm-num text-right">
+        {participantCount}/{tournament.maxParticipants}
+      </td>
+      <td className="sm-num text-base-content/60 text-right">
+        {formatDate(tournament.createdAt)}
+      </td>
+    </tr>
   );
 };
 
@@ -52,7 +52,6 @@ export const TournamentList: FC<TournamentListProps> = ({
   loading,
   tournaments,
   participantCounts,
-  view = 'grid',
 }) => {
   const { t } = useI18n();
   if (loading) {
@@ -78,29 +77,28 @@ export const TournamentList: FC<TournamentListProps> = ({
     );
   }
 
-  if (view === 'list') {
-    return (
-      <div className="flex flex-col gap-2">
-        {tournaments.map((t) => (
-          <TournamentRow
-            key={t.id}
-            tournament={t}
-            participantCount={participantCounts[t.id] ?? 0}
-          />
-        ))}
-      </div>
-    );
-  }
-
   return (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-      {tournaments.map((t) => (
-        <TournamentCard
-          key={t.id}
-          tournament={t}
-          participantCount={participantCounts[t.id] ?? 0}
-        />
-      ))}
+    <div className="border-base-content/15 rounded-box overflow-x-auto border">
+      <table className="table w-full">
+        <thead>
+          <tr>
+            <th>{t('common.name')}</th>
+            <th className="w-40">{t('create.format')}</th>
+            <th className="w-28">{t('common.status')}</th>
+            <th className="w-20 text-right">{t('nav.players')}</th>
+            <th className="w-32 text-right">{t('dashboard.updated')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {tournaments.map((t) => (
+            <TournamentRow
+              key={t.id}
+              tournament={t}
+              participantCount={participantCounts[t.id] ?? 0}
+            />
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 };

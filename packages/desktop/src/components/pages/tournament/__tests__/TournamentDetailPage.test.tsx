@@ -228,6 +228,7 @@ describe('TournamentDetailPage', () => {
       participant('p2', 'Beta'),
     ];
     render(<TournamentDetailPage />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Info' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start Tournament' }));
 
     const { syncSchedule } = jest.requireMock('@/lib/schedule');
@@ -242,6 +243,7 @@ describe('TournamentDetailPage', () => {
   it('previews Swiss pairings before publishing them', async () => {
     mockData.tournaments = [tournament({ format: 'swiss', rounds: 3 })];
     render(<TournamentDetailPage />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Info' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start Tournament' }));
 
     expect(
@@ -277,6 +279,7 @@ describe('TournamentDetailPage', () => {
 
   it('saves post-creation prize configuration from the overview', async () => {
     render(<TournamentDetailPage />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Info' }));
     const input = screen.getByLabelText('Prizes');
     fireEvent.change(input, {
       target: {
@@ -316,6 +319,7 @@ describe('TournamentDetailPage', () => {
   it('shows a hint when a draft has too few participants', () => {
     mockData.participants = [participant('p1', 'Alpha')];
     render(<TournamentDetailPage />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Info' }));
     expect(
       screen.getByText('Add at least 2 participants to start')
     ).toBeInTheDocument();
@@ -323,6 +327,7 @@ describe('TournamentDetailPage', () => {
 
   it('deletes a tournament after confirmation', async () => {
     render(<TournamentDetailPage />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Info' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete Tournament' }));
     fireEvent.click(
       screen.getByRole('button', { name: 'Delete', hidden: true })

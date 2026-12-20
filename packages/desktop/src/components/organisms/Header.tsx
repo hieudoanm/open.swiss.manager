@@ -19,13 +19,18 @@ const THEME_LIGHT: string = 'chess-light';
 
 const getInitialTheme = (): string => {
   if (typeof window === 'undefined') return THEME_DARK;
-  return localStorage.getItem(THEME_KEY) || THEME_DARK;
+  return localStorage.getItem(THEME_KEY) || THEME_LIGHT;
 };
 
 export const Header: FC = () => {
   const { t } = useI18n();
   const pathname = usePathname();
   const [theme, setTheme] = useState(getInitialTheme);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -90,8 +95,12 @@ export const Header: FC = () => {
             onClick={toggleTheme}
             aria-label="Toggle theme"
             data-testid="theme-toggle">
-            {theme === THEME_DARK ? (
-              <FiSun className="text-lg" />
+            {mounted ? (
+              theme === THEME_DARK ? (
+                <FiSun className="text-lg" />
+              ) : (
+                <FiMoon className="text-lg" />
+              )
             ) : (
               <FiMoon className="text-lg" />
             )}

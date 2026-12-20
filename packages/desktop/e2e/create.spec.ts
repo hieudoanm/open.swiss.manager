@@ -99,7 +99,9 @@ test('can create tournament', async ({ page }) => {
     .first()
     .fill('Test Tournament');
   await page.locator('button:has-text("Create")').first().click();
-  await expect(page.locator('h3:has-text("Test Tournament")')).toBeVisible();
+  await expect(
+    page.locator('td:has-text("Test Tournament")').first()
+  ).toBeVisible();
 });
 
 test('cancel navigates back', async ({ page }) => {

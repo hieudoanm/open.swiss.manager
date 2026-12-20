@@ -3,22 +3,15 @@
 import { useData } from '@/providers/DataProvider';
 import type { TournamentStatus } from '@/types';
 import { useState } from 'react';
-import { FiGrid, FiList } from 'react-icons/fi';
 import { SearchBar } from '@/components/molecules/SearchBar';
 import { StatusFilter } from '@/components/molecules/StatusFilter';
-import {
-  TournamentList,
-  type TournamentView,
-} from '@/components/molecules/TournamentList';
+import { TournamentList } from '@/components/molecules/TournamentList';
 import type { FC } from 'react';
-import { useI18n } from '@/lib/i18n';
 
 export const DashboardPage: FC = () => {
-  const { t } = useI18n();
   const { tournaments, participants, loading } = useData();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<TournamentStatus | 'all'>('all');
-  const [view, setView] = useState<TournamentView>('grid');
 
   const filtered = tournaments.filter((t) => {
     const matchesSearch = t.name.toLowerCase().includes(search.toLowerCase());
@@ -40,33 +33,12 @@ export const DashboardPage: FC = () => {
           <div className="flex-1">
             <SearchBar value={search} onChange={setSearch} />
           </div>
-          <div className="join join-horizontal">
-            <button
-              type="button"
-              onClick={() => setView('grid')}
-              className={`btn btn-sm join-item ${
-                view === 'grid' ? 'btn-active' : ''
-              }`}
-              aria-label={t('dashboard.viewGrid')}>
-              <FiGrid />
-            </button>
-            <button
-              type="button"
-              onClick={() => setView('list')}
-              className={`btn btn-sm join-item ${
-                view === 'list' ? 'btn-active' : ''
-              }`}
-              aria-label={t('dashboard.viewList')}>
-              <FiList />
-            </button>
-          </div>
         </div>
         <StatusFilter value={filter} onChange={setFilter} />
         <TournamentList
           loading={loading}
           tournaments={filtered}
           participantCounts={participantCounts}
-          view={view}
         />
       </main>
     </div>

@@ -1,5 +1,5 @@
 import type { FC } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useData } from '@/providers/DataProvider';
 import { importParticipantsFromCSV, readFileAsText } from '@/lib/import';
 import { useI18n } from '@/lib/i18n';
@@ -1150,134 +1150,161 @@ export const ParticipantsView: FC<ParticipantsViewProps> = ({
         </div>
       )}
 
-      <div className="flex flex-col gap-2">
-        {participants.map((p) => (
-          <div key={p.id} className="flex flex-col gap-2">
-            <div className="border-base-content/10 bg-base-200 flex items-center justify-between rounded-xl border p-3">
-              <div className="flex items-center gap-3">
-                <span className="font-mono text-sm">#{p.seed ?? '-'}</span>
-                <span
-                  className={`text-sm font-medium ${
-                    (p.active ?? true) ? '' : 'line-through opacity-60'
-                  }`}>
-                  {p.name}
-                </span>
-                {!(p.active ?? true) && (
-                  <span className="badge badge-xs badge-error">
-                    {t('players.withdrawn')}
-                  </span>
-                )}
-                {p.rating && (
-                  <span className="text-base-content/50 font-mono text-xs">
-                    {p.rating}
-                  </span>
-                )}
-                {isTeamTournament && (
-                  <span className="badge badge-xs badge-neutral">
-                    {t('players.rosterCount', {
-                      count: String(teamRoster(p).length),
-                    })}
-                  </span>
-                )}
-              </div>
-              <div className="flex gap-1">
-                {isTeamTournament && (
-                  <button
-                    onClick={() => startRosterEdit(p)}
-                    className="btn btn-info btn-soft btn-xs">
-                    {t('players.roster')}
-                  </button>
-                )}
-                <button
-                  onClick={() => startDetailsEdit(p)}
-                  className="btn btn-neutral btn-soft btn-xs">
-                  {t('players.edit')}
-                </button>
-                <button
-                  onClick={() => handleToggleWithdrawn(p)}
-                  className="btn btn-warning btn-soft btn-xs">
-                  {(p.active ?? true)
-                    ? t('players.withdraw')
-                    : t('players.reenter')}
-                </button>
-                <button
-                  onClick={() => handleRemove(p.id)}
-                  className="btn btn-error btn-soft btn-xs">
-                  {t('players.remove')}
-                </button>
-              </div>
-            </div>
-            {detailsEditingId === p.id && detailsDraft && (
-              <div className="border-base-content/10 bg-base-200 rounded-xl border p-3">
-                <h4 className="mb-3 text-sm font-semibold">
-                  {t('players.details')}
-                </h4>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {detailFields.map(({ field, label, type }) => (
-                    <label key={field} className="form-control">
-                      <span className="label-text mb-1 text-xs">
-                        {t(label)}
+      <div className="border-base-content/15 rounded-box overflow-x-auto border">
+        <table className="table w-full">
+          <thead>
+            <tr>
+              <th className="w-12 text-center">{t('players.number')}</th>
+              <th>{t('players.name')}</th>
+              <th className="w-14 text-center">{t('players.title')}</th>
+              <th className="w-16 text-right">{t('players.rating')}</th>
+              <th className="w-14 text-center">{t('create.federation')}</th>
+              <th>{t('players.club')}</th>
+              <th className="w-20 text-center">{t('common.status')}</th>
+              <th className="w-52 text-right">{t('players.actions')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {participants.map((p) => (
+              <Fragment key={p.id}>
+                <tr className={(p.active ?? true) ? '' : 'opacity-60'}>
+                  <td className="sm-num text-center">{p.seed ?? '-'}</td>
+                  <td
+                    className={`font-medium ${
+                      (p.active ?? true) ? '' : 'line-through'
+                    }`}>
+                    {p.name}
+                  </td>
+                  <td className="text-center">{p.title ?? ''}</td>
+                  <td className="sm-num text-right">{p.rating ?? ''}</td>
+                  <td className="text-center">{p.federation ?? ''}</td>
+                  <td className="text-base-content/70">
+                    {p.club ?? p.clubName ?? ''}
+                    {isTeamTournament && (
+                      <span className="badge badge-xs badge-neutral ml-1">
+                        {t('players.rosterCount', {
+                          count: String(teamRoster(p).length),
+                        })}
                       </span>
-                      <input
-                        className="input input-bordered input-sm"
-                        type={type ?? 'text'}
-                        min={type === 'number' ? 0 : undefined}
-                        value={detailsDraft[field]}
-                        onChange={(event) =>
-                          updateDetailsDraft(field, event.target.value)
-                        }
+                    )}
+                  </td>
+                  <td className="text-center">
+                    {!(p.active ?? true) && (
+                      <span className="badge badge-xs badge-error">
+                        {t('players.withdrawn')}
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    <div className="flex justify-end gap-1">
+                      {isTeamTournament && (
+                        <button
+                          onClick={() => startRosterEdit(p)}
+                          className="btn btn-info btn-soft btn-xs">
+                          {t('players.roster')}
+                        </button>
+                      )}
+                      <button
+                        onClick={() => startDetailsEdit(p)}
+                        className="btn btn-neutral btn-soft btn-xs">
+                        {t('players.edit')}
+                      </button>
+                      <button
+                        onClick={() => handleToggleWithdrawn(p)}
+                        className="btn btn-warning btn-soft btn-xs">
+                        {(p.active ?? true)
+                          ? t('players.withdraw')
+                          : t('players.reenter')}
+                      </button>
+                      <button
+                        onClick={() => handleRemove(p.id)}
+                        className="btn btn-error btn-soft btn-xs">
+                        {t('players.remove')}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                {detailsEditingId === p.id && detailsDraft && (
+                  <tr>
+                    <td colSpan={8} className="p-0">
+                      <div className="border-base-content/10 bg-base-200 border-t p-3">
+                        <h4 className="mb-3 text-sm font-semibold">
+                          {t('players.details')}
+                        </h4>
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                          {detailFields.map(({ field, label, type }) => (
+                            <label key={field} className="form-control">
+                              <span className="label-text mb-1 text-xs">
+                                {t(label)}
+                              </span>
+                              <input
+                                className="input input-bordered input-sm"
+                                type={type ?? 'text'}
+                                min={type === 'number' ? 0 : undefined}
+                                value={detailsDraft[field]}
+                                onChange={(event) =>
+                                  updateDetailsDraft(field, event.target.value)
+                                }
+                              />
+                            </label>
+                          ))}
+                          <label className="form-control">
+                            <span className="label-text mb-1 text-xs">
+                              {t('players.sex')}
+                            </span>
+                            <select
+                              className="select select-bordered select-sm"
+                              value={detailsDraft.sex}
+                              onChange={(event) =>
+                                updateDetailsDraft('sex', event.target.value)
+                              }>
+                              <option value="">—</option>
+                              <option value="m">m</option>
+                              <option value="w">w</option>
+                            </select>
+                          </label>
+                        </div>
+                        <div className="mt-3 flex gap-2">
+                          <button
+                            onClick={() => void saveDetailsEdit(p)}
+                            className="btn btn-primary btn-xs"
+                            disabled={!detailsDraft.name.trim()}>
+                            {t('common.save')}
+                          </button>
+                          <button
+                            onClick={cancelDetailsEdit}
+                            className="btn btn-ghost btn-xs">
+                            {t('common.cancel')}
+                          </button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                {rosterEditingId === p.id && (
+                  <tr>
+                    <td colSpan={8} className="p-0">
+                      <TeamRosterEditor
+                        participantId={p.id}
+                        roster={rosterDraft}
+                        boardCount={tournament.boardCount ?? 4}
+                        errors={rosterErrors}
+                        saving={rosterSaving}
+                        onChange={setRosterDraft}
+                        onSave={() => void saveRosterEdit(p)}
+                        onCancel={() => {
+                          setRosterEditingId(null);
+                          setRosterDraft([]);
+                          setRosterErrors([]);
+                        }}
                       />
-                    </label>
-                  ))}
-                  <label className="form-control">
-                    <span className="label-text mb-1 text-xs">
-                      {t('players.sex')}
-                    </span>
-                    <select
-                      className="select select-bordered select-sm"
-                      value={detailsDraft.sex}
-                      onChange={(event) =>
-                        updateDetailsDraft('sex', event.target.value)
-                      }>
-                      <option value="">—</option>
-                      <option value="m">m</option>
-                      <option value="w">w</option>
-                    </select>
-                  </label>
-                </div>
-                <div className="mt-3 flex gap-2">
-                  <button
-                    onClick={() => void saveDetailsEdit(p)}
-                    className="btn btn-primary btn-xs"
-                    disabled={!detailsDraft.name.trim()}>
-                    {t('common.save')}
-                  </button>
-                  <button
-                    onClick={cancelDetailsEdit}
-                    className="btn btn-ghost btn-xs">
-                    {t('common.cancel')}
-                  </button>
-                </div>
-              </div>
-            )}
-            {rosterEditingId === p.id && (
-              <TeamRosterEditor
-                participantId={p.id}
-                roster={rosterDraft}
-                boardCount={tournament.boardCount ?? 4}
-                errors={rosterErrors}
-                saving={rosterSaving}
-                onChange={setRosterDraft}
-                onSave={() => void saveRosterEdit(p)}
-                onCancel={() => {
-                  setRosterEditingId(null);
-                  setRosterDraft([]);
-                  setRosterErrors([]);
-                }}
-              />
-            )}
-          </div>
-        ))}
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
       </div>
 
       {participants.length === 0 && (

@@ -30,7 +30,7 @@ const FORMAT_LABELS: Record<TournamentFormat, I18nKey> = {
 export const FormatBadge = ({ format }: FormatBadgeProps) => {
   const { t } = useI18n();
   return (
-    <span className={`badge ${FORMAT_STYLES[format]}`}>
+    <span className={`badge whitespace-nowrap ${FORMAT_STYLES[format]}`}>
       {t(FORMAT_LABELS[format])}
     </span>
   );

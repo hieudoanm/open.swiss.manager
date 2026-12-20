@@ -1,5 +1,5 @@
-import type { FC } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import type { FC, ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { FiExternalLink } from 'react-icons/fi';
 import { useData } from '@/providers/DataProvider';
@@ -72,6 +72,8 @@ export const PairingsView: FC<PairingsViewProps> = ({
   const [previewPublishing, setPreviewPublishing] = useState(false);
   const [startTable, setStartTable] = useState(1);
   const [assigningTables, setAssigningTables] = useState(false);
+  const [keyboardBoard, setKeyboardBoard] = useState<string | null>(null);
+  const roundMatchesRef = useRef<typeof roundMatches>([]);
 
   useEffect(() => {
     if (tournament.format !== 'swiss') {
@@ -134,6 +136,16 @@ export const PairingsView: FC<PairingsViewProps> = ({
       ),
     [participants]
   );
+  const participantRatings = useMemo(
+    () =>
+      new Map(
+        participants.map((participant) => [
+          participant.id,
+          participant.rating ?? null,
+        ])
+      ),
+    [participants]
+  );
   const activeParticipants = useMemo(
     () => participants.filter((p) => p.active ?? true),
     [participants]
@@ -166,6 +178,21 @@ export const PairingsView: FC<PairingsViewProps> = ({
 
   const name = (id: string | null) =>
     id ? (participantNames.get(id) ?? t('common.tbd')) : t('common.tbd');
+
+  const nameWithRating = (id: string | null): ReactNode => {
+    if (!id) return t('common.tbd');
+    const rating = participantRatings.get(id);
+    return (
+      <>
+        {name(id)}
+        {rating ? (
+          <span className="sm-num text-base-content/50 ml-1 text-xs">
+            {rating}
+          </span>
+        ) : null}
+      </>
+    );
+  };
 
   const scopedGroups = () =>
     groups.filter((group) => group.tournamentId === tournament.id);
@@ -370,6 +397,79 @@ export const PairingsView: FC<PairingsViewProps> = ({
     await updateMatch(next);
   };
 
+  // Swiss-Manager-style keyboard-first result entry: focus sits on the
+  // next unfinished board; 1 = white win, 0 = black win, 5/d = draw,
+  // arrow keys move between boards, entry auto-advances.
+  roundMatchesRef.current = roundMatches;
+  useEffect(() => {
+    const playable = roundMatches.filter(
+      (m) =>
+        m.participant1Id &&
+        m.participant2Id &&
+        m.status !== 'completed' &&
+        m.status !== 'walkover'
+    );
+    setKeyboardBoard((current) =>
+      current && roundMatches.some((m) => m.id === current)
+        ? current
+        : (playable[0]?.id ?? null)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRound, matches]);
+
+  useEffect(() => {
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      return ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(target.tagName);
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (editingId || isEditableTarget(event.target)) return;
+      const rows = roundMatchesRef.current;
+      const enterable = rows.filter(
+        (m) => m.participant1Id && m.participant2Id
+      );
+      if (enterable.length === 0) return;
+      const index = enterable.findIndex((m) => m.id === keyboardBoard);
+      const current = enterable[index] ?? enterable[0];
+      const advance = (after: string): void => {
+        const rest = enterable
+          .slice(enterable.findIndex((m) => m.id === after) + 1)
+          .concat(
+            enterable.slice(
+              0,
+              enterable.findIndex((m) => m.id === after)
+            )
+          )
+          .find((m) => m.status !== 'completed' && m.status !== 'walkover');
+        setKeyboardBoard(rest?.id ?? null);
+      };
+      const resultFor = (key: string): [number, number] | null => {
+        if (key === '1') return [1, 0];
+        if (key === '0') return [0, 1];
+        if (key === '5' || key === 'd' || key === 'D') return [0.5, 0.5];
+        return null;
+      };
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        const next =
+          enterable[
+            (Math.max(index, 0) + step + enterable.length) % enterable.length
+          ];
+        setKeyboardBoard(next.id);
+        return;
+      }
+      const result = resultFor(event.key);
+      if (!result || !current) return;
+      event.preventDefault();
+      void score(current, result[0], result[1]);
+      advance(current.id);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyboardBoard, editingId]);
+
   if (rounds.length === 0) {
     return (
       <div className="text-base-content/50 py-8 text-center text-sm">
@@ -495,7 +595,14 @@ export const PairingsView: FC<PairingsViewProps> = ({
               const pending = !m.participant1Id || !m.participant2Id;
               const isBye = m.participant2Id === null && done;
               return (
-                <tr key={m.id} className={done ? '' : 'bg-base-300/40'}>
+                <tr
+                  key={m.id}
+                  className={`${done ? '' : 'bg-base-300/40'} ${
+                    keyboardBoard === m.id
+                      ? 'outline-primary/60 outline-2 -outline-offset-2'
+                      : ''
+                  }`}
+                  onClick={() => setKeyboardBoard(m.id)}>
                   <td className="text-center font-mono text-xs">
                     <input
                       type="number"
@@ -531,7 +638,7 @@ export const PairingsView: FC<PairingsViewProps> = ({
                         ))}
                       </select>
                     ) : (
-                      name(m.participant1Id)
+                      nameWithRating(m.participant1Id)
                     )}
                   </td>
                   <td className="text-center">
@@ -610,12 +717,12 @@ export const PairingsView: FC<PairingsViewProps> = ({
                     ) : isBye ? (
                       <span className="text-base-content/40">—</span>
                     ) : (
-                      name(m.participant2Id)
+                      nameWithRating(m.participant2Id)
                     )}
                   </td>
                   <td className="text-center">
                     {done && !isBye && (
-                      <div className="flex flex-col items-center gap-1">
+                      <div className="flex items-center justify-center gap-1">
                         <span
                           className={`badge badge-sm ${statusBadge[m.status]}`}>
                           {m.status === 'walkover'
@@ -643,38 +750,38 @@ export const PairingsView: FC<PairingsViewProps> = ({
                   </td>
                   <td className="text-center">
                     {!done && !pending && !isBye && (
-                      <div className="flex flex-col items-center gap-1">
+                      <div className="flex items-center justify-end gap-0.5 whitespace-nowrap">
                         <button
-                          className="btn btn-ghost btn-xs"
+                          className="btn btn-ghost btn-xs px-1"
                           title={t('match.editPairing')}
                           disabled={saving === m.id}
                           onClick={() => startEdit(m)}>
                           ✎
                         </button>
                         <button
-                          className="btn btn-ghost btn-xs"
+                          className="btn btn-ghost btn-xs px-1"
                           title={t('match.swapColors')}
                           disabled={saving === m.id}
                           onClick={() => swapColors(m)}>
                           ⇄
                         </button>
                         <button
-                          className="btn btn-ghost btn-xs"
+                          className="btn btn-ghost btn-xs px-1 font-mono"
                           title={`${t('common.walkover')}: ${name(m.participant1Id)}`}
                           disabled={saving === m.id}
                           onClick={() => walkover(m, m.participant1Id!)}>
-                          W/O
+                          +−
                         </button>
                         <button
-                          className="btn btn-ghost btn-xs"
+                          className="btn btn-ghost btn-xs px-1 font-mono"
                           title={`${t('common.walkover')}: ${name(m.participant2Id)}`}
                           disabled={saving === m.id}
                           onClick={() => walkover(m, m.participant2Id!)}>
-                          W/O
+                          −+
                         </button>
                         <Link
                           href={`/match?id=${m.id}`}
-                          className="btn btn-ghost btn-xs"
+                          className="btn btn-ghost btn-xs px-1"
                           title={t('match.detail')}>
                           <FiExternalLink />
                         </Link>

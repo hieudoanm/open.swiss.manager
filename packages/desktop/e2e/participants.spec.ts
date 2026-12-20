@@ -15,13 +15,17 @@ test.afterEach(async ({ page }, testInfo) => {
 test('loads participants page', async ({ page }) => {
   await page.goto(`/tournament?id=${TOURNAMENT_ID}`);
   await page.locator('button:has-text("Players")').click();
-  await expect(page.locator('input[placeholder*="Participant"]')).toBeVisible();
+  await expect(
+    page.locator('input[placeholder*="Participant"]').first()
+  ).toBeVisible();
 });
 
 test('has add participant input', async ({ page }) => {
   await page.goto(`/tournament?id=${TOURNAMENT_ID}`);
   await page.locator('button:has-text("Players")').click();
-  await expect(page.locator('input[placeholder*="Participant"]')).toBeVisible();
+  await expect(
+    page.locator('input[placeholder*="Participant"]').first()
+  ).toBeVisible();
 });
 
 test('has Add button', async ({ page }) => {
@@ -41,7 +45,10 @@ test('has Batch Add button', async ({ page }) => {
 test('can add a participant', async ({ page }) => {
   await page.goto(`/tournament?id=${TOURNAMENT_ID}`);
   await page.locator('button:has-text("Players")').click();
-  await page.locator('input[placeholder*="Participant"]').fill('New Player');
+  await page
+    .locator('input[placeholder*="Participant"]')
+    .first()
+    .fill('New Player');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
 });
 

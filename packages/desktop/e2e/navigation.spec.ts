@@ -15,7 +15,7 @@ test('can navigate between all pages', async ({ page }) => {
   await expect(page).toHaveURL('/');
 
   await page.goto('/create');
-  await expect(page.getByPlaceholder('Tournament name')).toBeVisible();
+  await expect(page.getByPlaceholder('Tournament name').first()).toBeVisible();
 
   await page.goto('/settings');
   await expect(page.locator('h1:has-text("Settings")')).toBeVisible();
@@ -27,5 +27,5 @@ test('can navigate between all pages', async ({ page }) => {
 test('create link navigates from dashboard', async ({ page }) => {
   await page.goto('/');
   await page.locator('a:has-text("Create")').first().click();
-  await expect(page.getByPlaceholder('Tournament name')).toBeVisible();
+  await expect(page.getByPlaceholder('Tournament name').first()).toBeVisible();
 });

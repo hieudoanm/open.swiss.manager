@@ -37,7 +37,9 @@ test('displays tournaments', async ({ page }) => {
 
 test('has search input', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('input[placeholder*="Search"]')).toBeVisible();
+  await expect(
+    page.locator('input[placeholder*="Search"]').first()
+  ).toBeVisible();
 });
 
 test('has status filter buttons', async ({ page }) => {
@@ -56,7 +58,10 @@ test('has Create button', async ({ page }) => {
 
 test('search filters tournaments', async ({ page }) => {
   await page.goto('/');
-  await page.locator('input[placeholder*="Search"]').fill('FIDE World Cup');
+  await page
+    .locator('input[placeholder*="Search"]')
+    .first()
+    .fill('FIDE World Cup');
   await expect(page.locator('text=FIDE World Cup').first()).toBeVisible();
 });
 
@@ -68,14 +73,18 @@ test('status filter shows matching tournaments', async ({ page }) => {
 
 test('can clear search', async ({ page }) => {
   await page.goto('/');
-  await page.locator('input[placeholder*="Search"]').fill('FIDE World Cup');
-  await page.locator('input[placeholder*="Search"]').fill('');
+  await page
+    .locator('input[placeholder*="Search"]')
+    .first()
+    .fill('FIDE World Cup');
+  await page.locator('input[placeholder*="Search"]').first().fill('');
 });
 
 test('empty state after filtering all out', async ({ page }) => {
   await page.goto('/');
   await page
     .locator('input[placeholder*="Search"]')
+    .first()
     .fill('zzz-nonexistent-zzz');
   await expect(page.locator('text=No tournaments yet')).toBeVisible();
 });
@@ -123,8 +132,9 @@ test('can delete tournament via context menu', async ({ page }) => {
   await page.goto('/create');
   await page
     .locator('input[placeholder="Tournament name"]')
+    .first()
     .fill('Temp Tournament');
-  await page.locator('button:has-text("Create")').click();
+  await page.locator('button:has-text("Create")').first().click();
   await expect(page.locator('h3:has-text("Temp Tournament")')).toBeVisible();
 
   const count = await page

@@ -18,14 +18,14 @@ test('loads create page', async ({ page }) => {
 test('has name input', async ({ page }) => {
   await page.goto('/create');
   await expect(
-    page.locator('input[placeholder="Tournament name"]')
+    page.locator('input[placeholder="Tournament name"]').first()
   ).toBeVisible();
 });
 
 test('has description textarea', async ({ page }) => {
   await page.goto('/create');
   await expect(
-    page.locator('textarea[placeholder*="description"]')
+    page.locator('textarea[placeholder*="description"]').first()
   ).toBeVisible();
 });
 
@@ -49,26 +49,28 @@ test('has max participants buttons', async ({ page }) => {
 
 test('has start date input', async ({ page }) => {
   await page.goto('/create');
-  await expect(page.locator('input[type="date"]')).toBeVisible();
+  // The form has start, end, and age-cutoff date inputs; assert the first.
+  await expect(page.locator('input[type="date"]').first()).toBeVisible();
 });
 
 test('has Cancel button', async ({ page }) => {
   await page.goto('/create');
-  await expect(page.locator('button:has-text("Cancel")')).toBeVisible();
+  await expect(page.locator('button:has-text("Cancel")').first()).toBeVisible();
 });
 
 test('has Create button', async ({ page }) => {
   await page.goto('/create');
-  await expect(page.locator('button:has-text("Create")')).toBeVisible();
+  await expect(page.locator('button:has-text("Create")').first()).toBeVisible();
 });
 
 test('can fill tournament name', async ({ page }) => {
   await page.goto('/create');
   await page
     .locator('input[placeholder="Tournament name"]')
+    .first()
     .fill('My Tournament');
   await expect(
-    page.locator('input[placeholder="Tournament name"]')
+    page.locator('input[placeholder="Tournament name"]').first()
   ).toHaveValue('My Tournament');
 });
 
@@ -76,6 +78,7 @@ test('can fill description', async ({ page }) => {
   await page.goto('/create');
   await page
     .locator('textarea[placeholder*="description"]')
+    .first()
     .fill('Test description');
 });
 
@@ -93,14 +96,15 @@ test('can create tournament', async ({ page }) => {
   await page.goto('/create');
   await page
     .locator('input[placeholder="Tournament name"]')
+    .first()
     .fill('Test Tournament');
-  await page.locator('button:has-text("Create")').click();
+  await page.locator('button:has-text("Create")').first().click();
   await expect(page.locator('h3:has-text("Test Tournament")')).toBeVisible();
 });
 
 test('cancel navigates back', async ({ page }) => {
   await page.goto('/');
   await page.goto('/create');
-  await page.locator('button:has-text("Cancel")').click();
+  await page.locator('button:has-text("Cancel")').first().click();
   await expect(page.getByPlaceholder(/Search tournaments/)).toBeVisible();
 });

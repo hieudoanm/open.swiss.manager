@@ -77,7 +77,7 @@ test('can cancel delete', async ({ page }) => {
   await page.goto(`/tournament?id=${TOURNAMENT_ID}`);
   await page.locator('button:has-text("Info")').click();
   await page.locator('button:has-text("Delete Tournament")').click();
-  await page.locator('button:has-text("Cancel")').click();
+  await page.locator('button:has-text("Cancel")').first().click();
   await expect(page.locator('text=Delete Tournament?')).not.toBeVisible();
 });
 

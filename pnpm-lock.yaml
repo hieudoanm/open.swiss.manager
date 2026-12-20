@@ -213,7 +213,7 @@ importers:
 
   crates/swiss-wasm: {}
 
-  packages/desktop:
+  packages/apps/desktop/web:
     dependencies:
       '@swiss-manager/wasm':
         specifier: workspace:*

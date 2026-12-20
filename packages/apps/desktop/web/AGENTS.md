@@ -1,4 +1,4 @@
-# AGENTS.md — packages/desktop
+# AGENTS.md — packages/apps/desktop/web
 
 Tournament management app — create, manage, and track competitions across
 multiple formats. Tauri 2 shell + Next.js 16 static export; persistence is

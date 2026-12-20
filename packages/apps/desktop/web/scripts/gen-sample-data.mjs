@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = join(here, '../../data/csv');
+const DATA_DIR = join(here, '../../../../data/csv');
 const OUT = join(here, '../src/lib/sample-data.ts');
 
 const parseCsv = (text) => {

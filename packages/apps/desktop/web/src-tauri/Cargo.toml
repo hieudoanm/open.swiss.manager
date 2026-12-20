@@ -19,4 +19,4 @@ tauri-plugin-sql = { version = "=2.7.0", features = ["sqlite"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 sha2 = "=0.11.3"
-swiss-core = { version = "0.0.1", path = "../../../crates/swiss-core" }
+swiss-core = { version = "0.0.1", path = "../../../../../crates/swiss-core" }

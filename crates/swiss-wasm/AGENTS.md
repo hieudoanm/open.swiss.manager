@@ -1,7 +1,7 @@
 # AGENTS.md — swiss-wasm
 
 wasm-bindgen crate over `swiss-core`. Produces the committed `pkg/` consumed
-by `packages/desktop` as `@swiss-manager/wasm`.
+by `packages/apps/desktop/web` as `@swiss-manager/wasm`.
 
 ## Conventions
 
@@ -23,5 +23,5 @@ by `packages/desktop` as `@swiss-manager/wasm`.
 cargo build -p swiss-wasm --target wasm32-unknown-unknown
 make -C crates/swiss-wasm build-wasm
 cargo clippy --workspace --all-targets -- -D warnings
-cd packages/desktop && pnpm typecheck && pnpm jest
+cd packages/apps/desktop/web && pnpm typecheck && pnpm jest
 ```

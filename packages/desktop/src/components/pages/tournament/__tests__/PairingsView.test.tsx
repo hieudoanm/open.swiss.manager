@@ -380,4 +380,127 @@ describe('PairingsView', () => {
     ]);
     expect(screen.getByTestId('venue-conflict-warning')).toBeInTheDocument();
   });
+
+  describe('keyboard-first result entry', () => {
+    const boards = (): Match[] => [
+      match(),
+      match({
+        id: 'm2',
+        participant1Id: 'p3',
+        participant2Id: 'p1',
+        slotIndex: 1,
+      }),
+    ];
+
+    it('enters a white win with the 1 key', async () => {
+      renderView(boards());
+      fireEvent.keyDown(window, { key: '1' });
+      await waitFor(() =>
+        expect(mockData.updateMatch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            id: 'm1',
+            participant1Score: 1,
+            participant2Score: 0,
+            winnerId: 'p1',
+            status: 'completed',
+          })
+        )
+      );
+    });
+
+    it('enters a black win with the 0 key', async () => {
+      renderView(boards());
+      fireEvent.keyDown(window, { key: '0' });
+      await waitFor(() =>
+        expect(mockData.updateMatch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            id: 'm1',
+            participant1Score: 0,
+            participant2Score: 1,
+            winnerId: 'p2',
+          })
+        )
+      );
+    });
+
+    it('enters a draw with the 5 and d keys', async () => {
+      renderView(boards());
+      fireEvent.keyDown(window, { key: '5' });
+      await waitFor(() =>
+        expect(mockData.updateMatch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            participant1Score: 0.5,
+            participant2Score: 0.5,
+          })
+        )
+      );
+      mockData.updateMatch.mockClear();
+      fireEvent.keyDown(window, { key: 'd' });
+      await waitFor(() => expect(mockData.updateMatch).toHaveBeenCalled());
+    });
+
+    it('ignores unrelated keys', async () => {
+      renderView(boards());
+      fireEvent.keyDown(window, { key: 'x' });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(mockData.updateMatch).not.toHaveBeenCalled();
+    });
+
+    it('moves the active board with arrow keys before entering', async () => {
+      renderView(boards());
+      fireEvent.keyDown(window, { key: 'ArrowDown' });
+      fireEvent.keyDown(window, { key: '1' });
+      await waitFor(() =>
+        expect(mockData.updateMatch).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'm2' })
+        )
+      );
+    });
+
+    it('wraps arrow navigation at the list ends', async () => {
+      renderView(boards());
+      fireEvent.keyDown(window, { key: 'ArrowUp' });
+      fireEvent.keyDown(window, { key: '1' });
+      await waitFor(() =>
+        expect(mockData.updateMatch).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'm2' })
+        )
+      );
+    });
+
+    it('ignores keys pressed while typing in an input', async () => {
+      renderView(boards());
+      const input = document.createElement('input');
+      document.body.appendChild(input);
+      fireEvent.keyDown(input, { key: '1' });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(mockData.updateMatch).not.toHaveBeenCalled();
+      input.remove();
+    });
+
+    it('renders ratings beside player names', () => {
+      renderView([
+        match(),
+        match({
+          id: 'm2',
+          participant1Id: 'p3',
+          participant2Id: 'p1',
+          slotIndex: 1,
+        }),
+      ]);
+      // participants fixture has no ratings; render with ratings via props
+      const rated: Participant[] = participants.map((p, i) => ({
+        ...p,
+        rating: 2400 + i,
+      }));
+      render(
+        <PairingsView
+          tournament={tournament}
+          matches={[match({ id: 'm9' })]}
+          participants={rated}
+        />
+      );
+      expect(screen.getAllByText('2400').length).toBeGreaterThanOrEqual(1);
+    });
+  });
 });

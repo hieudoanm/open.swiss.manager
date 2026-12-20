@@ -309,4 +309,75 @@ describe('PairingsView', () => {
     fireEvent.click(screen.getByRole('button', { name: '1' }));
     expect(screen.getByText('Alpha')).toBeInTheDocument();
   });
+
+  it('assigns tables to unassigned matches in board order', async () => {
+    mockData.updateMatch.mockClear();
+    renderView([
+      match({ id: 'm1', slotIndex: 0 }),
+      match({ id: 'm2', slotIndex: 1, participant1Id: 'p3' }),
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Assign tables' }));
+    await waitFor(() => expect(mockData.updateMatch).toHaveBeenCalledTimes(2));
+    expect(mockData.updateMatch).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'm1', table: 1 })
+    );
+    expect(mockData.updateMatch).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'm2', table: 2 })
+    );
+  });
+
+  it('skips occupied numbers when assigning tables', async () => {
+    mockData.updateMatch.mockClear();
+    renderView([
+      match({ id: 'm1', slotIndex: 0, table: 1 }),
+      match({ id: 'm2', slotIndex: 1, participant1Id: 'p3' }),
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Assign tables' }));
+    await waitFor(() => expect(mockData.updateMatch).toHaveBeenCalledTimes(1));
+    expect(mockData.updateMatch).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'm2', table: 2 })
+    );
+  });
+
+  it('edits a table number inline', async () => {
+    mockData.updateMatch.mockClear();
+    renderView([match({ id: 'm1' })]);
+    const input = screen.getByLabelText('Table');
+    fireEvent.change(input, { target: { value: '7' } });
+    fireEvent.blur(input);
+    await waitFor(() =>
+      expect(mockData.updateMatch).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'm1', table: 7 })
+      )
+    );
+  });
+
+  it('clears a table assignment when the input is emptied', async () => {
+    mockData.updateMatch.mockClear();
+    renderView([match({ id: 'm1', table: 3 })]);
+    const input = screen.getByLabelText('Table');
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(mockData.updateMatch).toHaveBeenCalled());
+    const updated = mockData.updateMatch.mock.calls[0][0] as Match;
+    expect(updated.table).toBeUndefined();
+  });
+
+  it('rejects non-positive table numbers', async () => {
+    mockData.updateMatch.mockClear();
+    renderView([match({ id: 'm1' })]);
+    const input = screen.getByLabelText('Table');
+    fireEvent.change(input, { target: { value: '0' } });
+    fireEvent.blur(input);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockData.updateMatch).not.toHaveBeenCalled();
+  });
+
+  it('warns about duplicate venue tables in the active round', () => {
+    renderView([
+      match({ id: 'm1', table: 1 }),
+      match({ id: 'm2', table: 1, participant1Id: 'p3' }),
+    ]);
+    expect(screen.getByTestId('venue-conflict-warning')).toBeInTheDocument();
+  });
 });

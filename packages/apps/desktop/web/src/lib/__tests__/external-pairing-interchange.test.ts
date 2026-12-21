@@ -13,6 +13,8 @@ const fixturePath = (name: string) =>
     process.cwd(),
     '..',
     '..',
+    '..',
+    '..',
     'crates',
     'swiss-core',
     'tests',

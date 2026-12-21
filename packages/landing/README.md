@@ -38,6 +38,6 @@ via props instead of forking them.
 
 ## Deployment
 
-CI (`landing-build` / `landing-deploy` jobs in `.github/workflows/ci.yaml`)
-typechecks, lints, and builds the static export on every push/PR, and deploys
-`out/` to GitHub Pages on `master`.
+CI (`landing-build` / `landing-deploy` jobs in
+`.github/workflows/ci-landing.yaml`) typechecks, lints, and builds the static
+export on every push/PR, and deploys `out/` to GitHub Pages on `master`.

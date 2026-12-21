@@ -133,20 +133,7 @@ jobs:
       - name: Build macOS bundles
         if: runner.os == 'macOS'
         working-directory: packages/apps/desktop/web
-        run: pnpm exec tauri build --bundles app,dmg
-
-      - name: Zip macOS app bundle
-        if: runner.os == 'macOS'
-        working-directory: packages/apps/desktop/web/src-tauri/target/release/bundle/macos
-        run: |
-          shopt -s nullglob
-          apps=(*.app)
-          if [ "${#apps[@]}" -ne 1 ]; then
-            echo "expected exactly one .app bundle, found: ${apps[*]:-none}"
-            ls -la
-            exit 1
-          fi
-          zip -r "${apps[0]%.app}.app.zip" "${apps[0]}"
+        run: pnpm exec tauri build --bundles dmg
 
       # Both Mac legs produce identically named bundles; rename per-arch
       # before the artifacts merge in the release job.
@@ -163,7 +150,6 @@ jobs:
           fi
           shopt -s nullglob
           for f in dmg/*.dmg; do mv "$f" "dmg/desktop-swiss-manager-${triple}.dmg"; done
-          for f in macos/*.app.zip; do mv "$f" "macos/desktop-swiss-manager-${triple}.app.zip"; done
 
       - name: Build Linux bundles
         if: runner.os == 'Linux'

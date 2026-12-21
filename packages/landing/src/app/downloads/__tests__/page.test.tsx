@@ -21,7 +21,8 @@ describe('downloads page', () => {
 
   it('renders the expected sections', () => {
     expect(html).toContain('CLI</h2>');
-    expect(html).toContain('Desktop</h2>');
+    expect(html).toContain('Desktop (x86_64)</h2>');
+    expect(html).toContain('Desktop (ARM)</h2>');
   });
 
   it('hides sections that have no assets', () => {
@@ -42,16 +43,16 @@ describe('downloads page', () => {
       `${RELEASES}/cli-swiss-manager-x86_64-unknown-linux-gnu`
     );
     expect(html).toContain(
-      `${RELEASES}/desktop-swiss-manager-aarch64-apple-darwin.app.zip`
-    );
-    expect(html).toContain(
       `${RELEASES}/desktop-swiss-manager-aarch64-apple-darwin.dmg`
     );
-    expect(html).toContain(
-      `${RELEASES}/desktop-swiss-manager-x86_64-apple-darwin.app.zip`
+    expect(html).not.toContain(
+      'desktop-swiss-manager-aarch64-apple-darwin.app.zip'
     );
     expect(html).toContain(
       `${RELEASES}/desktop-swiss-manager-x86_64-apple-darwin.dmg`
+    );
+    expect(html).not.toContain(
+      'desktop-swiss-manager-x86_64-apple-darwin.app.zip'
     );
     expect(html).toContain(
       `${RELEASES}/desktop-swiss-manager-x86_64-pc-windows-msvc-setup.exe`
@@ -73,6 +74,6 @@ describe('downloads page', () => {
   it('warns about the unsigned macOS build', () => {
     expect(html).toContain('unsigned app workaround');
     expect(html).toContain('xattr -dr com.apple.quarantine');
-    expect(html).toContain('/Applications/Chess.app');
+    expect(html).toContain('/Applications/OpenSwissManager.app');
   });
 });

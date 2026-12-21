@@ -16,7 +16,7 @@ and a SQLite-backed store — plus a Tauri desktop app and a landing site.
 | Windows ARM64       | `cli-swiss-manager-aarch64-pc-windows-msvc.exe` |
 
 Desktop bundles (Tauri) are published per target as
-`desktop-swiss-manager-<target-triple>.{dmg,app.zip,deb,rpm,AppImage,msi,-setup.exe}`.
+`desktop-swiss-manager-<target-triple>.{dmg,deb,rpm,AppImage,msi,-setup.exe}`.
 
 ### Quick start
 

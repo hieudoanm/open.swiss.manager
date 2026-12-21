@@ -13,12 +13,6 @@ For Intel-based Macs. The desktop app is a native Tauri application —
 2. Open the `.dmg`, drag **OpenSwissManager** into **Applications**.
 3. Launch it from Applications (or Spotlight).
 
-## Option 2: zipped app (.app.zip)
-
-1. Download `desktop-swiss-manager-x86_64-apple-darwin.app.zip` from the
-   [latest release](https://github.com/hieudoanm/open.swiss.manager/releases/latest).
-2. Unzip it and move **OpenSwissManager.app** into **Applications**.
-
 ## Gatekeeper
 
 The app is unsigned, so the first launch may be blocked:
@@ -31,5 +25,4 @@ The app is unsigned, so the first launch may be blocked:
 
 - Tournament data is stored locally in a SQLite database — there is no account
   and nothing leaves your machine.
-- To update, download the new `.dmg`/`.app.zip` and replace the app in
-  Applications.
+- To update, download the new `.dmg` and replace the app in Applications.

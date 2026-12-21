@@ -72,7 +72,7 @@ Prebuilt CLI binaries are published per target on GitHub Releases:
 | Windows x86_64      | `cli-swiss-manager-x86_64-pc-windows-msvc.exe`  |
 | Windows ARM64       | `cli-swiss-manager-aarch64-pc-windows-msvc.exe` |
 
-Desktop bundles (Tauri) are published per target as `desktop-swiss-manager-<target-triple>.{dmg,app.zip,deb,rpm,AppImage,msi,-setup.exe}`.
+Desktop bundles (Tauri) are published per target as `desktop-swiss-manager-<target-triple>.{dmg,deb,rpm,AppImage,msi,-setup.exe}`.
 
 ### CLI (build from source)
 

@@ -90,10 +90,6 @@ const DESKTOP_X64: DownloadCell[] = [
         label: '.dmg',
         href: `${RELEASES}/desktop-swiss-manager-x86_64-apple-darwin.dmg`,
       },
-      {
-        label: '.app.zip',
-        href: `${RELEASES}/desktop-swiss-manager-x86_64-apple-darwin.app.zip`,
-      },
     ],
   },
   {
@@ -144,10 +140,6 @@ const DESKTOP_ARM: DownloadCell[] = [
       {
         label: '.dmg',
         href: `${RELEASES}/desktop-swiss-manager-aarch64-apple-darwin.dmg`,
-      },
-      {
-        label: '.app.zip',
-        href: `${RELEASES}/desktop-swiss-manager-aarch64-apple-darwin.app.zip`,
       },
     ],
   },

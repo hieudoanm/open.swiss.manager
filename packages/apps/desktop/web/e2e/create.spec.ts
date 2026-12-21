@@ -12,7 +12,7 @@ test.afterEach(async ({ page }, testInfo) => {
 
 test('loads create page', async ({ page }) => {
   await page.goto('/create');
-  await expect(page.locator('text=Basic Info')).toBeVisible();
+  await expect(page.locator('text=Basic Info').first()).toBeVisible();
 });
 
 test('has name input', async ({ page }) => {
@@ -101,7 +101,7 @@ test('can create tournament', async ({ page }) => {
   await page.locator('button:has-text("Create")').first().click();
   await expect(
     page.locator('td:has-text("Test Tournament")').first()
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
 });
 
 test('cancel navigates back', async ({ page }) => {

@@ -646,7 +646,12 @@ fn sha256_hex(path: &Path) -> Result<String, String> {
     })?;
     let mut hasher = Sha256::new();
     hasher.update(bytes);
-    Ok(format!("{:x}", hasher.finalize()))
+    // digest 0.11 returns hybrid_array::Array, which has no LowerHex impl.
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
 }
 
 fn powershell_quote(value: &str) -> String {

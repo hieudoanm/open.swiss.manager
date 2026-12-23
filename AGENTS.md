@@ -17,7 +17,7 @@ Next.js landing site.
 - `packages/data` — CSV seed data (source of truth for sample tournaments,
   players, matches, groups, federations) plus a Python/uv project that ports
   it into a normalized relational SQLite database; see its `README.md`
-- `packages/apps/desktop/web` (`swiss-manager-desktop`) — Tauri 2 + Next.js 16 static
+- `packages/apps/desktop/tauri` (`swiss-manager-desktop`) — Tauri 2 + Next.js 16 static
   export; SQLite via `tauri-plugin-sql` (IndexedDB fallback in browser dev);
   `src-tauri/` Rust shell builds separately (own AGENTS.md)
 - `packages/landing` (`swiss-manager-landing`) — Next.js 16 static-export site
@@ -31,14 +31,14 @@ Next.js landing site.
 cargo build && cargo test                 # Rust workspace
 cargo run -p swiss-cli -- --help          # CLI
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings
-cd packages/apps/desktop/web && pnpm typecheck && pnpm build && pnpm tauri:build
+cd packages/apps/desktop/tauri && pnpm typecheck && pnpm build && pnpm tauri:build
 cd packages/landing && pnpm lint && pnpm typecheck && pnpm build
 ```
 
 ## Conventions
 
 - Rust 2021 edition; workspace members live in `crates/`.
-- `packages/apps/desktop/web/src-tauri` is excluded from the workspace and builds
+- `packages/apps/desktop/tauri/src-tauri` is excluded from the workspace and builds
   separately.
 - CLI data lives in a SQLite file (`--db`, default `swiss-manager.db`).
 - Desktop talks to SQLite through `tauri-plugin-sql` from `src/lib/db.ts`;

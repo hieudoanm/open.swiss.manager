@@ -43,15 +43,15 @@ OpenSwissManager is an open-source alternative to [swiss-manager.at](https://swi
 
 ## Repository layout
 
-| Path                        | Component                                                                                   | Stack                                   |
-| --------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `crates/swiss-core`         | Pairing engine, tiebreaks, schedule resolution, SQLite store                                | Rust                                    |
-| `crates/swiss-cli`          | `swiss-manager` CLI binary                                                                  | Rust, Clap                              |
-| `packages/data`             | CSV seed data (source of truth), DBML schema, `uv`/SQLite port                              | Python, `uv`, SQLite                    |
-| `packages/apps/desktop/web` | Cross-platform desktop application                                                          | Tauri 2, Next.js 16, `tauri-plugin-sql` |
-| `packages/landing`          | Static-export landing site → GitHub Pages                                                   | Next.js, TypeScript                     |
-| `assets/`                   | Branding, piece SVGs, demo assets, and sync scripts                                         | SVG, PNG, Shell                         |
-| `scripts/`                  | CLI/pairing-engine installers (`install.sh`, `install-local.sh`, `install-bbp-pairings.sh`) | Shell                                   |
+| Path                          | Component                                                                                   | Stack                                   |
+| ----------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `crates/swiss-core`           | Pairing engine, tiebreaks, schedule resolution, SQLite store                                | Rust                                    |
+| `crates/swiss-cli`            | `swiss-manager` CLI binary                                                                  | Rust, Clap                              |
+| `packages/data`               | CSV seed data (source of truth), DBML schema, `uv`/SQLite port                              | Python, `uv`, SQLite                    |
+| `packages/apps/desktop/tauri` | Cross-platform desktop application                                                          | Tauri 2, Next.js 16, `tauri-plugin-sql` |
+| `packages/landing`            | Static-export landing site → GitHub Pages                                                   | Next.js, TypeScript                     |
+| `assets/`                     | Branding, piece SVGs, demo assets, and sync scripts                                         | SVG, PNG, Shell                         |
+| `scripts/`                    | CLI/pairing-engine installers (`install.sh`, `install-local.sh`, `install-bbp-pairings.sh`) | Shell                                   |
 
 ## Installation
 
@@ -379,7 +379,7 @@ OpenSwissManager now covers the main tournament-management workflows, but it is 
 
 ## Packages
 
-- **`packages/apps/desktop/web`** — Tauri 2 + Next.js 16 desktop app using `tauri-plugin-sql` for local SQLite persistence, with Jest unit tests and Playwright E2E tests.
+- **`packages/apps/desktop/tauri`** — Tauri 2 + Next.js 16 desktop app using `tauri-plugin-sql` for local SQLite persistence, with Jest unit tests and Playwright E2E tests.
 - **`packages/landing`** — Next.js static-export site deployed to GitHub Pages.
 - **`packages/data`** — Canonical CSV seed data, DBML schema (`schema.dbml`), and a Python/`uv` SQLite port.
 

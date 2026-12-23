@@ -6,7 +6,7 @@ members = [
   "crates/swiss-tui",
   "crates/swiss-wasm",
 ]
-exclude = ["packages/apps/desktop/web/src-tauri"]
+exclude = ["packages/apps/desktop/tauri/src-tauri"]
 
 [workspace.package]
 version = "0.0.1"

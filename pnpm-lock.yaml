@@ -214,7 +214,7 @@ importers:
 
   crates/swiss-wasm: {}
 
-  packages/apps/desktop/web:
+  packages/apps/desktop/tauri:
     dependencies:
       '@swiss-manager/wasm':
         specifier: workspace:*

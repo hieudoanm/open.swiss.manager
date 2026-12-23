@@ -4,11 +4,11 @@ The CSV files in [`csv/`](csv) are the **source of truth** for the sample
 tournaments, participants, matches, groups, and federation reference list.
 
 The desktop app consumes them through
-`packages/apps/desktop/web/scripts/gen-sample-data.mjs`, which regenerates
-`packages/apps/desktop/web/src/lib/sample-data.ts`:
+`packages/apps/desktop/tauri/scripts/gen-sample-data.mjs`, which regenerates
+`packages/apps/desktop/tauri/src/lib/sample-data.ts`:
 
 ```bash
-cd packages/apps/desktop/web
+cd packages/apps/desktop/tauri
 pnpm gen:sample          # CSV -> src/lib/sample-data.ts
 ```
 

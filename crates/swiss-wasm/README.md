@@ -1,7 +1,7 @@
 # swiss-wasm
 
 wasm-bindgen bindings over `swiss-core` — the pairing/schedule engine compiled
-to `wasm32-unknown-unknown` for the desktop app (`packages/apps/desktop/web` consumes
+to `wasm32-unknown-unknown` for the desktop app (`packages/apps/desktop/tauri` consumes
 it as the `@swiss-manager/wasm` pnpm package).
 
 ## Exports
@@ -17,7 +17,7 @@ All functions take/return JSON strings:
 | `resolve_slot_json` | Resolve one slot to a player index once feeders complete     |
 
 `initSync` is exported for synchronous init; `init()` (default) fetches the
-`.wasm` — in tests, `packages/apps/desktop/web/jest.setup.ts` polyfills `fetch` for
+`.wasm` — in tests, `packages/apps/desktop/tauri/jest.setup.ts` polyfills `fetch` for
 `file://` URLs.
 
 ## Build
@@ -42,5 +42,5 @@ changes.
 ```bash
 cargo build -p swiss-wasm --target wasm32-unknown-unknown
 cargo clippy --workspace --all-targets -- -D warnings
-cd packages/apps/desktop/web && pnpm jest   # exercises the real wasm via jest.setup.ts
+cd packages/apps/desktop/tauri && pnpm jest   # exercises the real wasm via jest.setup.ts
 ```

@@ -7,7 +7,7 @@ manager — Rust CLI + core library, a Tauri desktop app, and a landing site.
 
 - `crates/swiss-core` (`swiss-core`) — pairing engine, tiebreaks, SQLite store.
 - `crates/swiss-cli` (`swiss-cli`) — the `swiss-manager` binary.
-- `packages/apps/desktop/web` — Tauri 2 + Next.js app (SQLite via `tauri-plugin-sql`).
+- `packages/apps/desktop/tauri` — Tauri 2 + Next.js app (SQLite via `tauri-plugin-sql`).
 - `packages/landing` — Next.js static-export site → GitHub Pages.
 
 ## Setup

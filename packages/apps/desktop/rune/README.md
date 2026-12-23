@@ -10,24 +10,38 @@ Rust binary, built with [Rune](https://github.com/anomalyco/rune) +
 - **Tournament list** — dense table of all tournaments with format, round
   progress, and player counts; create Swiss, round-robin, single-elimination
   or double-round-robin tournaments in two fields
+- **Tournament deletion** — two-click confirm from the list, cascading
 - **Players grid** — Nr / Name / Title / Rating / Federation, rapid entry
-  row with submit-on-Enter, withdraw/re-enter
+  row with submit-on-Enter, in-place editing (the entry row becomes a
+  save/cancel editor), withdraw/re-enter
 - **Pairings grid with keyboard-first result entry** — the signature
   Swiss-Manager workflow: the cursor sits on the next unfinished board,
   `1` = white wins, `0` = black wins, `5`/`D` = draw, `↑`/`↓` move between
   boards, entry auto-advances. Mouse users click the `1:0` / `½:½` / `0:1`
-  buttons on each row
+  buttons on each row. Finished results stay correctable — press one to
+  re-open its board — and forfeits enter from the `+−`/`−+` buttons or
+  shift+1/shift+0
 - **Round navigation** — numbered round strip, pair the next round once the
   active round is complete (exact FIDE Dutch pairing through the managed
   bbpPairings engine when installed, deterministic built-in otherwise)
-- **Standings grid** — rank, P/W/D/L, points, Buchholz, Sonneborn-Berger,
-  progress — the full configurable tiebreak catalogue of `swiss-core`
+- **Round unpairing** — the latest round can be unpaired while it has no
+  recorded results, rolling the tournament back for re-pairing
+- **Venue table numbers** — a first-table offset per tournament for
+  multi-section halls; the pairings grid shows physical table numbers
+- **Standings grid** — rank, P/W/D/L, points and the tournament's
+  configured tiebreak chain as columns (the full FIDE 2026 catalogue of
+  `swiss-core`, including Fore Buchholz, Koya and the performance systems)
+- **Reports tab** — tournament information (city, federation, dates,
+  arbiters, time control) plus one-click FIDE TRF16, PGN and Swiss-Manager
+  XML exports to `~/Documents/OpenSwissManager/`
+- **Projector mode** — large-type live hall display of the active round,
+  scaled rendering, Escape exits
 - Light classic theme by default; dark follows the system appearance
 
 ## Usage
 
 ```sh
-cargo run -p swiss-manager-rune        # from the repository root
+cargo run                              # from this directory
 ```
 
 Data persists in the platform data directory

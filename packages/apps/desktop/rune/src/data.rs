@@ -29,6 +29,10 @@ fn db_dir() -> Option<std::path::PathBuf> {
     }
 }
 
+pub fn db_file() -> Option<std::path::PathBuf> {
+    Some(db_dir()?.join("swiss-manager.db"))
+}
+
 pub fn open_store() -> Result<Store, String> {
     let dir = db_dir().ok_or_else(|| String::from("cannot locate a home directory"))?;
     if let Err(error) = std::fs::create_dir_all(&dir) {
@@ -101,16 +105,80 @@ pub fn reload_workspace(s: &mut State) {
             s.total_rounds = rounds;
             s.current_round = current;
         }
+        s.tiebreaks = store
+            .tournament_meta(s.tid)
+            .map(|meta| meta.admin.tiebreaks)
+            .unwrap_or_else(|_| swiss_core::types::default_tiebreaks_for_format(s.tformat));
     }
     reload_players(s);
     reload_boards(s);
     reload_standings(s);
 }
 
+/// Venue table offsets live in a small line-based sidecar (`tid first_table`
+/// per line) next to the database — a view-layer concern kept out of the
+/// core schema.
+fn venue_path(s: &State) -> Option<std::path::PathBuf> {
+    if s.db_path.as_os_str().is_empty() {
+        return None;
+    }
+    // One sidecar per database file so parallel test databases never share
+    // state: `<db-stem>.venue.txt` next to the database.
+    let stem = s.db_path.file_stem()?.to_str()?.to_string();
+    Some(s.db_path.with_file_name(format!("{stem}.venue.txt")))
+}
+
+fn load_first_table(s: &State, tid: i64) -> u32 {
+    let Some(path) = venue_path(s) else { return 1 };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return 1;
+    };
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        if parts.next().and_then(|v| v.parse::<i64>().ok()) == Some(tid) {
+            return parts
+                .next()
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(1)
+                .max(1);
+        }
+    }
+    1
+}
+
+pub fn set_first_table(s: &mut State) {
+    let value = s
+        .first_table_edit
+        .text
+        .trim()
+        .parse::<u32>()
+        .unwrap_or(1)
+        .max(1);
+    s.first_table = value;
+    s.first_table_edit.text = value.to_string();
+    let Some(path) = venue_path(s) else { return };
+    let mut lines: Vec<String> = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| {
+            line.split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<i64>().ok())
+                != Some(s.tid)
+        })
+        .map(String::from)
+        .collect();
+    lines.push(format!("{} {}", s.tid, value));
+    let _ = std::fs::write(path, lines.join("\n"));
+    s.notice = format!("Board 1 plays at table {value}.");
+}
+
 pub fn open_tournament(s: &mut State, id: i64) {
     s.tid = id;
     s.screen = crate::state::Screen::Workspace;
     s.keyboard_board = None;
+    s.first_table = load_first_table(s, id);
+    s.first_table_edit.text = s.first_table.to_string();
     reload_workspace(s);
     // Pairings when play has started, players list while setting up —
     // the same default the original Swiss-Manager workflow implies.

@@ -4,7 +4,7 @@
 //! between boards and entry auto-advances.
 
 use rune::{el, row, text, Align, El};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 
 use super::{
     body_row, cell_el, cell_num, cell_text, empty_hint, head_row, notice_line, page, sheet, W,
@@ -81,11 +81,22 @@ fn round_strip(s: &State, k: &Kit) -> El {
         s.active_round == s.current_round && s.current_round < s.total_rounds && finished_round;
     let label = format!("Pair round {}", s.current_round + 1);
 
+    let first_table = TextInput::new(&s.first_table_edit)
+        .label("First table number")
+        .placeholder("1")
+        .width(Some(56.0))
+        .on_edit(|s: &mut State| &mut s.first_table_edit)
+        .on_submit(|s: &mut State, _| data::set_first_table(s))
+        .build(k);
+
     row()
         .w_full()
         .items_center()
         .child(strip)
         .child(el().grow(1.0))
+        .child(text("First table").font(k.ty.small).color(k.c.text_muted))
+        .child(first_table)
+        .child(el().w(12.0))
         .child(
             Button::new(label)
                 .variant(ButtonVariant::Submit)
@@ -103,7 +114,7 @@ pub fn view(s: &State, k: &Kit) -> El {
 
     let head = head_row(
         &[
-            (W::Fixed(36.0), "Bo.", Align::End),
+            (W::Fixed(36.0), "Tbl.", Align::End),
             (W::Flex(3.0), "White", Align::Start),
             (W::Fixed(150.0), "Result", Align::Center),
             (W::Flex(3.0), "Black", Align::Start),
@@ -136,7 +147,11 @@ pub fn view(s: &State, k: &Kit) -> El {
         let black_name = board.black.clone().unwrap_or_else(|| String::from("—"));
         rows.push(body_row(
             vec![
-                cell_num((index + 1).to_string(), W::Fixed(36.0), k),
+                cell_num(
+                    (s.first_table as usize + index).to_string(),
+                    W::Fixed(36.0),
+                    k,
+                ),
                 cell_text(&*board.white, W::Flex(3.0), Align::Start, k),
                 result_cell,
                 cell_text(black_name, W::Flex(3.0), Align::Start, k),

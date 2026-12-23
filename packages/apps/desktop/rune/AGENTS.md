@@ -13,6 +13,7 @@ cargo run                                        # the app
 cargo test                                       # workflow + view-tree tests
 cargo clippy --all-targets -- -D warnings
 cargo fmt -- --check
+./package-app.sh                               # release .app + zip in target/dist/
 ```
 
 ## Conventions

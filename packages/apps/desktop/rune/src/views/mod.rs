@@ -32,7 +32,7 @@ pub fn view(s: &State, k: &Kit) -> El {
         .h_full()
         .fill(k.c.page)
         // Clears the macOS traffic lights; harmless on other platforms.
-        .child(el().h(14.0))
+        .child(el().h(30.0))
         .child(content)
 }
 

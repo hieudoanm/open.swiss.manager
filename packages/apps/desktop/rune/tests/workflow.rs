@@ -150,3 +150,72 @@ fn result_labels_use_classic_notation() {
     assert_eq!(result_label("1/2-1/2"), "½:½");
     assert_eq!(result_label("½-½"), "½:½");
 }
+
+#[test]
+fn tiebreak_chain_loads_with_the_workspace() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Tiebreak Open");
+    data::create_tournament(&mut s);
+    // The default Swiss chain loads and aligns with standings values.
+    assert!(!s.tiebreaks.is_empty());
+    assert_eq!(s.tiebreaks[0], swiss_core::types::TiebreakKey::Points);
+
+    for name in ["One", "Two", "Three", "Four"] {
+        s.player_name.text = name.to_string();
+        data::add_player(&mut s);
+    }
+    data::pair_round(&mut s);
+    data::enter_result(&mut s, 0, 1.0);
+    data::enter_result(&mut s, 1, 0.5);
+    data::reload_standings(&mut s);
+    assert!(!s.standings.is_empty());
+    for standing in &s.standings {
+        assert_eq!(standing.tiebreak_values.len(), s.tiebreaks.len());
+    }
+}
+
+#[test]
+fn first_table_offset_persists_per_tournament() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Venue Open");
+    data::create_tournament(&mut s);
+    assert_eq!(s.first_table, 1);
+    let tid = s.tid;
+
+    s.first_table_edit.text = String::from("21");
+    data::set_first_table(&mut s);
+    assert_eq!(s.first_table, 21);
+    assert_eq!(s.first_table_edit.text, "21");
+
+    // Reopening the tournament restores the offset from the sidecar.
+    data::open_tournament(&mut s, tid);
+    assert_eq!(s.first_table, 21);
+
+    // Input that cannot parse falls back to table 1 without panicking.
+    s.first_table_edit.text = String::from("not-a-number");
+    data::set_first_table(&mut s);
+    assert_eq!(s.first_table, 1);
+}
+
+#[test]
+fn venue_sidecar_stays_per_database() {
+    // Two tournaments in one database keep independent offsets.
+    let mut s = State::test();
+    s.new_name.text = String::from("Section A");
+    data::create_tournament(&mut s);
+    let first = s.tid;
+    s.first_table_edit.text = String::from("1");
+    data::set_first_table(&mut s);
+
+    s.screen = swiss_manager_rune::state::Screen::List;
+    s.new_name.text = String::from("Section B");
+    data::create_tournament(&mut s);
+    let second = s.tid;
+    s.first_table_edit.text = String::from("40");
+    data::set_first_table(&mut s);
+
+    data::open_tournament(&mut s, first);
+    assert_eq!(s.first_table, 1);
+    data::open_tournament(&mut s, second);
+    assert_eq!(s.first_table, 40);
+}

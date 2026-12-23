@@ -86,6 +86,9 @@ pub struct State {
     pub players: Vec<Player>,
     pub boards: Vec<Board>,
     pub standings: Vec<Standing>,
+    /// The tournament's configured tiebreak chain, aligned with
+    /// `Standing::tiebreak_values`.
+    pub tiebreaks: Vec<swiss_core::types::TiebreakKey>,
 
     // Player entry inputs.
     pub player_name: TextEdit,
@@ -95,6 +98,14 @@ pub struct State {
 
     // Keyboard-first result entry: index into `boards`.
     pub keyboard_board: Option<usize>,
+
+    // Venue: physical table number of board 1 in multi-section halls.
+    pub first_table: u32,
+    pub first_table_edit: TextEdit,
+
+    /// Path of the opened database — the venue sidecar lives next to it so
+    /// tests stay isolated in the temp dir.
+    pub db_path: std::path::PathBuf,
 }
 
 impl Default for State {
@@ -109,7 +120,9 @@ impl State {
             Ok(store) => (Some(store), String::new()),
             Err(error) => (None, error),
         };
-        Self::with(store, fatal)
+        let mut state = Self::with(store, fatal);
+        state.db_path = crate::data::db_file().unwrap_or_default();
+        state
     }
 
     /// Build a state around an explicit store — the entry point hands in the
@@ -135,11 +148,15 @@ impl State {
             players: Vec::new(),
             boards: Vec::new(),
             standings: Vec::new(),
+            tiebreaks: Vec::new(),
             player_name: TextEdit::default(),
             player_title: TextEdit::default(),
             player_rating: TextEdit::default(),
             player_fed: TextEdit::default(),
             keyboard_board: None,
+            first_table: 1,
+            first_table_edit: TextEdit::default(),
+            db_path: std::path::PathBuf::new(),
         };
         crate::data::reload_tournaments(&mut state);
         state
@@ -157,6 +174,8 @@ impl State {
                 .unwrap_or(0)
         ));
         let store = Store::open(path.to_str().unwrap_or_default()).ok();
-        State::with(store, String::new())
+        let mut state = State::with(store, String::new());
+        state.db_path = path;
+        state
     }
 }

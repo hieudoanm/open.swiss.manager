@@ -36,7 +36,19 @@ fn on_key(s: &mut State, ev: &KeyEvent, _: &mut rune::Tx) -> bool {
         _ => None,
     };
     if let (Some(score), Some(board)) = (score, s.keyboard_board) {
-        data::enter_result(s, board, score);
+        use swiss_core::types::GameResultKind;
+        if ev.mods.shift {
+            let kind = if score == 1.0 {
+                GameResultKind::WhiteForfeitWin
+            } else if score == 0.0 {
+                GameResultKind::BlackForfeitWin
+            } else {
+                GameResultKind::Played
+            };
+            data::enter_result_kind(s, board, score, kind);
+        } else {
+            data::enter_result(s, board, score);
+        }
         return true;
     }
     false

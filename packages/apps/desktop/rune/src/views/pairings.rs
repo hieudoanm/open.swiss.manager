@@ -26,6 +26,7 @@ pub fn result_label(result: &str) -> String {
 }
 
 fn result_buttons(board: usize, k: &Kit) -> El {
+    use swiss_core::types::GameResultKind;
     row().gap(4.0).center().children([
         Button::new("1:0")
             .control_size(ControlSize::Small)
@@ -43,6 +44,18 @@ fn result_buttons(board: usize, k: &Kit) -> El {
             .control_size(ControlSize::Small)
             .on_press(move |s: &mut State, _: &mut rune::Tx| {
                 data::enter_result(s, board, 0.0);
+            })
+            .build(k),
+        Button::new("+−")
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                data::enter_result_kind(s, board, 1.0, GameResultKind::WhiteForfeitWin);
+            })
+            .build(k),
+        Button::new("−+")
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                data::enter_result_kind(s, board, 0.0, GameResultKind::BlackForfeitWin);
             })
             .build(k),
     ])
@@ -89,10 +102,28 @@ fn round_strip(s: &State, k: &Kit) -> El {
         .on_submit(|s: &mut State, _| data::set_first_table(s))
         .build(k);
 
+    // Unpair is offered while the latest round is still untouched: once a
+    // single result exists, correction is the supported path instead.
+    let no_results = s.boards.iter().all(|board| board.result.is_none());
+    let can_unpair = s.current_round > 0 && s.active_round == s.current_round && no_results;
+    let armed = s.confirm_unpair == Some(s.active_round);
+    let unpair = Button::new(if armed { "Confirm?" } else { "Unpair" })
+        .variant(if armed {
+            ButtonVariant::Danger
+        } else {
+            ButtonVariant::Outline
+        })
+        .control_size(ControlSize::Small)
+        .disabled(!can_unpair)
+        .on_press(|s: &mut State, _: &mut rune::Tx| data::unpair_round(s))
+        .build(k);
+
     row()
         .w_full()
         .items_center()
         .child(strip)
+        .child(el().w(8.0))
+        .child(unpair)
         .child(el().grow(1.0))
         .child(text("First table").font(k.ty.small).color(k.c.text_muted))
         .child(first_table)
@@ -116,7 +147,7 @@ pub fn view(s: &State, k: &Kit) -> El {
         &[
             (W::Fixed(36.0), "Tbl.", Align::End),
             (W::Flex(3.0), "White", Align::Start),
-            (W::Fixed(150.0), "Result", Align::Center),
+            (W::Fixed(226.0), "Result", Align::Center),
             (W::Flex(3.0), "Black", Align::Start),
         ],
         k,
@@ -125,20 +156,28 @@ pub fn view(s: &State, k: &Kit) -> El {
     let mut rows = Vec::new();
     for (index, board) in s.boards.iter().enumerate() {
         let active = s.keyboard_board == Some(index);
-        let result_cell = if let Some(result) = &board.result {
+        let correcting = s.correcting_board == Some(index);
+        let result_cell = if board.black.is_some() && (board.result.is_none() || correcting) {
+            cell_el(W::Fixed(226.0), result_buttons(index, k))
+        } else if let Some(result) = &board.result {
+            // A finished result stays correctable until the reports go out:
+            // pressing it re-opens the board's entry buttons.
+            let label = result_label(result);
             cell_el(
-                W::Fixed(150.0),
+                W::Fixed(226.0),
                 row().center().child(
-                    text(result_label(result))
-                        .font(k.ty.mono)
-                        .color(k.c.text_base),
+                    Button::new(label)
+                        .variant(ButtonVariant::Ghost)
+                        .control_size(ControlSize::Small)
+                        .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                            data::correct_result(s, index);
+                        })
+                        .build(k),
                 ),
             )
-        } else if board.black.is_some() {
-            cell_el(W::Fixed(150.0), result_buttons(index, k))
         } else {
             cell_el(
-                W::Fixed(150.0),
+                W::Fixed(226.0),
                 row()
                     .center()
                     .child(text("bye").font(k.ty.small).color(crate::theme::success())),
@@ -175,7 +214,7 @@ pub fn view(s: &State, k: &Kit) -> El {
     children.push(sheet(head, rows, k));
     children.push(
         row().w_full().child(
-            text("Keyboard: ↑/↓ select board · 1 white wins · 0 black wins · 5/D draw")
+            text("Keyboard: ↑/↓ select board · 1 white wins · 0 black wins · 5/D draw · ⇧1/⇧0 forfeit · press a result to correct it")
                 .font(k.ty.caption())
                 .color(k.c.text_faint),
         ),

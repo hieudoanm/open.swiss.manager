@@ -346,3 +346,65 @@ fn tournament_info_saves_and_appears_in_trf() {
     assert!(trf.contains("NED"), "federation missing: {trf}");
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn results_are_correctable_and_forfeits_record() {
+    use swiss_core::types::GameResultKind;
+    let mut s = State::test();
+    s.new_name.text = String::from("Correction Open");
+    data::create_tournament(&mut s);
+    for name in ["Alpha", "Beta", "Gamma", "Delta"] {
+        s.player_name.text = name.to_string();
+        data::add_player(&mut s);
+    }
+    data::pair_round(&mut s);
+    data::enter_result(&mut s, 0, 1.0);
+    assert!(s.boards[0].finished());
+
+    // A finished board ignores plain entry until armed for correction.
+    data::enter_result(&mut s, 0, 0.0);
+    assert_eq!(s.boards[0].result.as_deref(), Some("1-0"));
+
+    data::correct_result(&mut s, 0);
+    assert_eq!(s.correcting_board, Some(0));
+    data::enter_result(&mut s, 0, 0.0);
+    assert_eq!(s.boards[0].result.as_deref(), Some("0-1"));
+    assert!(s.correcting_board.is_none());
+
+    // Forfeit outcomes overwrite through the same path.
+    data::correct_result(&mut s, 0);
+    data::enter_result_kind(&mut s, 0, 1.0, GameResultKind::WhiteForfeitWin);
+    assert!(s.boards[0].finished());
+    data::reload_standings(&mut s);
+    let winner = s.standings.iter().find(|st| st.points == 1.0);
+    assert!(winner.is_some());
+}
+
+#[test]
+fn unpair_round_rolls_back_until_results_exist() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Unpair Open");
+    data::create_tournament(&mut s);
+    for name in ["Alpha", "Beta", "Gamma", "Delta"] {
+        s.player_name.text = name.to_string();
+        data::add_player(&mut s);
+    }
+    data::pair_round(&mut s);
+    assert_eq!(s.current_round, 1);
+    assert_eq!(s.boards.len(), 2);
+
+    // First click arms, second removes the pairings and rolls back.
+    data::unpair_round(&mut s);
+    assert_eq!(s.current_round, 1);
+    data::unpair_round(&mut s);
+    assert_eq!(s.current_round, 0);
+    assert!(s.boards.is_empty());
+
+    // Once results exist the core refuses, and the notice explains why.
+    data::pair_round(&mut s);
+    data::enter_result(&mut s, 0, 1.0);
+    data::unpair_round(&mut s);
+    data::unpair_round(&mut s);
+    assert!(s.notice.contains("correct results"), "notice: {}", s.notice);
+    assert_eq!(s.current_round, 1);
+}

@@ -415,6 +415,28 @@ pub fn reenter_player(s: &mut State, name: &str) {
 }
 
 /// Pair the round shown in the pairings view (or the next unpaired round).
+/// Unpair the latest round — same arm-then-confirm pattern as deletion,
+/// since the pairings vanish irrecoverably.
+pub fn unpair_round(s: &mut State) {
+    if s.confirm_unpair != Some(s.active_round) {
+        s.confirm_unpair = Some(s.active_round);
+        s.notice = String::from("Press unpair again to remove this round's pairings.");
+        return;
+    }
+    let Some(store) = &s.store else { return };
+    match store.unpair_round(s.tid, s.active_round) {
+        Ok(removed) => {
+            s.confirm_unpair = None;
+            s.notice = format!("Removed {removed} pairings — the round can be paired again.");
+            reload_workspace(s);
+        }
+        Err(error) => {
+            s.confirm_unpair = None;
+            s.notice = format!("Could not unpair: {error}");
+        }
+    }
+}
+
 pub fn pair_round(s: &mut State) {
     let round = s.current_round + 1;
     let Some(store) = &s.store else { return };
@@ -440,10 +462,22 @@ pub fn set_active_round(s: &mut State, round: u32) {
 /// Record a result on a board from the white player's perspective:
 /// 1.0 white wins, 0.5 draw, 0.0 black wins.
 pub fn enter_result(s: &mut State, board: usize, score: f64) {
+    enter_result_kind(s, board, score, swiss_core::types::GameResultKind::Played);
+}
+
+/// Enter a result, overwriting any previous one on the board. Results are
+/// correctable right up to the report export — misclicks are the everyday
+/// case in a playing hall, and forfeit outcomes ride the same path.
+pub fn enter_result_kind(
+    s: &mut State,
+    board: usize,
+    score: f64,
+    kind: swiss_core::types::GameResultKind,
+) {
     let Some(row) = s.boards.get(board) else {
         return;
     };
-    if row.finished() {
+    if row.finished() && s.correcting_board != Some(board) {
         return;
     }
     let Some(black) = &row.black else { return };
@@ -451,14 +485,22 @@ pub fn enter_result(s: &mut State, board: usize, score: f64) {
     let black = black.clone();
     let round = s.active_round;
     let Some(store) = &s.store else { return };
-    match store.record_result(s.tid, round, &white, &black, score) {
+    match store.record_result_with_kind(s.tid, round, &white, &black, score, kind) {
         Ok(()) => {
             s.notice = String::new();
+            s.correcting_board = None;
             reload_boards(s);
             reload_standings(s);
             advance_keyboard(s, board);
         }
         Err(error) => s.notice = format!("Could not record result: {error}"),
+    }
+}
+
+/// Arm a finished board for correction: its cell shows the entry buttons.
+pub fn correct_result(s: &mut State, board: usize) {
+    if s.boards.get(board).is_some_and(|b| b.finished()) {
+        s.correcting_board = Some(board);
     }
 }
 

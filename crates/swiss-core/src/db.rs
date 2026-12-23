@@ -345,6 +345,36 @@ impl Store {
     }
 
     /// Report metadata for a tournament.
+    /// Remove the pairings of a round that has no recorded results yet,
+    /// rolling the tournament back so it can be paired again. Refuses once
+    /// any result exists — correcting individual results is the supported
+    /// path from that point on. Returns the number of removed pairings.
+    pub fn unpair_round(&self, tid: i64, round: u32) -> Result<usize> {
+        let (_, _, _, current_round) = self.tournament(tid)?;
+        if round != current_round {
+            bail!("only the latest paired round can be unpaired");
+        }
+        let recorded: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM games WHERE tournament_id=?1 AND round=?2 AND result IS NOT NULL",
+            params![tid, round as i64],
+            |r| r.get(0),
+        )?;
+        if recorded > 0 {
+            bail!(
+                "round {round} already has {recorded} recorded result(s) — correct results instead of unpairing"
+            );
+        }
+        let removed = self.conn.execute(
+            "DELETE FROM games WHERE tournament_id=?1 AND round=?2",
+            params![tid, round as i64],
+        )?;
+        self.conn.execute(
+            "UPDATE tournaments SET current_round=?2 WHERE id=?1",
+            params![tid, round as i64 - 1],
+        )?;
+        Ok(removed)
+    }
+
     /// Update the printable tournament details — city, federation, dates,
     /// arbiters and time control — without touching format, rounds or admin
     /// configuration. These are the fields report headers are rendered from.

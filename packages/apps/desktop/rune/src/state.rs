@@ -95,6 +95,8 @@ pub struct State {
 
     /// Tournament pending a second confirming click before deletion.
     pub confirm_delete: Option<i64>,
+    /// Round pending a second confirming click before unpairing.
+    pub confirm_unpair: Option<u32>,
 
     /// Player being edited (id), when a row's edit action is active — the
     /// entry row becomes a save/cancel editor seeded with the player's data.
@@ -108,6 +110,9 @@ pub struct State {
 
     // Keyboard-first result entry: index into `boards`.
     pub keyboard_board: Option<usize>,
+    /// Board whose finished result is being corrected — its cell renders the
+    /// entry buttons again until a result is entered.
+    pub correcting_board: Option<usize>,
 
     /// Projector mode: large-type high-contrast rendering for hall displays.
     pub projector: bool,
@@ -172,12 +177,14 @@ impl State {
             standings: Vec::new(),
             tiebreaks: Vec::new(),
             confirm_delete: None,
+            confirm_unpair: None,
             editing_player: None,
             player_name: TextEdit::default(),
             player_title: TextEdit::default(),
             player_rating: TextEdit::default(),
             player_fed: TextEdit::default(),
             keyboard_board: None,
+            correcting_board: None,
             projector: false,
             info_city: TextEdit::default(),
             info_federation: TextEdit::default(),

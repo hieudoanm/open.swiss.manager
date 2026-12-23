@@ -139,10 +139,22 @@ pub fn view(s: &State, k: &Kit) -> El {
     let mut rows = Vec::new();
     for (index, t) in s.tournaments.iter().enumerate() {
         let id = t.id;
+        let armed = s.confirm_delete == Some(id);
         let open = Button::new("Open")
             .control_size(ControlSize::Small)
             .on_press(move |s: &mut State, _: &mut rune::Tx| {
                 data::open_tournament(s, id);
+            })
+            .build(k);
+        let delete = Button::new(if armed { "Confirm?" } else { "Delete" })
+            .variant(if armed {
+                ButtonVariant::Danger
+            } else {
+                ButtonVariant::Outline
+            })
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                data::delete_tournament(s, id);
             })
             .build(k);
         rows.push(body_row(
@@ -159,7 +171,10 @@ pub fn view(s: &State, k: &Kit) -> El {
                     k,
                 ),
                 cell_num(t.players.to_string(), W::Fixed(70.0), k),
-                super::cell_el(W::Fixed(64.0), open),
+                super::cell_el(
+                    W::Fixed(150.0),
+                    row().gap(4.0).justify_end().child(open).child(delete),
+                ),
             ],
             index,
             false,

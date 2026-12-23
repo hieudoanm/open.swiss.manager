@@ -1,8 +1,8 @@
 //! The reports tab — file exports an arbiter sends out after the tournament:
 //! FIDE TRF16, PGN of the games, and the Swiss-Manager interchange XML files.
 
-use rune::{row, text, Align, El};
-use rune_kit::{Button, ControlSize, Kit};
+use rune::{col, row, text, Align, El};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 
 use super::{body_row, cell_text, head_row, notice_line, page, sheet, W};
 use crate::data;
@@ -31,8 +31,101 @@ fn export_row(label: &str, detail: &str, kind: &'static str, index: usize, k: &K
     )
 }
 
+fn info_panel(s: &State, k: &Kit) -> El {
+    let field = |edit: &rune::TextEdit,
+                 label: &'static str,
+                 placeholder: &'static str,
+                 pick: fn(&mut State) -> &mut rune::TextEdit,
+                 k: &Kit| {
+        TextInput::new(edit)
+            .label(label)
+            .placeholder(placeholder)
+            .width(None)
+            .on_edit(pick)
+            .on_submit(|s: &mut State, _| data::save_tournament_info(s))
+            .build(k)
+    };
+    let city = field(&s.info_city, "City", "City", |s| &mut s.info_city, k);
+    let federation = field(
+        &s.info_federation,
+        "Federation",
+        "NED",
+        |s| &mut s.info_federation,
+        k,
+    );
+    let start = field(
+        &s.info_start,
+        "Start date",
+        "2026-01-17",
+        |s| &mut s.info_start,
+        k,
+    );
+    let end = field(
+        &s.info_end,
+        "End date",
+        "2026-01-25",
+        |s| &mut s.info_end,
+        k,
+    );
+    let arbiter = field(
+        &s.info_arbiter,
+        "Chief arbiter",
+        "IA Name",
+        |s| &mut s.info_arbiter,
+        k,
+    );
+    let deputy = field(
+        &s.info_deputy,
+        "Deputy arbiter",
+        "FA Name",
+        |s| &mut s.info_deputy,
+        k,
+    );
+    let time_control = field(
+        &s.info_time_control,
+        "Time control",
+        "90 min + 30 sec",
+        |s| &mut s.info_time_control,
+        k,
+    );
+
+    col()
+        .w_full()
+        .gap(6.0)
+        .child(
+            text("Tournament information — printed on every report header")
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted),
+        )
+        .child(row().w_full().gap(6.0).items_end().children([
+            col().grow(2.0).flex_basis(0.0).min_w(0.0).child(city),
+            col().w(90.0).child(federation),
+            col().w(110.0).child(start),
+            col().w(110.0).child(end),
+        ]))
+        .child(
+            row().w_full().gap(6.0).items_end().children([
+                col().grow(1.0).flex_basis(0.0).min_w(0.0).child(arbiter),
+                col().grow(1.0).flex_basis(0.0).min_w(0.0).child(deputy),
+                col()
+                    .grow(1.0)
+                    .flex_basis(0.0)
+                    .min_w(0.0)
+                    .child(time_control),
+                col().child(
+                    Button::new("Save information")
+                        .variant(ButtonVariant::Submit)
+                        .control_size(ControlSize::Small)
+                        .on_press(|s: &mut State, _: &mut rune::Tx| data::save_tournament_info(s))
+                        .build(k),
+                ),
+            ]),
+        )
+}
+
 pub fn view(s: &State, k: &Kit) -> El {
     let mut children = Vec::new();
+    children.push(info_panel(s, k));
     children.push(notice_line(&s.notice, k));
 
     let head = head_row(

@@ -177,8 +177,20 @@ pub fn open_tournament(s: &mut State, id: i64) {
     s.tid = id;
     s.screen = crate::state::Screen::Workspace;
     s.keyboard_board = None;
+    s.confirm_delete = None;
     s.first_table = load_first_table(s, id);
     s.first_table_edit.text = s.first_table.to_string();
+    if let Some(store) = &s.store {
+        if let Ok(meta) = store.tournament_meta(id) {
+            s.info_city.text = meta.city.clone().unwrap_or_default();
+            s.info_federation.text = meta.federation.clone().unwrap_or_default();
+            s.info_start.text = meta.start_date.clone().unwrap_or_default();
+            s.info_end.text = meta.end_date.clone().unwrap_or_default();
+            s.info_arbiter.text = meta.chief_arbiter.clone().unwrap_or_default();
+            s.info_deputy.text = meta.deputy_arbiter.clone().unwrap_or_default();
+            s.info_time_control.text = meta.time_control.clone().unwrap_or_default();
+        }
+    }
     reload_workspace(s);
     // Pairings when play has started, players list while setting up —
     // the same default the original Swiss-Manager workflow implies.
@@ -256,6 +268,128 @@ pub fn add_player(s: &mut State) {
             reload_players(s);
         }
         Err(error) => s.notice = format!("Could not add player: {error}"),
+    }
+}
+
+/// Save the report-header details back onto the tournament.
+pub fn save_tournament_info(s: &mut State) {
+    let Some(store) = &s.store else { return };
+    let Ok(mut meta) = store.tournament_meta(s.tid) else {
+        s.notice = String::from("cannot read tournament metadata");
+        return;
+    };
+    let take = |text: &str| {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    };
+    meta.city = take(&s.info_city.text);
+    meta.federation = take(&s.info_federation.text);
+    meta.start_date = take(&s.info_start.text);
+    meta.end_date = take(&s.info_end.text);
+    meta.chief_arbiter = take(&s.info_arbiter.text);
+    meta.deputy_arbiter = take(&s.info_deputy.text);
+    meta.time_control = take(&s.info_time_control.text);
+    match store.update_tournament_details(s.tid, &meta) {
+        Ok(()) => s.notice = String::from("Tournament information saved."),
+        Err(error) => s.notice = format!("Could not save tournament information: {error}"),
+    }
+}
+
+/// Deletion is irreversible: the first click arms the row, the second
+/// confirms. Any other click on the row disarms it.
+pub fn delete_tournament(s: &mut State, id: i64) {
+    if s.confirm_delete != Some(id) {
+        s.confirm_delete = Some(id);
+        s.notice = String::from("Press delete again to permanently remove the tournament.");
+        return;
+    }
+    let Some(store) = &s.store else { return };
+    match store.delete_tournament(id) {
+        Ok(()) => {
+            s.confirm_delete = None;
+            s.notice = String::from("Tournament deleted.");
+            reload_tournaments(s);
+        }
+        Err(error) => s.notice = format!("Could not delete tournament: {error}"),
+    }
+}
+
+/// The entry row is shared between adding and editing: route its submit.
+pub fn submit_player_row(s: &mut State) {
+    if s.editing_player.is_some() {
+        save_edit_player(s);
+    } else {
+        add_player(s);
+    }
+}
+
+pub fn begin_edit_player(s: &mut State, id: i64) {
+    let Some(player) = s.players.iter().find(|p| p.id == id) else {
+        return;
+    };
+    s.editing_player = Some(id);
+    s.player_name.text = player.name.clone();
+    s.player_title.text = player.title.clone().unwrap_or_default();
+    s.player_rating.text = player.rating.map(|r| r.to_string()).unwrap_or_default();
+    s.player_fed.text = player.federation.clone().unwrap_or_default();
+}
+
+pub fn cancel_edit_player(s: &mut State) {
+    s.editing_player = None;
+    s.player_name.text.clear();
+    s.player_title.text.clear();
+    s.player_rating.text.clear();
+    s.player_fed.text.clear();
+}
+
+/// Save the edit row back onto the player record. Name, title, rating and
+/// federation corrections are the everyday fixes before round 1 — rating
+/// corrections must be possible right up to the report export.
+pub fn save_edit_player(s: &mut State) {
+    let Some(id) = s.editing_player else {
+        return;
+    };
+    let name = s.player_name.text.trim().to_string();
+    if name.is_empty() {
+        s.notice = String::from("Player name is required");
+        return;
+    }
+    let Some(index) = s.players.iter().position(|p| p.id == id) else {
+        cancel_edit_player(s);
+        return;
+    };
+    let mut player = s.players[index].clone();
+    player.name = name;
+    player.title = {
+        let t = s.player_title.text.trim();
+        if t.is_empty() {
+            None
+        } else {
+            Some(t.to_string())
+        }
+    };
+    player.rating = s.player_rating.text.trim().parse().ok();
+    player.federation = {
+        let f = s.player_fed.text.trim();
+        if f.is_empty() {
+            None
+        } else {
+            Some(f.to_string())
+        }
+    };
+    let Some(store) = &s.store else { return };
+    match store.update_player_record(&player) {
+        Ok(()) => {
+            cancel_edit_player(s);
+            s.notice = String::new();
+            reload_players(s);
+            reload_standings(s);
+        }
+        Err(error) => s.notice = format!("Could not save player: {error}"),
     }
 }
 

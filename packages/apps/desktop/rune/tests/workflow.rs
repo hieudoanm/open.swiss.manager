@@ -247,3 +247,102 @@ fn trf_export_writes_a_file() {
     data::export_report(&mut s, "pgn");
     assert!(s.notice.starts_with("Exported "));
 }
+
+#[test]
+fn edit_player_corrects_rating_and_name() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Edit Open");
+    data::create_tournament(&mut s);
+    s.player_name.text = String::from("Typo Nmae");
+    s.player_rating.text = String::from("2400");
+    s.player_title.text = String::from("GM");
+    data::add_player(&mut s);
+    let id = s.players[0].id;
+
+    data::begin_edit_player(&mut s, id);
+    assert_eq!(s.editing_player, Some(id));
+    assert_eq!(s.player_name.text, "Typo Nmae");
+    assert_eq!(s.player_rating.text, "2400");
+
+    s.player_name.text = String::from("Correct Name");
+    s.player_rating.text = String::from("2412");
+    data::save_edit_player(&mut s);
+    assert!(s.editing_player.is_none());
+    assert_eq!(s.players[0].name, "Correct Name");
+    assert_eq!(s.players[0].rating, Some(2412));
+    assert_eq!(s.players[0].title.as_deref(), Some("GM"));
+    // Inputs are cleared for the next add.
+    assert!(s.player_name.text.is_empty());
+}
+
+#[test]
+fn edit_player_cancel_leaves_record_untouched() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Cancel Open");
+    data::create_tournament(&mut s);
+    s.player_name.text = String::from("Original");
+    data::add_player(&mut s);
+    let id = s.players[0].id;
+
+    data::begin_edit_player(&mut s, id);
+    s.player_name.text = String::from("Changed");
+    data::cancel_edit_player(&mut s);
+    data::reload_players(&mut s);
+    assert_eq!(s.players[0].name, "Original");
+    assert!(s.editing_player.is_none());
+}
+
+#[test]
+fn delete_tournament_requires_confirmation() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Doomed Open");
+    data::create_tournament(&mut s);
+    let id = s.tid;
+    data::close_tournament(&mut s);
+    let count_before = s.tournaments.len();
+
+    // First click only arms.
+    data::delete_tournament(&mut s, id);
+    assert_eq!(s.tournaments.len(), count_before);
+    assert_eq!(s.confirm_delete, Some(id));
+
+    // Second click deletes.
+    data::delete_tournament(&mut s, id);
+    assert_eq!(s.tournaments.len(), count_before - 1);
+    assert!(s.tournaments.iter().all(|t| t.id != id));
+    assert!(s.confirm_delete.is_none());
+}
+
+#[test]
+fn tournament_info_saves_and_appears_in_trf() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Info Open");
+    data::create_tournament(&mut s);
+    s.info_city.text = String::from("Wijk aan Zee");
+    s.info_federation.text = String::from("NED");
+    s.info_start.text = String::from("2026-01-17");
+    s.info_end.text = String::from("2026-02-01");
+    s.info_arbiter.text = String::from("IA Tester");
+    data::save_tournament_info(&mut s);
+    assert_eq!(s.notice, "Tournament information saved.");
+
+    // Reloading the tournament restores the fields.
+    let id = s.tid;
+    s.info_city.text.clear();
+    data::open_tournament(&mut s, id);
+    assert_eq!(s.info_city.text, "Wijk aan Zee");
+    assert_eq!(s.info_arbiter.text, "IA Tester");
+
+    for name in ["Alpha", "Beta", "Gamma", "Delta"] {
+        s.player_name.text = name.to_string();
+        data::add_player(&mut s);
+    }
+    data::pair_round(&mut s);
+    data::enter_result(&mut s, 0, 1.0);
+    data::export_report(&mut s, "trf");
+    let path = s.notice.trim_start_matches("Exported ").trim().to_string();
+    let trf = std::fs::read_to_string(&path).expect("trf exists");
+    assert!(trf.contains("Wijk aan Zee"), "city missing: {trf}");
+    assert!(trf.contains("NED"), "federation missing: {trf}");
+    let _ = std::fs::remove_file(path);
+}

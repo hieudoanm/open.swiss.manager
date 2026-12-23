@@ -16,29 +16,47 @@ fn entry_row(s: &State, k: &Kit) -> El {
         .placeholder("Name")
         .width(None)
         .on_edit(|s: &mut State| &mut s.player_name)
-        .on_submit(|s: &mut State, _| data::add_player(s))
+        .on_submit(|s: &mut State, _| data::submit_player_row(s))
         .build(k);
     let title = TextInput::new(&s.player_title)
         .label("Title")
         .placeholder("GM")
         .width(None)
         .on_edit(|s: &mut State| &mut s.player_title)
-        .on_submit(|s: &mut State, _| data::add_player(s))
+        .on_submit(|s: &mut State, _| data::submit_player_row(s))
         .build(k);
     let rating = TextInput::new(&s.player_rating)
         .label("Rating")
         .placeholder("2500")
         .width(None)
         .on_edit(|s: &mut State| &mut s.player_rating)
-        .on_submit(|s: &mut State, _| data::add_player(s))
+        .on_submit(|s: &mut State, _| data::submit_player_row(s))
         .build(k);
     let fed = TextInput::new(&s.player_fed)
         .label("Federation")
         .placeholder("NED")
         .width(None)
         .on_edit(|s: &mut State| &mut s.player_fed)
-        .on_submit(|s: &mut State, _| data::add_player(s))
+        .on_submit(|s: &mut State, _| data::submit_player_row(s))
         .build(k);
+
+    let editing = s.editing_player.is_some();
+    let mut actions = row().gap(6.0).child(
+        Button::new(if editing { "Save player" } else { "Add player" })
+            .variant(ButtonVariant::Submit)
+            .control_size(ControlSize::Small)
+            .on_press(|s: &mut State, _: &mut rune::Tx| data::submit_player_row(s))
+            .build(k),
+    );
+    if editing {
+        actions = actions.child(
+            Button::new("Cancel")
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Small)
+                .on_press(|s: &mut State, _: &mut rune::Tx| data::cancel_edit_player(s))
+                .build(k),
+        );
+    }
 
     row()
         .w_full()
@@ -50,13 +68,7 @@ fn entry_row(s: &State, k: &Kit) -> El {
             col().w(72.0).child(rating),
             col().w(64.0).child(fed),
         ]))
-        .child(
-            Button::new("Add player")
-                .variant(ButtonVariant::Submit)
-                .control_size(ControlSize::Small)
-                .on_press(|s: &mut State, _: &mut rune::Tx| data::add_player(s))
-                .build(k),
-        )
+        .child(actions)
 }
 
 pub fn view(s: &State, k: &Kit) -> El {
@@ -71,7 +83,7 @@ pub fn view(s: &State, k: &Kit) -> El {
             (W::Fixed(52.0), "Title", Align::Center),
             (W::Fixed(64.0), "Rating", Align::End),
             (W::Fixed(56.0), "Fed.", Align::Center),
-            (W::Fixed(112.0), "", Align::End),
+            (W::Fixed(170.0), "", Align::End),
         ],
         k,
     );
@@ -80,6 +92,14 @@ pub fn view(s: &State, k: &Kit) -> El {
     for (index, player) in s.players.iter().enumerate() {
         let name = player.name.clone();
         let active = player.active;
+        let player_id = player.id;
+        let edit = Button::new("Edit")
+            .variant(ButtonVariant::Outline)
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                data::begin_edit_player(s, player_id);
+            })
+            .build(k);
         let withdraw = if active {
             Button::new("Withdraw")
                 .control_size(ControlSize::Small)
@@ -132,7 +152,10 @@ pub fn view(s: &State, k: &Kit) -> El {
                     Align::Center,
                     k,
                 ),
-                cell_el(W::Fixed(112.0), row().justify_end().child(withdraw)),
+                cell_el(
+                    W::Fixed(170.0),
+                    row().gap(4.0).justify_end().child(edit).child(withdraw),
+                ),
             ],
             index,
             false,

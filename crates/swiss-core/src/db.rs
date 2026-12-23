@@ -345,6 +345,38 @@ impl Store {
     }
 
     /// Report metadata for a tournament.
+    /// Update the printable tournament details — city, federation, dates,
+    /// arbiters and time control — without touching format, rounds or admin
+    /// configuration. These are the fields report headers are rendered from.
+    pub fn update_tournament_details(&self, tid: i64, meta: &TournamentMeta) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tournaments SET city=?2, federation=?3, start_date=?4, end_date=?5, chief_arbiter=?6, deputy_arbiter=?7, time_control=?8 WHERE id=?1",
+            params![
+                tid,
+                meta.city,
+                meta.federation,
+                meta.start_date,
+                meta.end_date,
+                meta.chief_arbiter,
+                meta.deputy_arbiter,
+                meta.time_control,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Delete a tournament with all its players and games. There is no
+    /// recovery — callers must confirm intent before invoking this.
+    pub fn delete_tournament(&self, tid: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM games WHERE tournament_id=?1", params![tid])?;
+        self.conn
+            .execute("DELETE FROM players WHERE tournament_id=?1", params![tid])?;
+        self.conn
+            .execute("DELETE FROM tournaments WHERE id=?1", params![tid])?;
+        Ok(())
+    }
+
     pub fn tournament_meta(&self, tid: i64) -> Result<TournamentMeta> {
         let mut meta: TournamentMeta = self
             .conn

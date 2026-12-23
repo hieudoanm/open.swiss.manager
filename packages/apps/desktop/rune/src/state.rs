@@ -93,6 +93,13 @@ pub struct State {
     /// `Standing::tiebreak_values`.
     pub tiebreaks: Vec<swiss_core::types::TiebreakKey>,
 
+    /// Tournament pending a second confirming click before deletion.
+    pub confirm_delete: Option<i64>,
+
+    /// Player being edited (id), when a row's edit action is active — the
+    /// entry row becomes a save/cancel editor seeded with the player's data.
+    pub editing_player: Option<i64>,
+
     // Player entry inputs.
     pub player_name: TextEdit,
     pub player_title: TextEdit,
@@ -104,6 +111,15 @@ pub struct State {
 
     /// Projector mode: large-type high-contrast rendering for hall displays.
     pub projector: bool,
+
+    // Tournament information shown on report headers.
+    pub info_city: TextEdit,
+    pub info_federation: TextEdit,
+    pub info_start: TextEdit,
+    pub info_end: TextEdit,
+    pub info_arbiter: TextEdit,
+    pub info_deputy: TextEdit,
+    pub info_time_control: TextEdit,
 
     // Venue: physical table number of board 1 in multi-section halls.
     pub first_table: u32,
@@ -155,12 +171,21 @@ impl State {
             boards: Vec::new(),
             standings: Vec::new(),
             tiebreaks: Vec::new(),
+            confirm_delete: None,
+            editing_player: None,
             player_name: TextEdit::default(),
             player_title: TextEdit::default(),
             player_rating: TextEdit::default(),
             player_fed: TextEdit::default(),
             keyboard_board: None,
             projector: false,
+            info_city: TextEdit::default(),
+            info_federation: TextEdit::default(),
+            info_start: TextEdit::default(),
+            info_end: TextEdit::default(),
+            info_arbiter: TextEdit::default(),
+            info_deputy: TextEdit::default(),
+            info_time_control: TextEdit::default(),
             first_table: 1,
             first_table_edit: TextEdit::default(),
             db_path: std::path::PathBuf::new(),
@@ -172,13 +197,20 @@ impl State {
     /// Constructor around a temporary database file — used by integration
     /// tests, which compile as separate crates without `cfg(test)`.
     pub fn test() -> State {
+        // The wall clock alone is not unique enough: macOS granularity is
+        // microseconds and parallel test threads can start in the same tick,
+        // which made them share one database file and interfere (the
+        // historical flaky failure). An atomic sequence makes collisions
+        // impossible.
+        static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
-            "swiss-rune-test-{}-{}.db",
+            "swiss-rune-test-{}-{}-{}.db",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_nanos())
-                .unwrap_or(0)
+                .unwrap_or(0),
+            SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         ));
         let store = Store::open(path.to_str().unwrap_or_default()).ok();
         let mut state = State::with(store, String::new());

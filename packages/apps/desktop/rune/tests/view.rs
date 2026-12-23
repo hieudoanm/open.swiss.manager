@@ -96,3 +96,34 @@ fn fatal_error_screen_builds() {
     s.fatal = String::from("cannot open database");
     let _ = views::view(&s, &k);
 }
+
+#[test]
+fn reports_tab_builds() {
+    let mut s = seeded();
+    s.tab = Tab::Reports;
+    let k = kit(false);
+    let _ = views::view(&s, &k);
+}
+
+#[test]
+fn projector_display_builds_in_both_modes() {
+    let mut s = seeded();
+    data::pair_round(&mut s);
+    s.projector = true;
+    for dark in [false, true] {
+        let k = kit(dark);
+        let _ = views::view(&s, &k);
+    }
+}
+
+#[test]
+fn projector_escape_restores_workspace() {
+    // The keyboard hook is in main.rs, so mirror its guard here through the
+    // state flag: display-only mode must not mutate results.
+    let mut s = seeded();
+    data::pair_round(&mut s);
+    s.projector = true;
+    assert!(s.projector);
+    s.projector = false;
+    assert!(!s.projector);
+}

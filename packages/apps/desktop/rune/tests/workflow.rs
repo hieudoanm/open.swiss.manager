@@ -219,3 +219,31 @@ fn venue_sidecar_stays_per_database() {
     data::open_tournament(&mut s, second);
     assert_eq!(s.first_table, 40);
 }
+
+#[test]
+fn trf_export_writes_a_file() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Export Open");
+    data::create_tournament(&mut s);
+    for name in [
+        "Exporter One",
+        "Exporter Two",
+        "Exporter Three",
+        "Exporter Four",
+    ] {
+        s.player_name.text = name.to_string();
+        data::add_player(&mut s);
+    }
+    data::pair_round(&mut s);
+    data::enter_result(&mut s, 0, 1.0);
+    data::export_report(&mut s, "trf");
+    assert!(s.notice.starts_with("Exported "), "notice: {}", s.notice);
+    let path = s.notice.trim_start_matches("Exported ").trim().to_string();
+    let contents = std::fs::read_to_string(&path).expect("trf file exists");
+    assert!(contents.contains("Export Open"));
+    assert!(contents.contains("Exporter One"));
+    let _ = std::fs::remove_file(path);
+
+    data::export_report(&mut s, "pgn");
+    assert!(s.notice.starts_with("Exported "));
+}

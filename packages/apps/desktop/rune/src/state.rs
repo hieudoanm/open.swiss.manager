@@ -18,6 +18,7 @@ pub enum Tab {
     Players,
     Pairings,
     Standings,
+    Reports,
 }
 
 impl Tab {
@@ -26,6 +27,7 @@ impl Tab {
             Tab::Players => 0,
             Tab::Pairings => 1,
             Tab::Standings => 2,
+            Tab::Reports => 3,
         }
     }
 
@@ -33,6 +35,7 @@ impl Tab {
         match index {
             1 => Tab::Pairings,
             2 => Tab::Standings,
+            3 => Tab::Reports,
             _ => Tab::Players,
         }
     }
@@ -99,6 +102,9 @@ pub struct State {
     // Keyboard-first result entry: index into `boards`.
     pub keyboard_board: Option<usize>,
 
+    /// Projector mode: large-type high-contrast rendering for hall displays.
+    pub projector: bool,
+
     // Venue: physical table number of board 1 in multi-section halls.
     pub first_table: u32,
     pub first_table_edit: TextEdit,
@@ -154,6 +160,7 @@ impl State {
             player_rating: TextEdit::default(),
             player_fed: TextEdit::default(),
             keyboard_board: None,
+            projector: false,
             first_table: 1,
             first_table_edit: TextEdit::default(),
             db_path: std::path::PathBuf::new(),

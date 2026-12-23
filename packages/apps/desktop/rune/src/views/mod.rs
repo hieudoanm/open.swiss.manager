@@ -11,10 +11,22 @@ use crate::state::{Screen, State};
 pub mod list;
 pub mod pairings;
 pub mod players;
+pub mod projector;
+pub mod reports;
 pub mod standings;
 pub mod workspace;
 
 pub fn view(s: &State, k: &Kit) -> El {
+    if s.projector && s.screen == Screen::Workspace {
+        let scaled_kit;
+        let k = if (k.text_scale() - crate::PROJECTOR_SCALE).abs() > f32::EPSILON {
+            scaled_kit = k.with_text_scale(crate::PROJECTOR_SCALE);
+            &scaled_kit
+        } else {
+            k
+        };
+        return projector::view(s, k);
+    }
     if !s.fatal.is_empty() {
         return col()
             .w_full()
@@ -40,6 +52,13 @@ pub fn view(s: &State, k: &Kit) -> El {
 pub const ROW_H: f32 = 23.0;
 /// Header row height.
 pub const HEAD_H: f32 = 21.0;
+
+/// Grid metrics follow the kit's text scale so projector mode — the same
+/// views rendered through `Kit::with_text_scale` — keeps rows proportional
+/// to the larger type.
+fn scaled(base: f32, k: &Kit) -> f32 {
+    base * k.text_scale()
+}
 
 /// Width of a grid cell: fixed points or a flex share of what is left.
 #[derive(Clone, Copy)]
@@ -106,7 +125,7 @@ pub fn cell_el(width: W, child: El) -> El {
 pub fn head_row(labels: &[(W, &str, Align)], k: &Kit) -> El {
     let mut r = row()
         .w_full()
-        .h(HEAD_H)
+        .h(scaled(HEAD_H, k))
         .px(8.0)
         .gap(6.0)
         .fill(k.c.layer_02)
@@ -143,7 +162,7 @@ pub fn body_row(cells: Vec<El>, index: usize, active: bool, k: &Kit) -> El {
     let tinted = index % 2 == 1;
     let mut r = row()
         .w_full()
-        .h(ROW_H)
+        .h(scaled(ROW_H, k))
         .px(8.0)
         .gap(6.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted);

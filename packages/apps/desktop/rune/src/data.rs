@@ -363,3 +363,60 @@ fn non_empty(value: &str) -> Option<String> {
         Some(trimmed.to_string())
     }
 }
+
+/// Export one report kind into `~/Documents/OpenSwissManager/` — predictable,
+/// discoverable, and outside the database so arbiters can attach the files
+/// to e-mail or upload them straight away.
+pub fn export_report(s: &mut State, kind: &str) {
+    let Some(store) = &s.store else { return };
+    let meta = match store.tournament_meta(s.tid) {
+        Ok(meta) => meta,
+        Err(error) => {
+            s.notice = format!("cannot read tournament metadata: {error}");
+            return;
+        }
+    };
+    let players = store.tournament_players(s.tid).unwrap_or_default();
+    let standings = store.standings(s.tid).unwrap_or_default();
+    let (stem, contents) = match kind {
+        "trf" => (
+            "trf16",
+            swiss_core::report::trf16(&meta, &players, &standings),
+        ),
+        "pgn" => ("games", swiss_core::report::pgn_export(&meta, &players)),
+        "players-xml" => (
+            "players",
+            swiss_core::report::swiss_manager_players_xml(&players),
+        ),
+        "results-xml" => (
+            "results",
+            swiss_core::report::swiss_manager_results_xml(&players),
+        ),
+        _ => return,
+    };
+    let ext = match kind {
+        "trf" => "trf",
+        "pgn" => "pgn",
+        _ => "xml",
+    };
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let Some(home) = home else {
+        s.notice = String::from("cannot locate the home directory");
+        return;
+    };
+    let dir = home.join("Documents").join("OpenSwissManager");
+    if let Err(error) = std::fs::create_dir_all(&dir) {
+        s.notice = format!("cannot create {}: {error}", dir.display());
+        return;
+    }
+    let slug: String = s
+        .tname
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let path = dir.join(format!("{slug}-{stem}.{ext}"));
+    match std::fs::write(&path, contents) {
+        Ok(()) => s.notice = format!("Exported {}", path.display()),
+        Err(error) => s.notice = format!("cannot write {}: {error}", path.display()),
+    }
+}

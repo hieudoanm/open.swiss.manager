@@ -5,12 +5,12 @@
 use rune::{col, el, row, text, El};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, SegmentedControl};
 
-use super::{pairings, players, standings};
+use super::{pairings, players, reports, standings};
 use crate::data;
 use crate::state::{State, Tab};
 
 pub fn view(s: &State, k: &Kit) -> El {
-    let tabs = ["Players", "Pairings", "Standings"];
+    let tabs = ["Players", "Pairings", "Standings", "Reports"];
     let strip = SegmentedControl::new(&tabs, Some(s.tab.index()))
         .label("Tournament sections")
         .on_pick(|s: &mut State, index, _tx| {
@@ -57,12 +57,22 @@ pub fn view(s: &State, k: &Kit) -> El {
                 ),
         )
         .child(el().grow(1.0))
+        .child(
+            Button::new("Projector")
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Small)
+                .on_press(|s: &mut State, _: &mut rune::Tx| {
+                    s.projector = true;
+                })
+                .build(k),
+        )
         .child(strip);
 
     let content = match s.tab {
         Tab::Players => players::view(s, k),
         Tab::Pairings => pairings::view(s, k),
         Tab::Standings => standings::view(s, k),
+        Tab::Reports => reports::view(s, k),
     };
 
     col()

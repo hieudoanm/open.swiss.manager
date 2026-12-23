@@ -2,10 +2,19 @@ use rune::{App, AppSpec, Cx, El, Key, KeyEvent};
 use swiss_manager_rune::state::{Screen, State, Tab};
 use swiss_manager_rune::{data, theme, views};
 
-/// Keyboard-first result entry, active only on the pairings grid (which has
-/// no text inputs, so no focus conflicts): 1 white wins, 0 black wins,
-/// 5/D draw, arrows move between boards.
+/// Keyboard-first result entry on the pairings grid: 1 white wins,
+/// 0 black wins, 5/D draw, arrows move between boards. `AppSpec::on_key` is
+/// the bubble-phase hook — keys a focused text input consumes (the first
+/// table field on the grid) never reach it, so entry stays conflict-free.
 fn on_key(s: &mut State, ev: &KeyEvent, _: &mut rune::Tx) -> bool {
+    if s.projector {
+        // Display-only mode: Escape leaves it, and the result-entry keys
+        // must not reach the underlying pairings grid.
+        if matches!(ev.key, Key::Escape) {
+            s.projector = false;
+        }
+        return true;
+    }
     if s.screen != Screen::Workspace || s.tab != Tab::Pairings {
         return false;
     }

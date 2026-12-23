@@ -72,7 +72,7 @@ fn create_panel(s: &State, k: &Kit) -> El {
             ]),
         )
         .child(Field::new().label("Format").control(format).build(k))
-        .child(if s.new_format >= 4 {
+        .child(if s.new_format == 4 || s.new_format == 5 {
             let boards = TextInput::new(&s.new_boards)
                 .label("Boards per team")
                 .placeholder("8")
@@ -81,6 +81,15 @@ fn create_panel(s: &State, k: &Kit) -> El {
                 .build(k);
             el().w(140.0)
                 .child(Field::new().label("Lineup").control(boards).build(k))
+        } else if s.new_format == 6 {
+            let groups = TextInput::new(&s.new_groups)
+                .label("Groups")
+                .placeholder("2")
+                .width(None)
+                .on_edit(|s: &mut State| &mut s.new_groups)
+                .build(k);
+            el().w(140.0)
+                .child(Field::new().label("Group stage").control(groups).build(k))
         } else {
             el()
         })

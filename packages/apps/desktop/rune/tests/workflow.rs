@@ -985,3 +985,93 @@ fn movetext_editor_requires_a_finished_board() {
     data::open_moves_editor(&mut s, 0);
     assert_eq!(s.moves_board, None, "unfinished boards do not open");
 }
+
+#[test]
+fn import_players_from_trf_and_csv_files() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Import Open");
+    data::create_tournament(&mut s);
+
+    // TRF is strict fixed-width (1-based columns): 1-3 "001", 5-8 seed,
+    // 15-47 name, 49-52 rating, 54-56 federation — lines reach 84 chars.
+    fn trf_line(seed: i64, name: &str, rating: i64, fed: &str) -> String {
+        let mut chars = vec![' '; 84];
+        let splice = |chars: &mut Vec<char>, pos: usize, text: String| {
+            for (i, c) in text.chars().enumerate() {
+                chars[pos + i] = c;
+            }
+        };
+        splice(&mut chars, 0, String::from("001"));
+        splice(&mut chars, 4, format!("{seed:>4}"));
+        splice(&mut chars, 14, name.chars().take(33).collect::<String>());
+        splice(&mut chars, 48, format!("{rating:>4}"));
+        splice(&mut chars, 53, fed.chars().take(3).collect::<String>());
+        let line: String = chars.into_iter().collect();
+        format!("{line}\r\n")
+    }
+    let trf = format!(
+        "012 Tournament X\r\n{}{}",
+        trf_line(1, "Carlsen, Magnus", 2847, "NOR"),
+        trf_line(2, "Caruana, Fabiano", 2805, "USA"),
+    );
+    let dir = std::env::temp_dir().join(format!("osm-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let trf_path = dir.join("players.trf");
+    std::fs::write(&trf_path, trf).unwrap();
+    data::import_players_file(&mut s, &trf_path);
+    assert!(s.notice.contains("Imported 2"), "notice: {}", s.notice);
+    assert_eq!(s.players.len(), 2);
+    assert!(s.players.iter().any(|p| p.name.contains("Carlsen")));
+
+    // CSV import adds; re-importing the same TRF only skips duplicates.
+    let csv_path = dir.join("players.csv");
+    std::fs::write(
+        &csv_path,
+        "name,rating,federation\nAlpha One,2400,NED\nBeta Two,2350,GER\n",
+    )
+    .unwrap();
+    data::import_players_file(&mut s, &csv_path);
+    assert_eq!(s.players.len(), 4);
+    data::import_players_file(&mut s, &trf_path);
+    assert!(
+        s.notice.contains("already registered"),
+        "notice: {}",
+        s.notice
+    );
+    assert_eq!(s.players.len(), 4, "duplicates are skipped");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn group_stage_creation_and_player_groups() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Groups Cup");
+    s.new_format = 6; // Group stage
+    s.new_groups.text = String::from("2");
+    data::create_tournament(&mut s);
+    assert_eq!(s.tformat, swiss_core::types::Format::GroupStage);
+
+    // Players carry their group assignment through add and edit.
+    s.player_name.text = String::from("Alpha");
+    s.player_group.text = String::from("A");
+    data::add_player(&mut s);
+    assert_eq!(s.players[0].group.as_deref(), Some("A"));
+    assert!(s.player_group.text.is_empty(), "input clears after add");
+
+    s.player_name.text = String::from("Beta");
+    data::add_player(&mut s);
+    let beta_id = s.players[1].id;
+    data::begin_edit_player(&mut s, beta_id);
+    assert!(s.player_group.text.is_empty());
+    s.player_group.text = String::from("B");
+    data::save_edit_player(&mut s);
+    assert_eq!(
+        s.players
+            .iter()
+            .find(|p| p.id == beta_id)
+            .unwrap()
+            .group
+            .as_deref(),
+        Some("B")
+    );
+}

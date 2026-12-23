@@ -48,6 +48,14 @@ fn entry_row(s: &State, k: &Kit) -> El {
         .on_submit(|s: &mut State, _| data::submit_player_row(s))
         .build(k);
 
+    let group = TextInput::new(&s.player_group)
+        .label("Grp")
+        .placeholder("A")
+        .width(None)
+        .on_edit(|s: &mut State| &mut s.player_group)
+        .on_submit(|s: &mut State, _| data::submit_player_row(s))
+        .build(k);
+
     let editing = s.editing_player.is_some();
     let mut actions = row().gap(6.0).child(
         Button::new(if editing { "Save player" } else { "Add player" })
@@ -64,6 +72,18 @@ fn entry_row(s: &State, k: &Kit) -> El {
                 .on_press(|s: &mut State, _: &mut rune::Tx| data::cancel_edit_player(s))
                 .build(k),
         );
+    } else {
+        actions = actions.child(
+            Button::new(if s.import_open {
+                "Close import"
+            } else {
+                "Import…"
+            })
+            .variant(ButtonVariant::Outline)
+            .control_size(ControlSize::Small)
+            .on_press(|s: &mut State, _: &mut rune::Tx| s.import_open = !s.import_open)
+            .build(k),
+        );
     }
 
     row()
@@ -76,8 +96,39 @@ fn entry_row(s: &State, k: &Kit) -> El {
             col().w(72.0).child(rating),
             col().w(64.0).child(fed),
             col().w(76.0).child(uid),
+            col().w(52.0).child(group),
         ]))
         .child(actions)
+}
+
+/// The import panel: player files found in the import folder, one click
+/// each — TRF, CSV, Swiss-Manager XML and chess-results XML auto-detect.
+fn import_panel(_s: &State, k: &Kit) -> El {
+    let files = data::importable_files();
+    let mut list = row().gap(4.0);
+    if files.is_empty() {
+        list = list.child(
+            text("No files yet — drop TRF, CSV or XML player files into ~/Documents/OpenSwissManager/import/")
+                .font(k.ty.caption())
+                .color(k.c.text_faint),
+        );
+    }
+    for path in files {
+        let label = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        list = list.child(
+            Button::new(label)
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                    data::import_players_file(s, &path.clone());
+                })
+                .build(k),
+        );
+    }
+    col().w_full().gap(4.0).child(list)
 }
 
 fn roster_panel(s: &State, team_id: i64, k: &Kit) -> El {
@@ -217,6 +268,9 @@ fn roster_panel(s: &State, team_id: i64, k: &Kit) -> El {
 pub fn view(s: &State, k: &Kit) -> El {
     let mut children = Vec::new();
     children.push(entry_row(s, k));
+    if s.import_open {
+        children.push(import_panel(s, k));
+    }
     children.push(notice_line(&s.notice, k));
 
     let head = head_row(

@@ -88,6 +88,12 @@ Support/OpenSwissManager/swiss-manager.db` on macOS); tests use
   through curl exactly like the CLI, with the `<`/`>` → `{`/`}` transport
   encoding. Never upload in tests — validation errors are the testable
   surface.
+- Player import and initial chess-results publication follow the
+  predictable-folder pattern (no file dialogs in rune): import reads
+  `~/Documents/OpenSwissManager/import/`, publication offers the exports
+  folder's XML files. Never upload in tests — parsing and validation are
+  the testable surface. TRF lines are strict fixed-width (seed cols 5-8,
+  name 15-47, rating 49-52, federation 54-56, minimum 84 chars).
 - Team matches record board-level sheets through
   `record_result_with_kind_moves_points_and_boards`: colors alternate down
   the sheet (the aggregate-white team has White on odd boards) and the

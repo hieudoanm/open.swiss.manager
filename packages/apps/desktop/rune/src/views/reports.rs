@@ -191,6 +191,44 @@ fn chess_results_panel(s: &State, k: &Kit) -> El {
                 .font(k.ty.caption())
                 .color(k.c.text_faint),
         )
+        .child(publish_row(k))
+}
+
+/// Initial publication: prepared chess-results XML files found in the
+/// exports folder, one click each. Their initial-upload schema is not
+/// public, so the file must be prepared in their format.
+fn publish_row(k: &Kit) -> El {
+    let files = data::publishable_xml_files();
+    let mut list = row().gap(4.0).items_center().child(
+        text("Initial publication:")
+            .font(k.ty.caption())
+            .color(k.c.text_faint),
+    );
+    if files.is_empty() {
+        list = list.child(
+            text("no XML files in the exports folder")
+                .font(k.ty.caption())
+                .color(k.c.text_faint),
+        );
+    }
+    for path in files {
+        let label = format!(
+            "Publish {}",
+            path.file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default()
+        );
+        list = list.child(
+            Button::new(label)
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                    data::publish_xml_to_chess_results(s, &path.clone());
+                })
+                .build(k),
+        );
+    }
+    list
 }
 
 pub fn view(s: &State, k: &Kit) -> El {

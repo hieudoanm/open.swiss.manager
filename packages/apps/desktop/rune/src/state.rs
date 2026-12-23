@@ -80,6 +80,8 @@ pub struct State {
     pub new_format: usize,
     /// Board count for team competitions — fixed lineup size per match.
     pub new_boards: TextEdit,
+    /// Group count for group-stage tournaments.
+    pub new_groups: TextEdit,
 
     // Workspace screen.
     pub tid: i64,
@@ -111,6 +113,8 @@ pub struct State {
     pub player_fed: TextEdit,
     /// chess-results.com unique player id — required for result uploads.
     pub player_uid: TextEdit,
+    /// Group letter for group-stage tournaments (A, B, …).
+    pub player_group: TextEdit,
     /// chess-results.com tournament/database number for result uploads.
     pub cr_number: TextEdit,
     /// chess-results.com 32-character security id for result uploads.
@@ -139,6 +143,9 @@ pub struct State {
     pub team_entry: Option<usize>,
     pub team_board_results:
         std::collections::HashMap<u32, (f64, swiss_core::types::GameResultKind)>,
+    /// Player import panel open flag — lists files found in the import
+    /// folder for one-click bulk registration.
+    pub import_open: bool,
     /// Game-notation entry: the board whose movetext is being edited.
     pub moves_board: Option<usize>,
     pub moves_text: TextEdit,
@@ -199,6 +206,7 @@ impl State {
             new_rounds: TextEdit::new(String::from("7")),
             new_format: 0,
             new_boards: TextEdit::default(),
+            new_groups: TextEdit::default(),
             tid: 0,
             tname: String::new(),
             tformat: Format::Swiss,
@@ -217,6 +225,7 @@ impl State {
             player_rating: TextEdit::default(),
             player_fed: TextEdit::default(),
             player_uid: TextEdit::default(),
+            player_group: TextEdit::default(),
             cr_number: TextEdit::default(),
             cr_security: TextEdit::default(),
             roster_team: None,
@@ -228,6 +237,7 @@ impl State {
             sub_armed: None,
             moves_board: None,
             moves_text: TextEdit::default(),
+            import_open: false,
             keyboard_board: None,
             next_byes: Vec::new(),
             bye_points: 0.5,

@@ -53,7 +53,13 @@ Rust binary, built with [Rune](https://github.com/anomalyco/rune) +
   next to the other exports
 - **chess-results.com upload** — per-tournament tournament number and
   security id plus one-click live upload of the active round's results;
-  players carry their chess-results Uid through the CR-Uid column
+  players carry their chess-results Uid through the CR-Uid column.
+  Prepared initial-upload XML files publish through the same panel
+- **Player import** — TRF, CSV, Swiss-Manager and chess-results XML files
+  dropped into `~/Documents/OpenSwissManager/import/` bulk-register the
+  player list in one click, duplicates skipped
+- **Group stage** — group-stage tournaments with a configurable group
+  count; players carry their group letter through the entry/edit row
 - **Venue table numbers** — a first-table offset per tournament for
   multi-section halls; the pairings grid shows physical table numbers
 - **Standings grid** — rank, P/W/D/L, points and the tournament's

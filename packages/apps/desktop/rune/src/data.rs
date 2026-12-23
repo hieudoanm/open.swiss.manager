@@ -266,10 +266,16 @@ pub fn create_tournament(s: &mut State) {
         3 => Format::DoubleRoundRobin,
         4 => Format::TeamSwiss,
         5 => Format::TeamRoundRobin,
+        6 => Format::GroupStage,
         _ => Format::Swiss,
     };
     let Some(store) = &s.store else { return };
-    match store.create_tournament(&name, format, rounds, 1, false, 1) {
+    let groups = if format == Format::GroupStage {
+        s.new_groups.text.trim().parse().unwrap_or(2).max(1)
+    } else {
+        1
+    };
+    match store.create_tournament(&name, format, rounds, groups, false, 1) {
         Ok(id) => {
             if format.is_team() {
                 // Persist the configured fixed lineup size; the pairing and
@@ -318,7 +324,7 @@ pub fn add_player(s: &mut State) {
         rating,
         None,
         Some(seed),
-        None,
+        non_empty(&s.player_group.text).as_deref(),
         fed.as_deref(),
         None,
         None,
@@ -332,6 +338,7 @@ pub fn add_player(s: &mut State) {
             s.player_title.text.clear();
             s.player_fed.text.clear();
             s.player_uid.text.clear();
+            s.player_group.text.clear();
             s.notice = String::new();
             reload_players(s);
         }
@@ -408,6 +415,7 @@ pub fn begin_edit_player(s: &mut State, id: i64) {
         .chess_results_uid
         .map(|u| u.to_string())
         .unwrap_or_default();
+    s.player_group.text = player.group.clone().unwrap_or_default();
 }
 
 pub fn cancel_edit_player(s: &mut State) {
@@ -417,6 +425,7 @@ pub fn cancel_edit_player(s: &mut State) {
     s.player_rating.text.clear();
     s.player_fed.text.clear();
     s.player_uid.text.clear();
+    s.player_group.text.clear();
 }
 
 /// Save the edit row back onto the player record. Name, title, rating and
@@ -447,6 +456,7 @@ pub fn save_edit_player(s: &mut State) {
     };
     player.rating = s.player_rating.text.trim().parse().ok();
     player.chess_results_uid = s.player_uid.text.trim().parse().ok();
+    player.group = non_empty(&s.player_group.text);
     player.federation = {
         let f = s.player_fed.text.trim();
         if f.is_empty() {
@@ -1652,5 +1662,240 @@ pub fn save_moves(s: &mut State) {
             reload_boards(s);
         }
         Err(error) => s.notice = format!("Could not save the notation: {error}"),
+    }
+}
+
+/// The predictable import folder — arbiters drop the registration files they
+/// receive (TRF, CSV, Swiss-Manager or chess-results XML) here, and the
+/// import panel picks them up without a file dialog.
+fn import_dir() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from)?;
+    Some(
+        home.join("Documents")
+            .join("OpenSwissManager")
+            .join("import"),
+    )
+}
+
+/// Player files currently sitting in the import folder.
+pub fn importable_files() -> Vec<std::path::PathBuf> {
+    let mut files: Vec<_> = import_dir()
+        .and_then(|dir| std::fs::read_dir(dir).ok())
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| {
+            path.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| {
+                    matches!(
+                        ext.to_ascii_lowercase().as_str(),
+                        "csv" | "xml" | "trf" | "txt"
+                    )
+                })
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// Import every player in one file. The core parser auto-detects TRF, CSV,
+/// Swiss-Manager XML and chess-results XML; players already registered under
+/// the same name are skipped so re-importing after a corrections file only
+/// adds the difference.
+pub fn import_players_file(s: &mut State, path: &std::path::Path) {
+    let Ok(contents) = std::fs::read_to_string(path) else {
+        s.notice = format!("cannot read {}", path.display());
+        return;
+    };
+    let imported = swiss_core::import::parse_players(&contents);
+    if imported.is_empty() {
+        s.notice = format!("no players found in {}", path.display());
+        return;
+    }
+    let Some(store) = &s.store else { return };
+    let mut added = 0usize;
+    let mut skipped = 0usize;
+    for player in &imported {
+        if s.players
+            .iter()
+            .any(|p| p.name.eq_ignore_ascii_case(&player.name))
+        {
+            skipped += 1;
+            continue;
+        }
+        let seed = s.players.len() as i64 + added as i64 + 1;
+        if store
+            .add_player_details(
+                s.tid,
+                &player.name,
+                player.title.as_deref(),
+                player.rating,
+                player.fide_id,
+                player.seed.or(Some(seed)),
+                player.group.as_deref(),
+                player.federation.as_deref(),
+                player.sex.as_deref(),
+                player.birth_date.as_deref(),
+                player.club.as_deref(),
+                player.national_id.as_deref(),
+                player.chess_results_uid,
+            )
+            .is_ok()
+        {
+            added += 1;
+        }
+    }
+    reload_players(s);
+    s.notice = format!(
+        "Imported {added} player{} from {}{}",
+        if added == 1 { "" } else { "s" },
+        path.file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        if skipped > 0 {
+            format!(" — {skipped} already registered")
+        } else {
+            String::new()
+        },
+    );
+    if added > 0 {
+        s.import_open = false;
+    }
+}
+
+/// XML files in the exports folder eligible for initial publication on
+/// chess-results.com. chess-results.com's initial-upload schema is not
+/// public, so the file must be prepared in their format — exactly the same
+/// constraint the CLI documents.
+pub fn publishable_xml_files() -> Vec<std::path::PathBuf> {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let mut files: Vec<_> = home
+        .map(|h| h.join("Documents").join("OpenSwissManager"))
+        .and_then(|dir| std::fs::read_dir(dir).ok())
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| {
+            path.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+fn html_tag_attr(tag: &str, attr: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let needle = format!("{}=\"", attr.to_ascii_lowercase());
+    let mut idx = 0;
+    while let Some(pos) = lower[idx..].find(&needle).map(|p| p + idx) {
+        let start = pos + needle.len();
+        if let Some(end) = tag[start..].find('"') {
+            return Some(tag[start..start + end].to_string());
+        }
+        idx = pos + 2;
+    }
+    None
+}
+
+fn hidden_inputs(html: &str) -> Vec<(String, String)> {
+    let lower = html.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut offset = 0;
+    while let Some(pos) = lower[offset..].find("<input").map(|p| p + offset) {
+        let Some(end_rel) = lower[pos..].find('>') else {
+            break;
+        };
+        let end = pos + end_rel + 1;
+        let tag = &html[pos..end];
+        if html_tag_attr(tag, "type").is_some_and(|kind| kind.eq_ignore_ascii_case("hidden")) {
+            if let (Some(name), Some(value)) = (
+                html_tag_attr(tag, "name"),
+                html_tag_attr(tag, "value").or(Some(String::new())),
+            ) {
+                out.push((name, value));
+            }
+        }
+        offset = end;
+    }
+    out
+}
+
+/// Publish a prepared chess-results XML file through the public
+/// UploadXml.aspx form — the same ASP.NET multipart round-trip the CLI
+/// automates: load the form for cookies and view state, then POST every
+/// hidden input plus the file.
+pub fn publish_xml_to_chess_results(s: &mut State, path: &std::path::Path) {
+    use std::process::Command;
+    let url = "https://chess-results.com/UploadXml.aspx";
+    let cookie = std::env::temp_dir().join(format!(
+        "openswissmanager-cr-cookies-{}.txt",
+        std::process::id()
+    ));
+    let cookie_arg = cookie.to_string_lossy().to_string();
+    let form = Command::new("curl")
+        .args(["-sS", "-f", "-L", "-b", &cookie_arg, "-c", &cookie_arg, url])
+        .output();
+    let Ok(form) = form else {
+        s.notice = String::from("could not start curl for the chess-results upload");
+        return;
+    };
+    if !form.status.success() {
+        let _ = std::fs::remove_file(&cookie);
+        s.notice = format!(
+            "could not load the chess-results upload form: {}",
+            String::from_utf8_lossy(&form.stderr).trim()
+        );
+        return;
+    }
+    let Ok(form_html) = String::from_utf8(form.stdout) else {
+        let _ = std::fs::remove_file(&cookie);
+        s.notice = String::from("chess-results.com returned non-UTF-8 form HTML");
+        return;
+    };
+    let hidden = hidden_inputs(&form_html);
+    if !hidden.iter().any(|(name, _)| name == "__VIEWSTATE") {
+        let _ = std::fs::remove_file(&cookie);
+        s.notice = String::from("chess-results upload form did not contain ASP.NET view state");
+        return;
+    }
+    let mut args = vec![
+        "-sS".to_string(),
+        "-f".to_string(),
+        "-L".to_string(),
+        "-b".to_string(),
+        cookie_arg.clone(),
+        "-c".to_string(),
+        cookie_arg,
+    ];
+    for (name, value) in hidden {
+        args.push("-F".to_string());
+        args.push(format!("{name}={value}"));
+    }
+    args.push("-F".to_string());
+    args.push(format!("txt_File=@{};type=text/xml", path.display()));
+    args.push("-F".to_string());
+    args.push("cb_upload=Upload tournament".to_string());
+    args.push(url.to_string());
+    let output = Command::new("curl").args(&args).output();
+    let _ = std::fs::remove_file(&cookie);
+    match output {
+        Ok(output) if output.status.success() => {
+            s.notice = format!(
+                "Published {} to chess-results.com.",
+                path.file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default()
+            );
+        }
+        Ok(output) => {
+            s.notice = format!(
+                "chess-results.com publication failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        Err(error) => s.notice = format!("could not run curl: {error}"),
     }
 }

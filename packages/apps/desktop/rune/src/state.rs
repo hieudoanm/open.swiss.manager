@@ -137,7 +137,12 @@ pub struct State {
     /// Team match expanded for board-level result entry (board index in
     /// `boards`), with the entered per-board white points keyed by board.
     pub team_entry: Option<usize>,
-    pub team_board_results: std::collections::HashMap<u32, f64>,
+    pub team_board_results:
+        std::collections::HashMap<u32, (f64, swiss_core::types::GameResultKind)>,
+    /// Per-round lineup substitution: board number → overriding roster member
+    /// ids for (first team, second team). Absent entries use the roster's
+    /// board-order default.
+    pub team_subs: std::collections::HashMap<u32, (Option<String>, Option<String>)>,
     // Tournament information shown on report headers.
     pub info_city: TextEdit,
     pub info_federation: TextEdit,
@@ -213,6 +218,7 @@ impl State {
             roster_rating: TextEdit::default(),
             team_entry: None,
             team_board_results: std::collections::HashMap::new(),
+            team_subs: std::collections::HashMap::new(),
             keyboard_board: None,
             next_byes: Vec::new(),
             bye_points: 0.5,

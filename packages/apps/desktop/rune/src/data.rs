@@ -697,19 +697,25 @@ pub fn export_report(s: &mut State, kind: &str) {
 
 /// Fixed-width pairing sheet lines for one round — the layout Swiss-Manager
 /// prints for the hall: table, both players with ratings, result column.
-fn pairing_sheet_lines(s: &State, round: u32) -> Vec<String> {
+fn pairing_sheet_lines(s: &State, round: u32, results: bool) -> Vec<String> {
     use crate::pdf::{cell, rcell};
+    let title = if results { "results" } else { "pairings" };
     let mut lines = vec![
-        format!("{} — pairings round {}", s.tname, round),
+        format!("{} — {} round {}", s.tname, title, round),
         format!("{} boards", s.boards.len()),
         String::new(),
         format!(
-            "{} {} {} {} {}",
+            "{} {} {} {} {}{}",
             rcell("Tbl", 4),
             cell("White", 30),
             rcell("Rtg", 5),
             cell("Black", 30),
             rcell("Rtg", 5),
+            if results {
+                String::from("  Res.")
+            } else {
+                String::new()
+            },
         ),
     ];
     let rule = "-".repeat(78);
@@ -731,13 +737,29 @@ fn pairing_sheet_lines(s: &State, round: u32) -> Vec<String> {
             }
             None => (String::from("(bye)"), None),
         };
+        let result = if results {
+            format!(
+                "  {}",
+                cell(
+                    &board
+                        .result
+                        .as_deref()
+                        .map(crate::views::pairings::result_label)
+                        .unwrap_or_default(),
+                    4,
+                )
+            )
+        } else {
+            String::new()
+        };
         lines.push(format!(
-            "{} {} {} {} {}",
+            "{} {} {} {} {}{}",
             rcell(&(s.first_table + index as u32).to_string(), 4),
             cell(&board.white, 30),
             rcell(&white.map_or(String::new(), |r| r.to_string()), 5),
             cell(&black_name, 30),
             rcell(&black_rating.map_or(String::new(), |r| r.to_string()), 5),
+            result,
         ));
     }
     lines
@@ -793,8 +815,12 @@ fn standings_sheet_lines(s: &State) -> Vec<String> {
 /// so they always match what the arbiter sees on screen.
 pub fn export_pdf(s: &mut State, kind: &str) {
     let lines = match kind {
-        "pairings" => pairing_sheet_lines(s, s.active_round),
+        "pairings" => pairing_sheet_lines(s, s.active_round, false),
+        "results" => pairing_sheet_lines(s, s.active_round, true),
         "standings" => standings_sheet_lines(s),
+        "starting-rank" => player_list_lines(s, false),
+        "alphabetical" => player_list_lines(s, true),
+        "cross-table" => cross_table_lines(s),
         _ => return,
     };
     if s.tid == 0 {
@@ -815,7 +841,7 @@ pub fn export_pdf(s: &mut State, kind: &str) {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
-    let round = if kind == "pairings" {
+    let round = if kind == "pairings" || kind == "results" {
         format!("-r{}", s.active_round)
     } else {
         String::new()
@@ -1093,15 +1119,31 @@ pub fn open_team_entry(s: &mut State, board: usize) {
     if s.team_entry == Some(board) {
         s.team_entry = None;
         s.team_board_results.clear();
+        s.team_subs.clear();
     } else {
         s.team_entry = Some(board);
         s.team_board_results.clear();
+        s.team_subs.clear();
     }
 }
 
 /// Record one board's white-side points inside the open match sheet.
 pub fn enter_team_board(s: &mut State, board_number: u32, white_points: f64) {
-    s.team_board_results.insert(board_number, white_points);
+    s.team_board_results.insert(
+        board_number,
+        (white_points, swiss_core::types::GameResultKind::Played),
+    );
+}
+
+/// Record one board's forfeit — the white-side player wins or loses by
+/// default, stored with its kind so reports render +−/−+ correctly.
+pub fn enter_team_board_forfeit(s: &mut State, board_number: u32, white_wins: bool) {
+    let (points, kind) = if white_wins {
+        (1.0, swiss_core::types::GameResultKind::WhiteForfeitWin)
+    } else {
+        (0.0, swiss_core::types::GameResultKind::BlackForfeitWin)
+    };
+    s.team_board_results.insert(board_number, (points, kind));
 }
 
 /// The two teams of the open match with their board-ordered active rosters,
@@ -1140,14 +1182,14 @@ pub fn record_team_match(s: &mut State) {
     let Some((index, first_roster, second_roster)) = team_entry_lineup(s) else {
         return;
     };
-    let board_count = first_roster.len().max(second_roster.len()) as u32;
+    let board_count = sheet_board_count(s, first_roster.len(), second_roster.len());
     if board_count == 0 {
         s.notice = String::from("Both teams need a lineup before results can be entered.");
         return;
     }
     let mut boards = Vec::new();
     for number in 1..=board_count {
-        let Some(white_points) = s.team_board_results.get(&number).copied() else {
+        let Some((white_points, kind)) = s.team_board_results.get(&number).copied() else {
             s.notice = format!("Board {number} has no result yet — finish the sheet first.");
             return;
         };
@@ -1158,16 +1200,12 @@ pub fn record_team_match(s: &mut State) {
         };
         // Odd boards: the first team plays White; even boards it plays Black.
         let odd = number % 2 == 1;
+        let (first_member, second_member) =
+            board_assignment(s, &first_roster, &second_roster, number);
         let (white_member, black_member) = if odd {
-            (
-                first_roster.get((number - 1) as usize),
-                second_roster.get((number - 1) as usize),
-            )
+            (first_member, second_member)
         } else {
-            (
-                second_roster.get((number - 1) as usize),
-                first_roster.get((number - 1) as usize),
-            )
+            (second_member, first_member)
         };
         let (Some(white), Some(black)) = (white_member, black_member) else {
             s.notice = format!("Board {number} has no lineup member on one side.");
@@ -1181,7 +1219,7 @@ pub fn record_team_match(s: &mut State) {
             black_player_name: black.name.clone(),
             white_points,
             black_points,
-            kind: swiss_core::types::GameResultKind::Played,
+            kind,
             moves: None,
         });
     }
@@ -1217,9 +1255,247 @@ pub fn record_team_match(s: &mut State) {
             s.notice = String::new();
             s.team_entry = None;
             s.team_board_results.clear();
+            s.team_subs.clear();
             reload_boards(s);
             reload_standings(s);
         }
         Err(error) => s.notice = format!("Could not record the match: {error}"),
+    }
+}
+
+/// Fixed-width player list — the starting-rank or alphabetical wall printout
+/// posted before round 1.
+fn player_list_lines(s: &State, alphabetical: bool) -> Vec<String> {
+    use crate::pdf::{cell, rcell};
+    let mut players: Vec<_> = s.players.iter().collect();
+    if alphabetical {
+        players.sort_by_key(|p| p.name.to_lowercase());
+    } else {
+        players.sort_by_key(|p| p.seed.unwrap_or(i64::MAX));
+    }
+    let title = if alphabetical {
+        "alphabetical list"
+    } else {
+        "starting-rank list"
+    };
+    let mut lines = vec![
+        format!("{} — {}", s.tname, title),
+        format!("{} participants", players.len()),
+        String::new(),
+        format!(
+            "{} {} {} {} {}",
+            rcell("No", 4),
+            cell("Name", 32),
+            cell("Title", 6),
+            rcell("Rtg", 5),
+            cell("Fed", 4),
+        ),
+        "-".repeat(56),
+    ];
+    for (index, player) in players.iter().enumerate() {
+        let number = if alphabetical {
+            index as i64 + 1
+        } else {
+            player.seed.unwrap_or(index as i64 + 1)
+        };
+        lines.push(format!(
+            "{} {} {} {} {}",
+            rcell(&number.to_string(), 4),
+            cell(&player.name, 32),
+            cell(player.title.as_deref().unwrap_or(""), 6),
+            rcell(&player.rating.map_or(String::new(), |r| r.to_string()), 5),
+            cell(player.federation.as_deref().unwrap_or(""), 4),
+        ));
+    }
+    lines
+}
+
+/// Round-by-round cross table in compact arbiter notation — opponent start
+/// number, color, and the scored points per round.
+fn cross_table_lines(s: &State) -> Vec<String> {
+    use crate::pdf::{cell, rcell};
+    let Some(store) = &s.store else {
+        return Vec::new();
+    };
+    let players = store.tournament_players(s.tid).unwrap_or_default();
+    let rounds = players
+        .iter()
+        .flat_map(|p| p.games.iter().map(|g| g.round))
+        .max()
+        .unwrap_or(0);
+    if rounds == 0 {
+        return vec![format!("{} — no rounds played yet", s.tname)];
+    }
+    let mut head = format!("{} {}", rcell("Rk", 4), cell("Player", 28));
+    for round in 1..=rounds {
+        head.push_str(&format!(" {}", rcell(&format!("R{round}"), 6)));
+    }
+    head.push_str(&format!(" {}", rcell("Pts", 5)));
+    let mut lines = vec![
+        format!("{} — cross table", s.tname),
+        String::new(),
+        head,
+        "-".repeat(78),
+    ];
+    // Rows follow the live standings order — the same ranking the arbiter
+    // sees in the standings grid.
+    let by_name: std::collections::HashMap<_, _> =
+        players.iter().map(|p| (p.player.name.clone(), p)).collect();
+    for (index, standing) in s.standings.iter().enumerate() {
+        let Some(player) = by_name.get(&standing.player.name) else {
+            continue;
+        };
+        let mut row = format!(
+            "{} {}",
+            rcell(&(index + 1).to_string(), 4),
+            cell(&player.player.name, 28)
+        );
+        for round in 1..=rounds {
+            let cell_text = player
+                .games
+                .iter()
+                .find(|g| g.round == round)
+                .map(|game| {
+                    let pts = if game.points.fract() == 0.0 {
+                        format!("{}", game.points as i64)
+                    } else {
+                        format!("{}", game.points)
+                    };
+                    if game.opponent_id < 0 {
+                        format!("b{}", pts)
+                    } else {
+                        let color = match game.color {
+                            swiss_core::types::Color::White => "w",
+                            _ => "b",
+                        };
+                        let opponent_seed = players
+                            .iter()
+                            .find(|p| p.player.id == game.opponent_id)
+                            .and_then(|p| p.player.seed)
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| String::from("?"));
+                        format!("{}{}{}", opponent_seed, color, pts)
+                    }
+                })
+                .unwrap_or_default();
+            row.push_str(&format!(" {}", rcell(&cell_text, 6)));
+        }
+        let pts = if standing.points.fract() == 0.0 {
+            format!("{}", standing.points as i64)
+        } else {
+            format!("{:.1}", standing.points)
+        };
+        row.push_str(&format!(" {}", rcell(&pts, 5)));
+        lines.push(row);
+    }
+    lines
+}
+
+/// The boards in one match sheet: the tournament's configured lineup size
+/// when set, otherwise the largest roster — reserves beyond the configured
+/// count are substitutes, not extra boards.
+pub fn sheet_board_count(s: &State, first_len: usize, second_len: usize) -> u32 {
+    s.store
+        .as_ref()
+        .and_then(|store| store.tournament_meta(s.tid).ok())
+        .and_then(|meta| meta.admin.board_count)
+        .unwrap_or(first_len.max(second_len) as u32)
+}
+
+/// Resolve the lineup member each team fields on one board, applying any
+/// per-round substitution override. Returns (first-team member, second-team
+/// member) as cloned roster entries so view and recording share one truth.
+pub fn board_assignment(
+    s: &State,
+    first_roster: &[swiss_core::types::TeamPlayer],
+    second_roster: &[swiss_core::types::TeamPlayer],
+    board: u32,
+) -> (
+    Option<swiss_core::types::TeamPlayer>,
+    Option<swiss_core::types::TeamPlayer>,
+) {
+    let position = (board - 1) as usize;
+    let overrides = s.team_subs.get(&board);
+    let pick = |roster: &[swiss_core::types::TeamPlayer], override_id: Option<&String>| {
+        if let Some(id) = override_id {
+            roster.iter().find(|m| &m.id == id).cloned()
+        } else {
+            roster.get(position).cloned()
+        }
+    };
+    (
+        pick(first_roster, overrides.and_then(|o| o.0.as_ref())),
+        pick(second_roster, overrides.and_then(|o| o.1.as_ref())),
+    )
+}
+
+/// Cycle one side of one board to the next eligible roster member — the
+/// per-round substitution arbiters record when a team fields a reserve.
+/// Members already assigned elsewhere in the sheet are skipped; cycling back
+/// to the board-order default clears the override.
+pub fn cycle_substitute(s: &mut State, board: u32, first_team: bool) {
+    let Some((_index, first_roster, second_roster)) = team_entry_lineup(s) else {
+        return;
+    };
+    let roster = if first_team {
+        &first_roster
+    } else {
+        &second_roster
+    };
+    if roster.len() < 2 {
+        return;
+    }
+    let position = (board - 1) as usize;
+    let default_id = roster.get(position).map(|m| m.id.clone());
+    let current = board_assignment(s, &first_roster, &second_roster, board);
+    let current_id = if first_team {
+        current.0.map(|m| m.id)
+    } else {
+        current.1.map(|m| m.id)
+    };
+    // Members fielded on other boards of this sheet are ineligible.
+    let board_count = sheet_board_count(s, first_roster.len(), second_roster.len());
+    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for other in 1..=board_count {
+        if other == board {
+            continue;
+        }
+        let assignment = board_assignment(s, &first_roster, &second_roster, other);
+        let member = if first_team {
+            assignment.0
+        } else {
+            assignment.1
+        };
+        if let Some(member) = member {
+            used.insert(member.id);
+        }
+    }
+    // Walk the roster cyclically from the current member to the next one not
+    // used elsewhere in the sheet.
+    let start = current_id
+        .as_ref()
+        .and_then(|id| roster.iter().position(|m| &m.id == id))
+        .unwrap_or(position);
+    let mut next_id = None;
+    for step in 1..=roster.len() {
+        let candidate = &roster[(start + step) % roster.len()];
+        if !used.contains(&candidate.id) {
+            next_id = Some(candidate.id.clone());
+            break;
+        }
+    }
+    // Landing back on the default means the sheet uses the plain roster
+    // order again — no override needed.
+    let override_id = if next_id == default_id { None } else { next_id };
+    let mut entry = s.team_subs.get(&board).cloned().unwrap_or((None, None));
+    if first_team {
+        entry.0 = override_id;
+    } else {
+        entry.1 = override_id;
+    }
+    if entry.0.is_none() && entry.1.is_none() {
+        s.team_subs.remove(&board);
+    } else {
+        s.team_subs.insert(board, entry);
     }
 }

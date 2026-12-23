@@ -154,7 +154,7 @@ fn round_strip(s: &State, k: &Kit) -> El {
 /// colors of team chess — the aggregate-white team has White on odd boards.
 fn team_entry_panel(s: &State, k: &Kit) -> Option<El> {
     let (_index, first_roster, second_roster) = data::team_entry_lineup(s)?;
-    let board_count = first_roster.len().max(second_roster.len()) as u32;
+    let board_count = data::sheet_board_count(s, first_roster.len(), second_roster.len());
     if board_count == 0 {
         return None;
     }
@@ -163,23 +163,27 @@ fn team_entry_panel(s: &State, k: &Kit) -> Option<El> {
         &[
             (W::Fixed(40.0), "Bd.", Align::End),
             (W::Flex(3.0), "White", Align::Start),
-            (W::Fixed(196.0), "Board result", Align::Center),
+            (W::Fixed(256.0), "Board result", Align::Center),
             (W::Flex(3.0), "Black", Align::Start),
         ],
         k,
     );
     let mut rows = Vec::new();
     for number in 1..=board_count {
-        let position = (number - 1) as usize;
         let odd = number % 2 == 1;
+        let (first_member, second_member) =
+            data::board_assignment(s, &first_roster, &second_roster, number);
         let (white_member, black_member) = if odd {
-            (first_roster.get(position), second_roster.get(position))
+            (first_member.as_ref(), second_member.as_ref())
         } else {
-            (second_roster.get(position), first_roster.get(position))
+            (second_member.as_ref(), first_member.as_ref())
         };
         let current = s.team_board_results.get(&number).copied();
         let button = |label: &str, points: f64, k: &Kit| {
-            let selected = current.is_some_and(|p| (p - points).abs() < f64::EPSILON);
+            let selected = current.is_some_and(|(p, kind)| {
+                (p - points).abs() < f64::EPSILON
+                    && kind == swiss_core::types::GameResultKind::Played
+            });
             Button::new(label)
                 .variant(if selected {
                     ButtonVariant::Submit
@@ -195,26 +199,80 @@ fn team_entry_panel(s: &State, k: &Kit) -> Option<El> {
         rows.push(body_row(
             vec![
                 cell_num(number.to_string(), W::Fixed(40.0), k),
-                cell_text(
-                    white_member.map(|m| m.name.as_str()).unwrap_or("—"),
+                cell_el(
                     W::Flex(3.0),
-                    Align::Start,
-                    k,
+                    row()
+                        .gap(4.0)
+                        .child(text(white_member.map(|m| m.name.as_str()).unwrap_or("—")))
+                        .child(
+                            Button::new("⇄")
+                                .variant(ButtonVariant::Ghost)
+                                .control_size(ControlSize::Small)
+                                .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                                    // On odd boards the white side is the first team.
+                                    data::cycle_substitute(s, number, odd);
+                                })
+                                .build(k),
+                        ),
                 ),
                 cell_el(
-                    W::Fixed(196.0),
+                    W::Fixed(256.0),
                     row()
                         .gap(4.0)
                         .center()
                         .child(button("1:0", 1.0, k))
                         .child(button("½:½", 0.5, k))
-                        .child(button("0:1", 0.0, k)),
+                        .child(button("0:1", 0.0, k))
+                        .child(
+                            Button::new("+−")
+                                .variant(
+                                    if current.is_some_and(|(_, kind)| {
+                                        kind == swiss_core::types::GameResultKind::WhiteForfeitWin
+                                    }) {
+                                        ButtonVariant::Submit
+                                    } else {
+                                        ButtonVariant::Outline
+                                    },
+                                )
+                                .control_size(ControlSize::Small)
+                                .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                                    data::enter_team_board_forfeit(s, number, true);
+                                })
+                                .build(k),
+                        )
+                        .child(
+                            Button::new("−+")
+                                .variant(
+                                    if current.is_some_and(|(_, kind)| {
+                                        kind == swiss_core::types::GameResultKind::BlackForfeitWin
+                                    }) {
+                                        ButtonVariant::Submit
+                                    } else {
+                                        ButtonVariant::Outline
+                                    },
+                                )
+                                .control_size(ControlSize::Small)
+                                .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                                    data::enter_team_board_forfeit(s, number, false);
+                                })
+                                .build(k),
+                        ),
                 ),
-                cell_text(
-                    black_member.map(|m| m.name.as_str()).unwrap_or("—"),
+                cell_el(
                     W::Flex(3.0),
-                    Align::Start,
-                    k,
+                    row()
+                        .gap(4.0)
+                        .child(text(black_member.map(|m| m.name.as_str()).unwrap_or("—")))
+                        .child(
+                            Button::new("⇄")
+                                .variant(ButtonVariant::Ghost)
+                                .control_size(ControlSize::Small)
+                                .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                                    // On odd boards the black side is the second team.
+                                    data::cycle_substitute(s, number, !odd);
+                                })
+                                .build(k),
+                        ),
                 ),
             ],
             number as usize,
@@ -229,9 +287,13 @@ fn team_entry_panel(s: &State, k: &Kit) -> Option<El> {
             .w_full()
             .gap(6.0)
             .child(
-                text("Match sheet — enter every board, then record the match")
-                    .font(k.ty.small_medium)
-                    .color(k.c.text_muted),
+                text(if s.team_subs.is_empty() {
+                    String::from("Match sheet — enter every board, then record the match")
+                } else {
+                    String::from("Match sheet — lineup substituted this round (⇄ cycles reserves)")
+                })
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted),
             )
             .child(sheet(head, rows, k))
             .child(

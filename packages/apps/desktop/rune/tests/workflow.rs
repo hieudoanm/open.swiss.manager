@@ -669,3 +669,177 @@ fn chess_results_config_roundtrips_and_upload_validates() {
     data::upload_round_to_chess_results(&mut s);
     assert!(s.notice.contains("security id"), "notice: {}", s.notice);
 }
+
+#[test]
+fn team_sheet_forfeits_record_with_kind() {
+    let mut s = team_tournament();
+    data::pair_round(&mut s);
+    data::open_team_entry(&mut s, 0);
+    data::enter_team_board(&mut s, 1, 0.5);
+    data::enter_team_board_forfeit(&mut s, 2, true);
+    data::record_team_match(&mut s);
+    assert!(s.notice.is_empty(), "notice: {}", s.notice);
+
+    let first_name = s.boards[0].white.clone();
+    let players = s
+        .store
+        .as_ref()
+        .unwrap()
+        .tournament_players(s.tid)
+        .expect("players");
+    let first = players
+        .iter()
+        .find(|p| p.player.name == first_name)
+        .expect("team");
+    let sheet = &first.games[0].board_games;
+    assert_eq!(
+        sheet[1].kind,
+        swiss_core::types::GameResultKind::WhiteForfeitWin
+    );
+}
+
+fn team_tournament_with_reserve() -> State {
+    let mut s = team_tournament();
+    // Give the first team a third roster member — the reserve.
+    let team_id = s.players[0].id;
+    data::open_roster(&mut s, team_id);
+    // Rated between the two starters so fielding him on board 1 keeps the
+    // lineup rating-ordered — the core rejects out-of-order lineups.
+    s.roster_name.text = format!("{} reserve", s.players[0].name);
+    s.roster_rating.text = String::from("2450");
+    data::add_roster_member(&mut s);
+    s
+}
+
+#[test]
+fn lineup_substitution_cycles_reserves_into_the_sheet() {
+    let mut s = team_tournament_with_reserve();
+    data::pair_round(&mut s);
+    data::open_team_entry(&mut s, 0);
+    let (_, first_roster, second_roster) = data::team_entry_lineup(&s).expect("lineup");
+    assert_eq!(first_roster.len(), 3, "two starters plus the reserve");
+
+    // Board 1 of the first team starts with the roster default; one cycle
+    // fields the next member, another the reserve.
+    let default_id = first_roster[0].id.clone();
+    let (first_member, _) = data::board_assignment(&s, &first_roster, &second_roster, 1);
+    assert_eq!(
+        first_member.as_ref().map(|m| m.id.clone()),
+        Some(default_id.clone())
+    );
+
+    data::cycle_substitute(&mut s, 1, true);
+    let (first_member, _) = data::board_assignment(&s, &first_roster, &second_roster, 1);
+    let sub1 = first_member.as_ref().map(|m| m.id.clone());
+    assert!(
+        sub1.is_some() && sub1 != Some(default_id.clone()),
+        "cycled away from default"
+    );
+
+    // Keep cycling — it must eventually return to the board-order default
+    // and clear the override.
+    let mut returned = false;
+    for _ in 0..6 {
+        data::cycle_substitute(&mut s, 1, true);
+        let (first_member, _) = data::board_assignment(&s, &first_roster, &second_roster, 1);
+        if first_member.as_ref().map(|m| m.id.clone()) == Some(default_id.clone()) {
+            returned = true;
+            break;
+        }
+    }
+    assert!(returned, "cycling wraps back to the default lineup");
+
+    // A substituted sheet records with the substitute's ids.
+    data::cycle_substitute(&mut s, 1, true);
+    let (subbed, _) = data::board_assignment(&s, &first_roster, &second_roster, 1);
+    let subbed_id = subbed.as_ref().map(|m| m.id.clone()).unwrap();
+    assert_ne!(subbed_id, default_id);
+    data::enter_team_board(&mut s, 1, 1.0);
+    data::enter_team_board(&mut s, 2, 1.0);
+    data::record_team_match(&mut s);
+    assert!(s.notice.is_empty(), "notice: {}", s.notice);
+    let first_name = s.boards[0].white.clone();
+    let players = s
+        .store
+        .as_ref()
+        .unwrap()
+        .tournament_players(s.tid)
+        .expect("players");
+    let first = players
+        .iter()
+        .find(|p| p.player.name == first_name)
+        .expect("team");
+    let sheet = &first.games[0].board_games;
+    // The substitute played — on board 1 the first team holds White.
+    assert!(
+        sheet
+            .iter()
+            .any(|b| b.white_player_id == subbed_id || b.black_player_id == subbed_id),
+        "substitute appears in the recorded sheet"
+    );
+}
+
+#[test]
+fn substitution_never_fields_one_member_twice() {
+    let mut s = team_tournament();
+    data::pair_round(&mut s);
+    data::open_team_entry(&mut s, 0);
+    let (_, first_roster, second_roster) = data::team_entry_lineup(&s).expect("lineup");
+    // With only two members per team, cycling board 1 would field the member
+    // already playing board 2 — the cycle skips them and wraps back to the
+    // default, so the assignment stays legal.
+    data::cycle_substitute(&mut s, 1, true);
+    let (first_member, _) = data::board_assignment(&s, &first_roster, &second_roster, 1);
+    let board2 = data::board_assignment(&s, &first_roster, &second_roster, 2).0;
+    assert_ne!(
+        first_member.as_ref().map(|m| m.id.clone()),
+        board2.as_ref().map(|m| m.id.clone()),
+        "one member never fields two boards"
+    );
+}
+
+#[test]
+fn pdf_player_lists_and_cross_table_export() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Lists Open");
+    data::create_tournament(&mut s);
+    for (name, rating) in [
+        ("Zulu", "2400"),
+        ("Alpha", "2600"),
+        ("Mike", "2500"),
+        ("Beta", "2300"),
+    ] {
+        s.player_name.text = name.to_string();
+        s.player_rating.text = rating.to_string();
+        data::add_player(&mut s);
+    }
+    data::pair_round(&mut s);
+    data::enter_result(&mut s, 0, 1.0);
+
+    for kind in ["results", "starting-rank", "alphabetical", "cross-table"] {
+        data::export_pdf(&mut s, kind);
+        assert!(s.notice.contains("Exported"), "{kind}: {}", s.notice);
+        let path = s
+            .notice
+            .strip_prefix("Exported ")
+            .expect("path")
+            .to_string();
+        let bytes = std::fs::read(&path).expect("pdf");
+        assert!(bytes.starts_with(b"%PDF-1.4"), "{kind} is a pdf");
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("Alpha"), "{kind} lists the players");
+    }
+
+    // Alphabetical order differs from seed order — Alpha first alphabetically.
+    data::export_pdf(&mut s, "alphabetical");
+    let path = s
+        .notice
+        .strip_prefix("Exported ")
+        .expect("path")
+        .to_string();
+    let bytes = std::fs::read(&path).expect("pdf");
+    let text = String::from_utf8_lossy(&bytes);
+    let alpha = text.find("Alpha").expect("alpha present");
+    let zulu = text.find("Zulu").expect("zulu present");
+    assert!(alpha < zulu, "alphabetical ordering");
+}

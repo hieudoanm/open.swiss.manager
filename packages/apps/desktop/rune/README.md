@@ -37,10 +37,13 @@ Rust binary, built with [Rune](https://github.com/anomalyco/rune) +
   (add/remove/reorder members in the players list); match results are
   entered board by board on the match sheet with alternating colors, and
   the core validates lineups, board order, and the aggregate before
-  anything is persisted
-- **Print sheets (PDF)** — pairing and standings sheets export as
-  fixed-width PDF printouts in the Swiss-Manager layout, written next to
-  the other exports
+  anything is persisted. Reserves cycle into the per-round lineup with the
+  `⇄` buttons (rating-ordered lineups are enforced), and boards record
+  forfeits with the `+−`/`−+` buttons
+- **Print sheets (PDF)** — pairings, round results, standings,
+  starting-rank and alphabetical lists, and the round-by-round cross table
+  export as fixed-width PDF printouts in the Swiss-Manager layout, written
+  next to the other exports
 - **chess-results.com upload** — per-tournament tournament number and
   security id plus one-click live upload of the active round's results;
   players carry their chess-results Uid through the CR-Uid column

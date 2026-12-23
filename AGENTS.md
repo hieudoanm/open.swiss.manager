@@ -20,6 +20,11 @@ Next.js landing site.
 - `packages/apps/desktop/tauri` (`swiss-manager-desktop`) — Tauri 2 + Next.js 16 static
   export; SQLite via `tauri-plugin-sql` (IndexedDB fallback in browser dev);
   `src-tauri/` Rust shell builds separately (own AGENTS.md)
+- `packages/apps/desktop/rune` (`swiss-manager-rune`) — native Rust desktop
+  app (Rune + rune-kit, no webview): the swiss-manager.at workflow — dense
+  grids, keyboard-first result entry — as a single binary over `swiss-core`;
+  standalone crate outside the workspace with its own committed `Cargo.lock`
+  (own AGENTS.md)
 - `packages/landing` (`swiss-manager-landing`) — Next.js 16 static-export site
   → GitHub Pages at `https://hieudoanm.github.io/open.swiss.manager/`
   (`basePath: "/open.swiss.manager"`)
@@ -40,6 +45,10 @@ cd packages/landing && pnpm lint && pnpm typecheck && pnpm build
 - Rust 2021 edition; workspace members live in `crates/`.
 - `packages/apps/desktop/tauri/src-tauri` is excluded from the workspace and builds
   separately.
+- `packages/apps/desktop/rune` is likewise excluded: Rune is pinned by git
+  revision and workspace-wide CI must stay free of the framework build.
+  Validate it in place with `cargo test` / `cargo clippy --all-targets --
+-D warnings` from its own directory.
 - CLI data lives in a SQLite file (`--db`, default `swiss-manager.db`).
 - Desktop talks to SQLite through `tauri-plugin-sql` from `src/lib/db.ts`;
   the exported `db` API is the only persistence surface — keep it stable.

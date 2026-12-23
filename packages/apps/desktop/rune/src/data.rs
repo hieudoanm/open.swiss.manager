@@ -1,0 +1,297 @@
+//! Persistence and snapshot loading over `swiss_core::db::Store`. Everything
+//! here runs on the UI thread inside event handlers; the queries are tiny and
+//! SQLite is local, so no worker thread is needed.
+
+use swiss_core::db::Store;
+use swiss_core::types::Format;
+
+use crate::state::{Board, State, Tab, TournamentRow};
+
+fn db_dir() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from)?;
+    #[cfg(target_os = "macos")]
+    {
+        Some(home.join("Library/Application Support/OpenSwissManager"))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let base = std::env::var_os("APPDATA")
+            .map(std::path::PathBuf::from)
+            .unwrap_or(home);
+        Some(base.join("OpenSwissManager"))
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        let base = std::env::var_os("XDG_DATA_HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| home.join(".local/share"));
+        Some(base.join("openswissmanager"))
+    }
+}
+
+pub fn open_store() -> Result<Store, String> {
+    let dir = db_dir().ok_or_else(|| String::from("cannot locate a home directory"))?;
+    if let Err(error) = std::fs::create_dir_all(&dir) {
+        return Err(format!("cannot create {}: {error}", dir.display()));
+    }
+    let path = dir.join("swiss-manager.db");
+    Store::open(path.to_str().unwrap_or_default())
+        .map_err(|error| format!("cannot open {}: {error}", path.display()))
+}
+
+pub fn reload_tournaments(s: &mut State) {
+    let Some(store) = &s.store else { return };
+    let Ok(rows) = store.tournaments() else {
+        return;
+    };
+    s.tournaments = rows
+        .into_iter()
+        .map(|(id, name, format, rounds, current_round)| {
+            let players = store.players(id).map(|p| p.len()).unwrap_or(0);
+            TournamentRow {
+                id,
+                name,
+                format,
+                rounds,
+                current_round,
+                players,
+            }
+        })
+        .collect();
+}
+
+pub fn reload_players(s: &mut State) {
+    if let Some(store) = &s.store {
+        s.players = store.players(s.tid).unwrap_or_default();
+    }
+}
+
+pub fn reload_boards(s: &mut State) {
+    if let Some(store) = &s.store {
+        s.boards = store
+            .round_pairings(s.tid, s.active_round)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(white, black, result)| Board {
+                white,
+                black,
+                result,
+            })
+            .collect();
+    }
+    if s.keyboard_board.is_none() {
+        s.keyboard_board = s
+            .boards
+            .iter()
+            .position(|board| !board.finished() && board.black.is_some());
+    }
+}
+
+pub fn reload_standings(s: &mut State) {
+    if let Some(store) = &s.store {
+        s.standings = store.standings(s.tid).unwrap_or_default();
+    }
+}
+
+pub fn reload_workspace(s: &mut State) {
+    if let Some(store) = &s.store {
+        if let Ok((name, format, rounds, current)) = store.tournament(s.tid) {
+            s.tname = name;
+            s.tformat = format;
+            s.total_rounds = rounds;
+            s.current_round = current;
+        }
+    }
+    reload_players(s);
+    reload_boards(s);
+    reload_standings(s);
+}
+
+pub fn open_tournament(s: &mut State, id: i64) {
+    s.tid = id;
+    s.screen = crate::state::Screen::Workspace;
+    s.keyboard_board = None;
+    reload_workspace(s);
+    // Pairings when play has started, players list while setting up —
+    // the same default the original Swiss-Manager workflow implies.
+    s.tab = if s.current_round > 0 {
+        Tab::Pairings
+    } else {
+        Tab::Players
+    };
+    s.active_round = s.current_round.max(1);
+    reload_boards(s);
+}
+
+pub fn close_tournament(s: &mut State) {
+    s.screen = crate::state::Screen::List;
+    reload_tournaments(s);
+}
+
+pub fn create_tournament(s: &mut State) {
+    let name = s.new_name.text.trim().to_string();
+    if name.is_empty() {
+        s.notice = String::from("Tournament name is required");
+        return;
+    }
+    let rounds: u32 = s.new_rounds.text.trim().parse().unwrap_or(7).max(1);
+    let format = match s.new_format {
+        1 => Format::RoundRobin,
+        2 => Format::SingleElimination,
+        3 => Format::DoubleRoundRobin,
+        _ => Format::Swiss,
+    };
+    let Some(store) = &s.store else { return };
+    match store.create_tournament(&name, format, rounds, 1, false, 1) {
+        Ok(id) => {
+            s.new_name.text.clear();
+            s.create_open = false;
+            s.notice = String::new();
+            open_tournament(s, id);
+        }
+        Err(error) => s.notice = format!("Could not create tournament: {error}"),
+    }
+}
+
+pub fn add_player(s: &mut State) {
+    let name = s.player_name.text.trim().to_string();
+    if name.is_empty() {
+        s.notice = String::from("Player name is required");
+        return;
+    }
+    let title = non_empty(&s.player_title.text);
+    let fed = non_empty(&s.player_fed.text);
+    let rating: Option<i64> = s.player_rating.text.trim().parse().ok();
+    let seed = s.players.len() as i64 + 1;
+    let Some(store) = &s.store else { return };
+    match store.add_player_details(
+        s.tid,
+        &name,
+        title.as_deref(),
+        rating,
+        None,
+        Some(seed),
+        None,
+        fed.as_deref(),
+        None,
+        None,
+        None,
+        None,
+        None,
+    ) {
+        Ok(_) => {
+            s.player_name.text.clear();
+            s.player_rating.text.clear();
+            s.player_title.text.clear();
+            s.player_fed.text.clear();
+            s.notice = String::new();
+            reload_players(s);
+        }
+        Err(error) => s.notice = format!("Could not add player: {error}"),
+    }
+}
+
+pub fn withdraw_player(s: &mut State, name: &str) {
+    if let Some(store) = &s.store {
+        match store.exclude_player(s.tid, name, None) {
+            Ok(()) => {
+                reload_players(s);
+                reload_standings(s);
+            }
+            Err(error) => s.notice = format!("Could not withdraw player: {error}"),
+        }
+    }
+}
+
+pub fn reenter_player(s: &mut State, name: &str) {
+    if let Some(store) = &s.store {
+        match store.continue_player(s.tid, name) {
+            Ok(()) => reload_players(s),
+            Err(error) => s.notice = format!("Could not re-enter player: {error}"),
+        }
+    }
+}
+
+/// Pair the round shown in the pairings view (or the next unpaired round).
+pub fn pair_round(s: &mut State) {
+    let round = s.current_round + 1;
+    let Some(store) = &s.store else { return };
+    match store.pair_round(s.tid, round) {
+        Ok(_) => {
+            s.notice = String::new();
+            s.current_round = round;
+            s.active_round = round;
+            s.keyboard_board = None;
+            reload_boards(s);
+            reload_standings(s);
+        }
+        Err(error) => s.notice = format!("Could not pair round {round}: {error}"),
+    }
+}
+
+pub fn set_active_round(s: &mut State, round: u32) {
+    s.active_round = round;
+    s.keyboard_board = None;
+    reload_boards(s);
+}
+
+/// Record a result on a board from the white player's perspective:
+/// 1.0 white wins, 0.5 draw, 0.0 black wins.
+pub fn enter_result(s: &mut State, board: usize, score: f64) {
+    let Some(row) = s.boards.get(board) else {
+        return;
+    };
+    if row.finished() {
+        return;
+    }
+    let Some(black) = &row.black else { return };
+    let white = row.white.clone();
+    let black = black.clone();
+    let round = s.active_round;
+    let Some(store) = &s.store else { return };
+    match store.record_result(s.tid, round, &white, &black, score) {
+        Ok(()) => {
+            s.notice = String::new();
+            reload_boards(s);
+            reload_standings(s);
+            advance_keyboard(s, board);
+        }
+        Err(error) => s.notice = format!("Could not record result: {error}"),
+    }
+}
+
+/// Move the keyboard entry cursor to the next unfinished board after `after`.
+fn advance_keyboard(s: &mut State, after: usize) {
+    let count = s.boards.len();
+    if count == 0 {
+        s.keyboard_board = None;
+        return;
+    }
+    for step in 1..=count {
+        let index = (after + step) % count;
+        let board = &s.boards[index];
+        if !board.finished() && board.black.is_some() {
+            s.keyboard_board = Some(index);
+            return;
+        }
+    }
+    s.keyboard_board = None;
+}
+
+pub fn move_keyboard(s: &mut State, step: i64) {
+    let count = s.boards.len() as i64;
+    if count == 0 {
+        return;
+    }
+    let current = s.keyboard_board.unwrap_or(0) as i64;
+    s.keyboard_board = Some(((current + step).rem_euclid(count)) as usize);
+}
+
+fn non_empty(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}

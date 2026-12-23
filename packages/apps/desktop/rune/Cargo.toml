@@ -1,0 +1,19 @@
+[package]
+name = "swiss-manager-rune"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+description = "OpenSwissManager native desktop app built with the Rune UI framework — swiss-manager.at workflow"
+
+[[bin]]
+name = "swiss-manager-rune"
+path = "src/main.rs"
+
+[lib]
+name = "swiss_manager_rune"
+path = "src/lib.rs"
+
+[dependencies]
+swiss-core = { path = "../../../../crates/swiss-core" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084", default-features = false, features = ["shell-layout", "table"] }

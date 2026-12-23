@@ -6,7 +6,13 @@ members = [
   "crates/swiss-tui",
   "crates/swiss-wasm",
 ]
-exclude = ["packages/apps/desktop/tauri/src-tauri"]
+exclude = [
+  "packages/apps/desktop/tauri/src-tauri",
+  # Standalone crate: Rune is pinned by git revision and the app keeps its
+  # own committed Cargo.lock (same convention as open.deck). Workspace-wide
+  # CI must stay free of the framework build.
+  "packages/apps/desktop/rune",
+]
 
 [workspace.package]
 version = "0.0.1"

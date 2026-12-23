@@ -1,0 +1,169 @@
+//! The pairings grid with keyboard-first result entry — the heart of the
+//! original Swiss-Manager workflow. Focus sits on the next unfinished board;
+//! 1 = white wins, 0 = black wins, 5 or D = draw; the arrow keys move
+//! between boards and entry auto-advances.
+
+use rune::{el, row, text, Align, El};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+
+use super::{
+    body_row, cell_el, cell_num, cell_text, empty_hint, head_row, notice_line, page, sheet, W,
+};
+use crate::data;
+use crate::state::State;
+
+/// Normalize the stored result token into the classic `1:0` / `½:½` display.
+pub fn result_label(result: &str) -> String {
+    match result {
+        "1-0" | "1:0" => String::from("1:0"),
+        "0-1" | "0:1" => String::from("0:1"),
+        "1/2-1/2" | "½-½" | "½:½" => String::from("½:½"),
+        "+-" | "+:-" => String::from("+ −"),
+        "-+" | "-:+" => String::from("− +"),
+        "--" | "-:-" => String::from("− −"),
+        other => other.to_string(),
+    }
+}
+
+fn result_buttons(board: usize, k: &Kit) -> El {
+    row().gap(4.0).center().children([
+        Button::new("1:0")
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                data::enter_result(s, board, 1.0);
+            })
+            .build(k),
+        Button::new("½:½")
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                data::enter_result(s, board, 0.5);
+            })
+            .build(k),
+        Button::new("0:1")
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                data::enter_result(s, board, 0.0);
+            })
+            .build(k),
+    ])
+}
+
+fn round_strip(s: &State, k: &Kit) -> El {
+    let mut strip = row()
+        .items_center()
+        .gap(4.0)
+        .child(text("Round").font(k.ty.small).color(k.c.text_muted));
+    let mut buttons = Vec::new();
+    let last = s.current_round.max(1);
+    for round in 1..=last {
+        let selected = round == s.active_round;
+        buttons.push(
+            Button::new(round.to_string())
+                .variant(if selected {
+                    ButtonVariant::Submit
+                } else {
+                    ButtonVariant::Outline
+                })
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                    data::set_active_round(s, round);
+                })
+                .build(k),
+        );
+    }
+    strip = strip.children(buttons);
+
+    let finished_round = !s.boards.is_empty()
+        && s.boards
+            .iter()
+            .all(|board| board.finished() || board.black.is_none());
+    let can_pair =
+        s.active_round == s.current_round && s.current_round < s.total_rounds && finished_round;
+    let label = format!("Pair round {}", s.current_round + 1);
+
+    row()
+        .w_full()
+        .items_center()
+        .child(strip)
+        .child(el().grow(1.0))
+        .child(
+            Button::new(label)
+                .variant(ButtonVariant::Submit)
+                .control_size(ControlSize::Small)
+                .disabled(!can_pair && s.current_round > 0)
+                .on_press(|s: &mut State, _: &mut rune::Tx| data::pair_round(s))
+                .build(k),
+        )
+}
+
+pub fn view(s: &State, k: &Kit) -> El {
+    let mut children = Vec::new();
+    children.push(round_strip(s, k));
+    children.push(notice_line(&s.notice, k));
+
+    let head = head_row(
+        &[
+            (W::Fixed(36.0), "Bo.", Align::End),
+            (W::Flex(3.0), "White", Align::Start),
+            (W::Fixed(150.0), "Result", Align::Center),
+            (W::Flex(3.0), "Black", Align::Start),
+        ],
+        k,
+    );
+
+    let mut rows = Vec::new();
+    for (index, board) in s.boards.iter().enumerate() {
+        let active = s.keyboard_board == Some(index);
+        let result_cell = if let Some(result) = &board.result {
+            cell_el(
+                W::Fixed(150.0),
+                row().center().child(
+                    text(result_label(result))
+                        .font(k.ty.mono)
+                        .color(k.c.text_base),
+                ),
+            )
+        } else if board.black.is_some() {
+            cell_el(W::Fixed(150.0), result_buttons(index, k))
+        } else {
+            cell_el(
+                W::Fixed(150.0),
+                row()
+                    .center()
+                    .child(text("bye").font(k.ty.small).color(crate::theme::success())),
+            )
+        };
+        let black_name = board.black.clone().unwrap_or_else(|| String::from("—"));
+        rows.push(body_row(
+            vec![
+                cell_num((index + 1).to_string(), W::Fixed(36.0), k),
+                cell_text(&*board.white, W::Flex(3.0), Align::Start, k),
+                result_cell,
+                cell_text(black_name, W::Flex(3.0), Align::Start, k),
+            ],
+            index,
+            active,
+            k,
+        ));
+    }
+    if rows.is_empty() {
+        rows.push(empty_hint(
+            if s.players.len() < 2 {
+                "Add at least two players, then pair round 1."
+            } else {
+                "No pairings yet — press the pair button for the next round."
+            },
+            k,
+        ));
+    }
+
+    children.push(sheet(head, rows, k));
+    children.push(
+        row().w_full().child(
+            text("Keyboard: ↑/↓ select board · 1 white wins · 0 black wins · 5/D draw")
+                .font(k.ty.caption())
+                .color(k.c.text_faint),
+        ),
+    );
+    page(k, children)
+}

@@ -1233,6 +1233,42 @@ impl Store {
         )
     }
 
+    /// Swap the colors of an unplayed pairing. Color-allocation corrections
+    /// are only meaningful before a result exists — afterwards the recorded
+    /// outcome is bound to the colors it was played with.
+    pub fn swap_colors(&self, tid: i64, round: u32, white: &str, black: &str) -> Result<()> {
+        let wid = self.player_id(tid, white)?;
+        let bid = self.player_id(tid, black)?;
+        let recorded: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM games WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?4 AND result IS NOT NULL",
+            params![tid, round as i64, wid, bid],
+            |r| r.get(0),
+        )?;
+        if recorded > 0 {
+            bail!("the board already has a result — colors are bound to it");
+        }
+        let updated = self.conn.execute(
+            "UPDATE games SET white_id=?4, black_id=?3 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?4",
+            params![tid, round as i64, wid, bid],
+        )?;
+        if updated == 0 {
+            bail!("no such pairing in round {round}");
+        }
+        Ok(())
+    }
+
+    /// Remove a previously assigned bye before the round is paired —
+    /// correcting a misclick must not require unpairing anything. Only
+    /// bye rows (no opponent) are removed; paired games are untouched.
+    pub fn remove_bye(&self, tid: i64, round: u32, player: &str) -> Result<()> {
+        let pid = self.player_id(tid, player)?;
+        self.conn.execute(
+            "DELETE FROM games WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id IS NULL",
+            params![tid, round as i64, pid],
+        )?;
+        Ok(())
+    }
+
     /// Exclude/withdraw a player from future pairings while preserving their
     /// results for tiebreaks and reports.
     pub fn exclude_player(&self, tid: i64, player: &str, round: Option<u32>) -> Result<()> {

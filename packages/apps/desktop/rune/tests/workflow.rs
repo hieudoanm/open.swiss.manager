@@ -408,3 +408,75 @@ fn unpair_round_rolls_back_until_results_exist() {
     assert!(s.notice.contains("correct results"), "notice: {}", s.notice);
     assert_eq!(s.current_round, 1);
 }
+
+#[test]
+fn requested_bye_excludes_player_and_scores_bye_points() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Bye Open");
+    data::create_tournament(&mut s);
+    for name in ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"] {
+        s.player_name.text = name.to_string();
+        data::add_player(&mut s);
+    }
+
+    // Grant Delta a requested bye for round 1 before pairing; the score is
+    // the tournament-configured bye points. Toggling is idempotent
+    // in both directions.
+    data::toggle_bye(&mut s, "Delta");
+    assert_eq!(s.next_byes, vec![String::from("Delta")]);
+    data::toggle_bye(&mut s, "Delta");
+    assert!(s.next_byes.is_empty());
+    data::toggle_bye(&mut s, "Delta");
+    assert_eq!(s.next_byes.len(), 1);
+
+    // Pairing round 1 excludes Delta and keeps the half-point bye:
+    // four remaining players make two pairings plus Delta's bye row.
+    data::pair_round(&mut s);
+    assert_eq!(s.boards.len(), 3);
+    let bye_board = s
+        .boards
+        .iter()
+        .find(|b| b.black.is_none())
+        .expect("bye row");
+    assert_eq!(bye_board.white, "Delta");
+    let paired: Vec<&str> = s
+        .boards
+        .iter()
+        .filter(|b| b.black.is_some())
+        .flat_map(|b| [b.white.as_str(), b.black.as_deref().unwrap()])
+        .collect();
+    assert!(!paired.contains(&"Delta"));
+
+    // The tournament-configured bye points (default 1.0) show in standings.
+    let delta = s.standings.iter().find(|st| st.player.name == "Delta");
+    assert_eq!(delta.map(|st| st.points), Some(1.0));
+}
+
+#[test]
+fn colors_swap_before_result_and_lock_after() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Colors Open");
+    data::create_tournament(&mut s);
+    for name in ["Alpha", "Beta", "Gamma", "Delta"] {
+        s.player_name.text = name.to_string();
+        data::add_player(&mut s);
+    }
+    data::pair_round(&mut s);
+    let white_before = s.boards[0].white.clone();
+    let black_before = s.boards[0].black.clone().unwrap();
+
+    data::swap_colors(&mut s, 0);
+    assert_eq!(s.boards[0].white, black_before);
+    assert_eq!(s.boards[0].black.as_deref(), Some(white_before.as_str()));
+
+    // Once a result exists the swap is refused and the board is unchanged.
+    data::enter_result(&mut s, 0, 1.0);
+    let white_played = s.boards[0].white.clone();
+    data::swap_colors(&mut s, 0);
+    assert!(
+        s.notice.contains("colors are bound"),
+        "notice: {}",
+        s.notice
+    );
+    assert_eq!(s.boards[0].white, white_played);
+}

@@ -83,7 +83,7 @@ pub fn view(s: &State, k: &Kit) -> El {
             (W::Fixed(52.0), "Title", Align::Center),
             (W::Fixed(64.0), "Rating", Align::End),
             (W::Fixed(56.0), "Fed.", Align::Center),
-            (W::Fixed(170.0), "", Align::End),
+            (W::Fixed(232.0), "", Align::End),
         ],
         k,
     );
@@ -98,6 +98,20 @@ pub fn view(s: &State, k: &Kit) -> El {
             .control_size(ControlSize::Small)
             .on_press(move |s: &mut State, _: &mut rune::Tx| {
                 data::begin_edit_player(s, player_id);
+            })
+            .build(k);
+        let has_bye = s.next_byes.iter().any(|n| n == &player.name);
+        let bye_name = player.name.clone();
+        let bye = Button::new(if has_bye { "Bye ✓" } else { "Bye" })
+            .variant(if has_bye {
+                ButtonVariant::Submit
+            } else {
+                ButtonVariant::Outline
+            })
+            .control_size(ControlSize::Small)
+            .disabled(!active || s.current_round >= s.total_rounds)
+            .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                data::toggle_bye(s, &bye_name.clone());
             })
             .build(k);
         let withdraw = if active {
@@ -153,8 +167,13 @@ pub fn view(s: &State, k: &Kit) -> El {
                     k,
                 ),
                 cell_el(
-                    W::Fixed(170.0),
-                    row().gap(4.0).justify_end().child(edit).child(withdraw),
+                    W::Fixed(232.0),
+                    row()
+                        .gap(4.0)
+                        .justify_end()
+                        .child(edit)
+                        .child(bye)
+                        .child(withdraw),
                 ),
             ],
             index,

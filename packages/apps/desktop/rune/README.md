@@ -26,6 +26,12 @@ Rust binary, built with [Rune](https://github.com/anomalyco/rune) +
   bbpPairings engine when installed, deterministic built-in otherwise)
 - **Round unpairing** — the latest round can be unpaired while it has no
   recorded results, rolling the tournament back for re-pairing
+- **Color swap** — the `⇄` button on an unfinished board exchanges its
+  colors, the standard manual pairing correction for wrong color
+  allocations; locked once a result exists
+- **Requested byes** — players marked as requesting a half/full-point bye
+  are excluded from the next pairing and scored the tournament's configured
+  bye points automatically
 - **Venue table numbers** — a first-table offset per tournament for
   multi-section halls; the pairings grid shows physical table numbers
 - **Standings grid** — rank, P/W/D/L, points and the tournament's

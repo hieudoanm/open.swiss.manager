@@ -25,9 +25,20 @@ pub fn result_label(result: &str) -> String {
     }
 }
 
-fn result_buttons(board: usize, k: &Kit) -> El {
+fn result_buttons(board: usize, swappable: bool, k: &Kit) -> El {
     use swiss_core::types::GameResultKind;
-    row().gap(4.0).center().children([
+    let mut buttons = Vec::new();
+    if swappable {
+        buttons.push(
+            Button::new("⇄")
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                    data::swap_colors(s, board);
+                })
+                .build(k),
+        );
+    }
+    buttons.extend([
         Button::new("1:0")
             .control_size(ControlSize::Small)
             .on_press(move |s: &mut State, _: &mut rune::Tx| {
@@ -58,7 +69,8 @@ fn result_buttons(board: usize, k: &Kit) -> El {
                 data::enter_result_kind(s, board, 0.0, GameResultKind::BlackForfeitWin);
             })
             .build(k),
-    ])
+    ]);
+    row().gap(4.0).center().children(buttons)
 }
 
 fn round_strip(s: &State, k: &Kit) -> El {
@@ -158,7 +170,10 @@ pub fn view(s: &State, k: &Kit) -> El {
         let active = s.keyboard_board == Some(index);
         let correcting = s.correcting_board == Some(index);
         let result_cell = if board.black.is_some() && (board.result.is_none() || correcting) {
-            cell_el(W::Fixed(226.0), result_buttons(index, k))
+            cell_el(
+                W::Fixed(226.0),
+                result_buttons(index, board.result.is_none(), k),
+            )
         } else if let Some(result) = &board.result {
             // A finished result stays correctable until the reports go out:
             // pressing it re-opens the board's entry buttons.

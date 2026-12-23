@@ -110,6 +110,11 @@ pub struct State {
 
     // Keyboard-first result entry: index into `boards`.
     pub keyboard_board: Option<usize>,
+    /// Players holding a requested bye for the next unpaired round.
+    pub next_byes: Vec<String>,
+    /// The tournament's configured bye score (usually 0.5 or 1.0).
+    pub bye_points: f64,
+
     /// Board whose finished result is being corrected — its cell renders the
     /// entry buttons again until a result is entered.
     pub correcting_board: Option<usize>,
@@ -184,6 +189,8 @@ impl State {
             player_rating: TextEdit::default(),
             player_fed: TextEdit::default(),
             keyboard_board: None,
+            next_byes: Vec::new(),
+            bye_points: 0.5,
             correcting_board: None,
             projector: false,
             info_city: TextEdit::default(),

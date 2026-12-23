@@ -97,8 +97,49 @@ pub fn reload_standings(s: &mut State) {
     }
 }
 
+fn reload_next_byes(s: &mut State) {
+    if let Some(store) = &s.store {
+        s.next_byes = store
+            .round_pairings(s.tid, s.current_round + 1)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, black, _)| black.is_none())
+            .map(|(white, _, _)| white)
+            .collect();
+    }
+}
+
+/// Toggle the tournament-standard requested bye for a player in the next
+/// unpaired round — the everyday "I cannot play round 4" workflow. The bye
+/// must be granted before pairing; the pairing engine already skips players
+/// holding one.
+pub fn toggle_bye(s: &mut State, name: &str) {
+    let Some(store) = &s.store else { return };
+    let round = s.current_round + 1;
+    if round > s.total_rounds {
+        s.notice = String::from("The tournament has no further rounds.");
+        return;
+    }
+    let result = if s.next_byes.iter().any(|n| n == name) {
+        store.remove_bye(s.tid, round, name)
+    } else {
+        store.assign_bye(s.tid, round, name, s.bye_points)
+    };
+    match result {
+        Ok(()) => {
+            s.notice = String::new();
+            reload_next_byes(s);
+        }
+        Err(error) => s.notice = format!("Could not assign bye: {error}"),
+    }
+}
+
 pub fn reload_workspace(s: &mut State) {
     if let Some(store) = &s.store {
+        s.bye_points = store
+            .tournament_meta(s.tid)
+            .map(|meta| meta.admin.bye_points)
+            .unwrap_or(0.5);
         if let Ok((name, format, rounds, current)) = store.tournament(s.tid) {
             s.tname = name;
             s.tformat = format;
@@ -113,6 +154,7 @@ pub fn reload_workspace(s: &mut State) {
     reload_players(s);
     reload_boards(s);
     reload_standings(s);
+    reload_next_byes(s);
 }
 
 /// Venue table offsets live in a small line-based sidecar (`tid first_table`
@@ -494,6 +536,30 @@ pub fn enter_result_kind(
             advance_keyboard(s, board);
         }
         Err(error) => s.notice = format!("Could not record result: {error}"),
+    }
+}
+
+/// Swap the board's colors — the manual color-allocation correction,
+/// available until a result binds the outcome to the colors played.
+pub fn swap_colors(s: &mut State, board: usize) {
+    let Some(row) = s.boards.get(board) else {
+        return;
+    };
+    if row.finished() {
+        s.notice = String::from("The board already has a result — colors are bound to it.");
+        return;
+    }
+    let Some(black) = &row.black else { return };
+    let white = row.white.clone();
+    let black = black.clone();
+    let round = s.active_round;
+    let Some(store) = &s.store else { return };
+    match store.swap_colors(s.tid, round, &white, &black) {
+        Ok(()) => {
+            s.notice = String::new();
+            reload_boards(s);
+        }
+        Err(error) => s.notice = format!("Could not swap colors: {error}"),
     }
 }
 

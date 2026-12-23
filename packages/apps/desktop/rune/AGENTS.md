@@ -72,6 +72,11 @@ Support/OpenSwissManager/swiss-manager.db` on macOS); tests use
   iconutil); regenerate it when the brand mark changes.
 - Exports write to `~/Documents/OpenSwissManager/` — predictable and outside
   the database — because Rune has no file-save dialog.
+- Manual pairing corrections follow Swiss-Manager practice: color swap
+  (`swiss-core`'s `swap_colors`, locked once a result exists) is the
+  supported in-place edit; requested byes go through `assign_bye` before
+  pairing and `remove_bye` to withdraw. Full player substitution is
+  deliberately not implemented — it needs drag-and-drop-class UX.
 
 ## Validation
 

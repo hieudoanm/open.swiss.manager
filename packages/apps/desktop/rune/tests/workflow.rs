@@ -480,3 +480,192 @@ fn colors_swap_before_result_and_lock_after() {
     );
     assert_eq!(s.boards[0].white, white_played);
 }
+
+fn team_tournament() -> State {
+    let mut s = State::test();
+    s.new_name.text = String::from("League");
+    s.new_format = 4; // Team Swiss
+    s.new_boards.text = String::from("2");
+    data::create_tournament(&mut s);
+    for team in ["Alpha", "Beta", "Gamma", "Delta"] {
+        s.player_name.text = team.to_string();
+        data::add_player(&mut s);
+    }
+    // Two-member lineups for every team.
+    for team_index in 0..4 {
+        let team_id = s.players[team_index].id;
+        data::open_roster(&mut s, team_id);
+        for (member, rating) in [("first", "2500"), ("second", "2400")] {
+            s.roster_name.text = format!("{} {}", s.players[team_index].name, member);
+            s.roster_rating.text = rating.to_string();
+            data::add_roster_member(&mut s);
+        }
+    }
+    s
+}
+
+#[test]
+fn team_roster_management_and_validation() {
+    let mut s = team_tournament();
+    let team_id = s.players[0].id;
+    data::open_roster(&mut s, team_id);
+    let roster = &s.players[0].admin.roster;
+    assert_eq!(roster.len(), 2);
+    assert_eq!(roster[0].board_number, Some(1));
+    assert_eq!(roster[1].board_number, Some(2));
+    assert!(data::roster_problems(&s, team_id).is_empty());
+
+    // Reordering swaps board numbers.
+    let second_id = roster[1].id.clone();
+    data::move_roster_member(&mut s, &second_id, -1);
+    let roster = &s.players[0].admin.roster;
+    assert_eq!(
+        roster
+            .iter()
+            .find(|m| m.board_number == Some(1))
+            .unwrap()
+            .id,
+        second_id
+    );
+
+    // Removal closes the board-number gap.
+    let first_id = roster[0].id.clone();
+    data::remove_roster_member(&mut s, &first_id);
+    let roster = &s.players[0].admin.roster;
+    assert_eq!(roster.len(), 1);
+    assert_eq!(roster[0].board_number, Some(1));
+}
+
+#[test]
+fn team_match_records_board_level_results() {
+    let mut s = team_tournament();
+    data::pair_round(&mut s);
+    assert_eq!(s.boards.len(), 2, "two matches on two boards");
+
+    data::open_team_entry(&mut s, 0);
+    assert_eq!(s.team_entry, Some(0));
+    let (_, first_roster, second_roster) = data::team_entry_lineup(&s).expect("lineup");
+    assert_eq!(first_roster.len(), 2);
+    assert_eq!(second_roster.len(), 2);
+
+    // Board 1: white side wins; board 2: draw.
+    data::enter_team_board(&mut s, 1, 1.0);
+    data::enter_team_board(&mut s, 2, 0.5);
+    data::record_team_match(&mut s);
+    assert!(s.notice.is_empty(), "notice: {}", s.notice);
+    assert!(s.boards[0].result.is_some(), "match recorded");
+    assert_eq!(s.team_entry, None, "panel closes after recording");
+
+    // The persisted sheet is color-accurate with alternating colors:
+    // odd boards put the first team on White, even boards on Black.
+    let players = s
+        .store
+        .as_ref()
+        .unwrap()
+        .tournament_players(s.tid)
+        .expect("players");
+    let first_name = s.boards[0].white.clone();
+    let first = players
+        .iter()
+        .find(|p| p.player.name == first_name)
+        .expect("first team");
+    let sheet = &first.games[0].board_games;
+    assert_eq!(sheet.len(), 2);
+    let first_ids: Vec<String> = first_roster_ids(&s, &first_name);
+    assert!(first_ids.contains(&sheet[0].white_player_id));
+    assert!(first_ids.contains(&sheet[1].black_player_id));
+    // First team won board 1 and drew board 2 — a 1.5-0.5 aggregate win,
+    // stored as 2.0 in the tournament's match-points scoring scale.
+    assert_eq!(first.games[0].points, 2.0);
+    let totals = swiss_core::team::team_board_totals(sheet);
+    assert_eq!(totals, (1.5, 0.5));
+}
+
+fn first_roster_ids(s: &State, team_name: &str) -> Vec<String> {
+    s.players
+        .iter()
+        .find(|p| p.name == team_name)
+        .map(|p| p.admin.roster.iter().map(|m| m.id.clone()).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn team_match_requires_a_complete_sheet() {
+    let mut s = team_tournament();
+    data::pair_round(&mut s);
+    data::open_team_entry(&mut s, 0);
+    data::enter_team_board(&mut s, 1, 1.0);
+    data::record_team_match(&mut s);
+    assert!(s.notice.contains("Board 2"), "notice: {}", s.notice);
+    assert!(s.boards[0].result.is_none());
+}
+
+#[test]
+fn pdf_export_writes_pairing_and_standings_sheets() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Print Open");
+    data::create_tournament(&mut s);
+    for name in ["Alpha", "Beta", "Gamma", "Delta"] {
+        s.player_name.text = name.to_string();
+        data::add_player(&mut s);
+    }
+    data::pair_round(&mut s);
+    data::enter_result(&mut s, 0, 1.0);
+
+    data::export_pdf(&mut s, "pairings");
+    assert!(s.notice.contains("Exported"), "notice: {}", s.notice);
+    let pairings_path = s
+        .notice
+        .strip_prefix("Exported ")
+        .expect("export path")
+        .to_string();
+    let bytes = std::fs::read(&pairings_path).expect("pairings pdf");
+    assert!(bytes.starts_with(b"%PDF-1.4"));
+    assert!(bytes.windows(5).any(|w| w == b"%%EOF"));
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("Alpha"), "sheet contains the player names");
+
+    data::export_pdf(&mut s, "standings");
+    assert!(s.notice.contains("Exported"), "notice: {}", s.notice);
+    let standings_path = s
+        .notice
+        .strip_prefix("Exported ")
+        .expect("export path")
+        .to_string();
+    let bytes = std::fs::read(&standings_path).expect("standings pdf");
+    assert!(bytes.starts_with(b"%PDF-1.4"));
+}
+
+#[test]
+fn chess_results_config_roundtrips_and_upload_validates() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Online Open");
+    data::create_tournament(&mut s);
+    s.player_name.text = String::from("Alpha");
+    data::add_player(&mut s);
+    s.player_name.text = String::from("Beta");
+    data::add_player(&mut s);
+
+    // Persist credentials, then reopen the tournament to prove round-trip.
+    s.cr_number.text = String::from("1234567");
+    s.cr_security.text = String::from("0123456789abcdef0123456789abcdef");
+    data::save_cr_config(&mut s);
+    assert!(s.notice.contains("saved"), "notice: {}", s.notice);
+    let tid = s.tid;
+    s.cr_number.text.clear();
+    s.cr_security.text.clear();
+    data::open_tournament(&mut s, tid);
+    assert_eq!(s.cr_number.text, "1234567");
+    assert_eq!(s.cr_security.text, "0123456789abcdef0123456789abcdef");
+
+    // Upload refuses while players lack chess-results Uids — before any
+    // network traffic happens.
+    data::pair_round(&mut s);
+    data::upload_round_to_chess_results(&mut s);
+    assert!(s.notice.contains("Uid"), "notice: {}", s.notice);
+
+    // A malformed security id is rejected even earlier.
+    s.cr_security.text = String::from("short");
+    data::upload_round_to_chess_results(&mut s);
+    assert!(s.notice.contains("security id"), "notice: {}", s.notice);
+}

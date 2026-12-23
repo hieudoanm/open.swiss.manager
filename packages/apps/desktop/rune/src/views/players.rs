@@ -1,7 +1,7 @@
 //! The players grid — Nr / Name / Title / Rtg / Fed and the entry row,
 //! mirroring the original Swiss-Manager player list.
 
-use rune::{col, row, Align, El};
+use rune::{col, el, row, text, Align, El};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 
 use super::{
@@ -40,6 +40,14 @@ fn entry_row(s: &State, k: &Kit) -> El {
         .on_submit(|s: &mut State, _| data::submit_player_row(s))
         .build(k);
 
+    let uid = TextInput::new(&s.player_uid)
+        .label("CR-Uid")
+        .placeholder("123456")
+        .width(None)
+        .on_edit(|s: &mut State| &mut s.player_uid)
+        .on_submit(|s: &mut State, _| data::submit_player_row(s))
+        .build(k);
+
     let editing = s.editing_player.is_some();
     let mut actions = row().gap(6.0).child(
         Button::new(if editing { "Save player" } else { "Add player" })
@@ -67,8 +75,143 @@ fn entry_row(s: &State, k: &Kit) -> El {
             col().w(56.0).child(title),
             col().w(72.0).child(rating),
             col().w(64.0).child(fed),
+            col().w(76.0).child(uid),
         ]))
         .child(actions)
+}
+
+fn roster_panel(s: &State, team_id: i64, k: &Kit) -> El {
+    let Some(team) = s.players.iter().find(|p| p.id == team_id) else {
+        return el();
+    };
+    let mut members: Vec<_> = team.admin.roster.clone();
+    members.sort_by_key(|m| m.board_number.unwrap_or(u32::MAX));
+
+    let head = head_row(
+        &[
+            (W::Fixed(48.0), "Bd.", Align::End),
+            (W::Flex(3.0), "Lineup member", Align::Start),
+            (W::Fixed(72.0), "Rating", Align::End),
+            (W::Fixed(196.0), "", Align::End),
+        ],
+        k,
+    );
+    let mut rows = Vec::new();
+    let member_count = members.len();
+    for (index, member) in members.iter().enumerate() {
+        let id = member.id.clone();
+        let id_up = member.id.clone();
+        let id_down = member.id.clone();
+        rows.push(body_row(
+            vec![
+                cell_num(
+                    member
+                        .board_number
+                        .map(|b| b.to_string())
+                        .unwrap_or_default(),
+                    W::Fixed(48.0),
+                    k,
+                ),
+                cell_text(member.name.clone(), W::Flex(3.0), Align::Start, k),
+                cell_num(
+                    member.rating.map(|r| r.to_string()).unwrap_or_default(),
+                    W::Fixed(72.0),
+                    k,
+                ),
+                cell_el(
+                    W::Fixed(196.0),
+                    row()
+                        .gap(4.0)
+                        .justify_end()
+                        .child(
+                            Button::new("↑")
+                                .variant(ButtonVariant::Outline)
+                                .control_size(ControlSize::Small)
+                                .disabled(index == 0)
+                                .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                                    data::move_roster_member(s, &id_up.clone(), -1);
+                                })
+                                .build(k),
+                        )
+                        .child(
+                            Button::new("↓")
+                                .variant(ButtonVariant::Outline)
+                                .control_size(ControlSize::Small)
+                                .disabled(index + 1 >= member_count)
+                                .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                                    data::move_roster_member(s, &id_down.clone(), 1);
+                                })
+                                .build(k),
+                        )
+                        .child(
+                            Button::new("Remove")
+                                .control_size(ControlSize::Small)
+                                .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                                    data::remove_roster_member(s, &id.clone());
+                                })
+                                .build(k),
+                        ),
+                ),
+            ],
+            index,
+            false,
+            k,
+        ));
+    }
+    if rows.is_empty() {
+        rows.push(empty_hint(
+            "No lineup members yet — add the first below.",
+            k,
+        ));
+    }
+
+    let name = TextInput::new(&s.roster_name)
+        .label("Member name")
+        .placeholder("Name")
+        .width(None)
+        .on_edit(|s: &mut State| &mut s.roster_name)
+        .on_submit(|s: &mut State, _| data::add_roster_member(s))
+        .build(k);
+    let rating = TextInput::new(&s.roster_rating)
+        .label("Rating")
+        .placeholder("2400")
+        .width(None)
+        .on_edit(|s: &mut State| &mut s.roster_rating)
+        .on_submit(|s: &mut State, _| data::add_roster_member(s))
+        .build(k);
+
+    let mut panel = col()
+        .w_full()
+        .gap(6.0)
+        .child(
+            row().w_full().items_center().child(
+                text(format!("Lineup — {}", team.name))
+                    .font(k.ty.small_medium)
+                    .color(k.c.text_muted),
+            ),
+        )
+        .child(sheet(head, rows, k))
+        .child(
+            row().w_full().gap(6.0).items_end().children([
+                col().grow(3.0).flex_basis(0.0).min_w(0.0).child(name),
+                col().w(80.0).child(rating),
+                Button::new("Add to lineup")
+                    .variant(ButtonVariant::Submit)
+                    .control_size(ControlSize::Small)
+                    .on_press(|s: &mut State, _: &mut rune::Tx| data::add_roster_member(s))
+                    .build(k),
+                Button::new("Close")
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(|s: &mut State, _: &mut rune::Tx| data::close_roster(s))
+                    .build(k),
+            ]),
+        );
+
+    for problem in data::roster_problems(s, team_id) {
+        panel = panel.child(text(problem).font(k.ty.caption()).color(k.c.text_faint));
+    }
+    panel
 }
 
 pub fn view(s: &State, k: &Kit) -> El {
@@ -83,7 +226,11 @@ pub fn view(s: &State, k: &Kit) -> El {
             (W::Fixed(52.0), "Title", Align::Center),
             (W::Fixed(64.0), "Rating", Align::End),
             (W::Fixed(56.0), "Fed.", Align::Center),
-            (W::Fixed(232.0), "", Align::End),
+            (
+                W::Fixed(if s.tformat.is_team() { 304.0 } else { 232.0 }),
+                "",
+                Align::End,
+            ),
         ],
         k,
     );
@@ -93,6 +240,19 @@ pub fn view(s: &State, k: &Kit) -> El {
         let name = player.name.clone();
         let active = player.active;
         let player_id = player.id;
+        let roster_button = if s.tformat.is_team() {
+            Some(
+                Button::new("Roster")
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                        data::open_roster(s, player_id);
+                    })
+                    .build(k),
+            )
+        } else {
+            None
+        };
         let edit = Button::new("Edit")
             .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Small)
@@ -166,15 +326,18 @@ pub fn view(s: &State, k: &Kit) -> El {
                     Align::Center,
                     k,
                 ),
-                cell_el(
-                    W::Fixed(232.0),
-                    row()
+                cell_el(W::Fixed(if s.tformat.is_team() { 304.0 } else { 232.0 }), {
+                    let mut actions = row()
                         .gap(4.0)
                         .justify_end()
                         .child(edit)
                         .child(bye)
-                        .child(withdraw),
-                ),
+                        .child(withdraw);
+                    if let Some(roster_button) = roster_button {
+                        actions = actions.child(roster_button);
+                    }
+                    actions
+                }),
             ],
             index,
             false,
@@ -189,5 +352,8 @@ pub fn view(s: &State, k: &Kit) -> El {
     }
 
     children.push(sheet(head, rows, k));
+    if let Some(team_id) = s.roster_team {
+        children.push(roster_panel(s, team_id, k));
+    }
     page(k, children)
 }

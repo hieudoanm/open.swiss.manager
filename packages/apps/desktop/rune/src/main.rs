@@ -18,6 +18,11 @@ fn on_key(s: &mut State, ev: &KeyEvent, _: &mut rune::Tx) -> bool {
     if s.screen != Screen::Workspace || s.tab != Tab::Pairings {
         return false;
     }
+    if s.tformat.is_team() {
+        // Team matches are recorded through the board-level sheet — a bare
+        // aggregate keypress would bypass its validation.
+        return false;
+    }
     if ev.mods.ctrl || ev.mods.cmd || ev.mods.alt {
         return false;
     }

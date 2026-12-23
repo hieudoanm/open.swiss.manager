@@ -78,6 +78,8 @@ pub struct State {
     pub new_name: TextEdit,
     pub new_rounds: TextEdit,
     pub new_format: usize,
+    /// Board count for team competitions — fixed lineup size per match.
+    pub new_boards: TextEdit,
 
     // Workspace screen.
     pub tid: i64,
@@ -107,6 +109,12 @@ pub struct State {
     pub player_title: TextEdit,
     pub player_rating: TextEdit,
     pub player_fed: TextEdit,
+    /// chess-results.com unique player id — required for result uploads.
+    pub player_uid: TextEdit,
+    /// chess-results.com tournament/database number for result uploads.
+    pub cr_number: TextEdit,
+    /// chess-results.com 32-character security id for result uploads.
+    pub cr_security: TextEdit,
 
     // Keyboard-first result entry: index into `boards`.
     pub keyboard_board: Option<usize>,
@@ -122,6 +130,14 @@ pub struct State {
     /// Projector mode: large-type high-contrast rendering for hall displays.
     pub projector: bool,
 
+    /// Team roster panel: the team participant being edited, if any.
+    pub roster_team: Option<i64>,
+    pub roster_name: TextEdit,
+    pub roster_rating: TextEdit,
+    /// Team match expanded for board-level result entry (board index in
+    /// `boards`), with the entered per-board white points keyed by board.
+    pub team_entry: Option<usize>,
+    pub team_board_results: std::collections::HashMap<u32, f64>,
     // Tournament information shown on report headers.
     pub info_city: TextEdit,
     pub info_federation: TextEdit,
@@ -171,6 +187,7 @@ impl State {
             new_name: TextEdit::default(),
             new_rounds: TextEdit::new(String::from("7")),
             new_format: 0,
+            new_boards: TextEdit::default(),
             tid: 0,
             tname: String::new(),
             tformat: Format::Swiss,
@@ -188,6 +205,14 @@ impl State {
             player_title: TextEdit::default(),
             player_rating: TextEdit::default(),
             player_fed: TextEdit::default(),
+            player_uid: TextEdit::default(),
+            cr_number: TextEdit::default(),
+            cr_security: TextEdit::default(),
+            roster_team: None,
+            roster_name: TextEdit::default(),
+            roster_rating: TextEdit::default(),
+            team_entry: None,
+            team_board_results: std::collections::HashMap::new(),
             keyboard_board: None,
             next_byes: Vec::new(),
             bye_points: 0.5,

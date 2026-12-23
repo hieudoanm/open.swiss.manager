@@ -8,6 +8,30 @@ use super::{body_row, cell_text, head_row, notice_line, page, sheet, W};
 use crate::data;
 use crate::state::State;
 
+fn pdf_row(label: &str, detail: &str, kind: &'static str, index: usize, k: &Kit) -> El {
+    body_row(
+        vec![
+            cell_text(label, W::Flex(2.0), Align::Start, k),
+            cell_text(detail, W::Flex(4.0), Align::Start, k),
+            super::cell_el(
+                W::Fixed(110.0),
+                row().center().child(
+                    Button::new("Print PDF")
+                        .control_size(ControlSize::Small)
+                        .variant(ButtonVariant::Outline)
+                        .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                            data::export_pdf(s, kind);
+                        })
+                        .build(k),
+                ),
+            ),
+        ],
+        index,
+        false,
+        k,
+    )
+}
+
 fn export_row(label: &str, detail: &str, kind: &'static str, index: usize, k: &Kit) -> El {
     body_row(
         vec![
@@ -123,10 +147,57 @@ fn info_panel(s: &State, k: &Kit) -> El {
         )
 }
 
+fn chess_results_panel(s: &State, k: &Kit) -> El {
+    let number = TextInput::new(&s.cr_number)
+        .label("Tournament number")
+        .placeholder("1234567")
+        .width(None)
+        .on_edit(|s: &mut State| &mut s.cr_number)
+        .build(k);
+    let security = TextInput::new(&s.cr_security)
+        .label("Security id")
+        .placeholder("32 characters")
+        .width(None)
+        .on_edit(|s: &mut State| &mut s.cr_security)
+        .build(k);
+    col()
+        .w_full()
+        .gap(6.0)
+        .child(
+            text("chess-results.com")
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted),
+        )
+        .child(
+            row().w_full().gap(6.0).items_end().children([
+                col().grow(1.0).flex_basis(0.0).min_w(0.0).child(number),
+                col().grow(2.0).flex_basis(0.0).min_w(0.0).child(security),
+                Button::new("Save")
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(|s: &mut State, _: &mut rune::Tx| data::save_cr_config(s))
+                    .build(k),
+                Button::new("Upload round results")
+                    .variant(ButtonVariant::Submit)
+                    .control_size(ControlSize::Small)
+                    .on_press(|s: &mut State, _: &mut rune::Tx| {
+                        data::upload_round_to_chess_results(s);
+                    })
+                    .build(k),
+            ]),
+        )
+        .child(
+            text("Uploads the active round live to the server. Players need their chess-results Uid (CR-Uid column in the players list).")
+                .font(k.ty.caption())
+                .color(k.c.text_faint),
+        )
+}
+
 pub fn view(s: &State, k: &Kit) -> El {
     let mut children = Vec::new();
     children.push(info_panel(s, k));
     children.push(notice_line(&s.notice, k));
+    children.push(chess_results_panel(s, k));
 
     let head = head_row(
         &[
@@ -163,6 +234,20 @@ pub fn view(s: &State, k: &Kit) -> El {
             "Swiss-Manager interchange format — round-by-round results.",
             "results-xml",
             3,
+            k,
+        ),
+        pdf_row(
+            "Pairing sheet",
+            "Printable fixed-width sheet of the active round — table numbers, players, ratings.",
+            "pairings",
+            4,
+            k,
+        ),
+        pdf_row(
+            "Standings sheet",
+            "Printable cross-table style ranking with the configured tiebreak columns.",
+            "standings",
+            5,
             k,
         ),
     ];

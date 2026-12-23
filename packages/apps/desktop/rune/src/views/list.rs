@@ -43,6 +43,8 @@ fn create_panel(s: &State, k: &Kit) -> El {
         "Round robin",
         "Single elimination",
         "Double round robin",
+        "Team Swiss",
+        "Team round robin",
     ];
     let format = SegmentedControl::new(&formats, Some(s.new_format))
         .label("Tournament format")
@@ -70,6 +72,18 @@ fn create_panel(s: &State, k: &Kit) -> El {
             ]),
         )
         .child(Field::new().label("Format").control(format).build(k))
+        .child(if s.new_format >= 4 {
+            let boards = TextInput::new(&s.new_boards)
+                .label("Boards per team")
+                .placeholder("8")
+                .width(None)
+                .on_edit(|s: &mut State| &mut s.new_boards)
+                .build(k);
+            el().w(140.0)
+                .child(Field::new().label("Lineup").control(boards).build(k))
+        } else {
+            el()
+        })
         .child(
             row()
                 .w_full()

@@ -3,7 +3,7 @@
 //! 1 = white wins, 0 = black wins, 5 or D = draw; the arrow keys move
 //! between boards and entry auto-advances.
 
-use rune::{el, row, text, Align, El};
+use rune::{col, el, row, text, Align, El};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 
 use super::{
@@ -150,6 +150,107 @@ fn round_strip(s: &State, k: &Kit) -> El {
         )
 }
 
+/// The board-level match sheet: one row per board with the alternating
+/// colors of team chess — the aggregate-white team has White on odd boards.
+fn team_entry_panel(s: &State, k: &Kit) -> Option<El> {
+    let (_index, first_roster, second_roster) = data::team_entry_lineup(s)?;
+    let board_count = first_roster.len().max(second_roster.len()) as u32;
+    if board_count == 0 {
+        return None;
+    }
+
+    let head = head_row(
+        &[
+            (W::Fixed(40.0), "Bd.", Align::End),
+            (W::Flex(3.0), "White", Align::Start),
+            (W::Fixed(196.0), "Board result", Align::Center),
+            (W::Flex(3.0), "Black", Align::Start),
+        ],
+        k,
+    );
+    let mut rows = Vec::new();
+    for number in 1..=board_count {
+        let position = (number - 1) as usize;
+        let odd = number % 2 == 1;
+        let (white_member, black_member) = if odd {
+            (first_roster.get(position), second_roster.get(position))
+        } else {
+            (second_roster.get(position), first_roster.get(position))
+        };
+        let current = s.team_board_results.get(&number).copied();
+        let button = |label: &str, points: f64, k: &Kit| {
+            let selected = current.is_some_and(|p| (p - points).abs() < f64::EPSILON);
+            Button::new(label)
+                .variant(if selected {
+                    ButtonVariant::Submit
+                } else {
+                    ButtonVariant::Outline
+                })
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                    data::enter_team_board(s, number, points);
+                })
+                .build(k)
+        };
+        rows.push(body_row(
+            vec![
+                cell_num(number.to_string(), W::Fixed(40.0), k),
+                cell_text(
+                    white_member.map(|m| m.name.as_str()).unwrap_or("—"),
+                    W::Flex(3.0),
+                    Align::Start,
+                    k,
+                ),
+                cell_el(
+                    W::Fixed(196.0),
+                    row()
+                        .gap(4.0)
+                        .center()
+                        .child(button("1:0", 1.0, k))
+                        .child(button("½:½", 0.5, k))
+                        .child(button("0:1", 0.0, k)),
+                ),
+                cell_text(
+                    black_member.map(|m| m.name.as_str()).unwrap_or("—"),
+                    W::Flex(3.0),
+                    Align::Start,
+                    k,
+                ),
+            ],
+            number as usize,
+            false,
+            k,
+        ));
+    }
+
+    let entered = s.team_board_results.len() as u32;
+    Some(
+        col()
+            .w_full()
+            .gap(6.0)
+            .child(
+                text("Match sheet — enter every board, then record the match")
+                    .font(k.ty.small_medium)
+                    .color(k.c.text_muted),
+            )
+            .child(sheet(head, rows, k))
+            .child(
+                row().w_full().gap(8.0).items_center().child(
+                    Button::new(format!(
+                        "Record match result ({entered}/{board_count} boards)"
+                    ))
+                    .variant(ButtonVariant::Submit)
+                    .control_size(ControlSize::Small)
+                    .disabled(entered < board_count)
+                    .on_press(|s: &mut State, _: &mut rune::Tx| {
+                        data::record_team_match(s);
+                    })
+                    .build(k),
+                ),
+            ),
+    )
+}
+
 pub fn view(s: &State, k: &Kit) -> El {
     let mut children = Vec::new();
     children.push(round_strip(s, k));
@@ -169,7 +270,25 @@ pub fn view(s: &State, k: &Kit) -> El {
     for (index, board) in s.boards.iter().enumerate() {
         let active = s.keyboard_board == Some(index);
         let correcting = s.correcting_board == Some(index);
-        let result_cell = if board.black.is_some() && (board.result.is_none() || correcting) {
+        let result_cell = if s.tformat.is_team() && board.black.is_some() && board.result.is_none()
+        {
+            cell_el(
+                W::Fixed(226.0),
+                row().center().child(
+                    Button::new(if s.team_entry == Some(index) {
+                        "Close sheet"
+                    } else {
+                        "Boards…"
+                    })
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                        data::open_team_entry(s, index);
+                    })
+                    .build(k),
+                ),
+            )
+        } else if board.black.is_some() && (board.result.is_none() || correcting) {
             cell_el(
                 W::Fixed(226.0),
                 result_buttons(index, board.result.is_none(), k),
@@ -227,6 +346,11 @@ pub fn view(s: &State, k: &Kit) -> El {
     }
 
     children.push(sheet(head, rows, k));
+    if s.tformat.is_team() {
+        if let Some(panel) = team_entry_panel(s, k) {
+            children.push(panel);
+        }
+    }
     children.push(
         row().w_full().child(
             text("Keyboard: ↑/↓ select board · 1 white wins · 0 black wins · 5/D draw · ⇧1/⇧0 forfeit · press a result to correct it")

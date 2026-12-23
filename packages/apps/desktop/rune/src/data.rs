@@ -222,6 +222,9 @@ pub fn open_tournament(s: &mut State, id: i64) {
     s.confirm_delete = None;
     s.first_table = load_first_table(s, id);
     s.first_table_edit.text = s.first_table.to_string();
+    let (cr_number, cr_security) = load_cr_config(s, id);
+    s.cr_number.text = cr_number;
+    s.cr_security.text = cr_security;
     if let Some(store) = &s.store {
         if let Ok(meta) = store.tournament_meta(id) {
             s.info_city.text = meta.city.clone().unwrap_or_default();
@@ -261,11 +264,32 @@ pub fn create_tournament(s: &mut State) {
         1 => Format::RoundRobin,
         2 => Format::SingleElimination,
         3 => Format::DoubleRoundRobin,
+        4 => Format::TeamSwiss,
+        5 => Format::TeamRoundRobin,
         _ => Format::Swiss,
     };
     let Some(store) = &s.store else { return };
     match store.create_tournament(&name, format, rounds, 1, false, 1) {
         Ok(id) => {
+            if format.is_team() {
+                // Persist the configured fixed lineup size; the pairing and
+                // board-validation logic read it from the tournament admin.
+                if let Ok(mut meta) = store.tournament_meta(id) {
+                    let boards: Option<u32> = s
+                        .new_boards
+                        .text
+                        .trim()
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|b| *b > 0)
+                        .or(Some(8));
+                    meta.admin.board_count = boards.filter(|b| *b > 0);
+                    meta.admin.check_board_order = true;
+                    if let Ok(json) = serde_json::to_string(&meta.admin) {
+                        let _ = store.update_tournament_admin_json(id, &json);
+                    }
+                }
+            }
             s.new_name.text.clear();
             s.create_open = false;
             s.notice = String::new();
@@ -284,6 +308,7 @@ pub fn add_player(s: &mut State) {
     let title = non_empty(&s.player_title.text);
     let fed = non_empty(&s.player_fed.text);
     let rating: Option<i64> = s.player_rating.text.trim().parse().ok();
+    let uid: Option<i64> = s.player_uid.text.trim().parse().ok();
     let seed = s.players.len() as i64 + 1;
     let Some(store) = &s.store else { return };
     match store.add_player_details(
@@ -299,13 +324,14 @@ pub fn add_player(s: &mut State) {
         None,
         None,
         None,
-        None,
+        uid,
     ) {
         Ok(_) => {
             s.player_name.text.clear();
             s.player_rating.text.clear();
             s.player_title.text.clear();
             s.player_fed.text.clear();
+            s.player_uid.text.clear();
             s.notice = String::new();
             reload_players(s);
         }
@@ -378,6 +404,10 @@ pub fn begin_edit_player(s: &mut State, id: i64) {
     s.player_title.text = player.title.clone().unwrap_or_default();
     s.player_rating.text = player.rating.map(|r| r.to_string()).unwrap_or_default();
     s.player_fed.text = player.federation.clone().unwrap_or_default();
+    s.player_uid.text = player
+        .chess_results_uid
+        .map(|u| u.to_string())
+        .unwrap_or_default();
 }
 
 pub fn cancel_edit_player(s: &mut State) {
@@ -386,6 +416,7 @@ pub fn cancel_edit_player(s: &mut State) {
     s.player_title.text.clear();
     s.player_rating.text.clear();
     s.player_fed.text.clear();
+    s.player_uid.text.clear();
 }
 
 /// Save the edit row back onto the player record. Name, title, rating and
@@ -415,6 +446,7 @@ pub fn save_edit_player(s: &mut State) {
         }
     };
     player.rating = s.player_rating.text.trim().parse().ok();
+    player.chess_results_uid = s.player_uid.text.trim().parse().ok();
     player.federation = {
         let f = s.player_fed.text.trim();
         if f.is_empty() {
@@ -660,5 +692,534 @@ pub fn export_report(s: &mut State, kind: &str) {
     match std::fs::write(&path, contents) {
         Ok(()) => s.notice = format!("Exported {}", path.display()),
         Err(error) => s.notice = format!("cannot write {}: {error}", path.display()),
+    }
+}
+
+/// Fixed-width pairing sheet lines for one round — the layout Swiss-Manager
+/// prints for the hall: table, both players with ratings, result column.
+fn pairing_sheet_lines(s: &State, round: u32) -> Vec<String> {
+    use crate::pdf::{cell, rcell};
+    let mut lines = vec![
+        format!("{} — pairings round {}", s.tname, round),
+        format!("{} boards", s.boards.len()),
+        String::new(),
+        format!(
+            "{} {} {} {} {}",
+            rcell("Tbl", 4),
+            cell("White", 30),
+            rcell("Rtg", 5),
+            cell("Black", 30),
+            rcell("Rtg", 5),
+        ),
+    ];
+    let rule = "-".repeat(78);
+    lines.push(rule.clone());
+    for (index, board) in s.boards.iter().enumerate() {
+        let white = s
+            .players
+            .iter()
+            .find(|p| p.name == board.white)
+            .and_then(|p| p.rating);
+        let (black_name, black_rating) = match &board.black {
+            Some(name) => {
+                let rating = s
+                    .players
+                    .iter()
+                    .find(|p| &p.name == name)
+                    .and_then(|p| p.rating);
+                (name.clone(), rating)
+            }
+            None => (String::from("(bye)"), None),
+        };
+        lines.push(format!(
+            "{} {} {} {} {}",
+            rcell(&(s.first_table + index as u32).to_string(), 4),
+            cell(&board.white, 30),
+            rcell(&white.map_or(String::new(), |r| r.to_string()), 5),
+            cell(&black_name, 30),
+            rcell(&black_rating.map_or(String::new(), |r| r.to_string()), 5),
+        ));
+    }
+    lines
+}
+
+/// Fixed-width standings sheet lines — rank, player, score and the configured
+/// tiebreak chain exactly as the standings grid displays it.
+fn standings_sheet_lines(s: &State) -> Vec<String> {
+    use crate::pdf::{cell, rcell};
+    use crate::views::standings::{fmt_points, fmt_value, label};
+    let keys: Vec<_> = s
+        .tiebreaks
+        .iter()
+        .filter(|k| **k != swiss_core::types::TiebreakKey::Points)
+        .collect();
+    let mut head = format!(
+        "{} {} {}",
+        rcell("Rk", 4),
+        cell("Player", 32),
+        rcell("Pts", 5),
+    );
+    for key in &keys {
+        head.push_str(&format!(" {}", rcell(label(**key), 9)));
+    }
+    let mut lines = vec![
+        format!("{} — standings after round {}", s.tname, s.active_round),
+        String::new(),
+        head,
+        "-".repeat(78),
+    ];
+    for (index, standing) in s.standings.iter().enumerate() {
+        let mut row = format!(
+            "{} {} {}",
+            rcell(&(index + 1).to_string(), 4),
+            cell(&standing.player.name, 32),
+            rcell(&fmt_points(standing.points), 5),
+        );
+        for (column, key) in keys.iter().enumerate() {
+            let value = standing
+                .tiebreak_values
+                .get(column)
+                .map(|v| fmt_value(**key, *v))
+                .unwrap_or_default();
+            row.push_str(&format!(" {}", rcell(&value, 9)));
+        }
+        lines.push(row);
+    }
+    lines
+}
+
+/// Export one PDF print sheet into the same predictable exports folder as
+/// the file reports. Sheets are generated from the loaded tournament state,
+/// so they always match what the arbiter sees on screen.
+pub fn export_pdf(s: &mut State, kind: &str) {
+    let lines = match kind {
+        "pairings" => pairing_sheet_lines(s, s.active_round),
+        "standings" => standings_sheet_lines(s),
+        _ => return,
+    };
+    if s.tid == 0 {
+        return;
+    }
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let Some(home) = home else {
+        s.notice = String::from("cannot locate the home directory");
+        return;
+    };
+    let dir = home.join("Documents").join("OpenSwissManager");
+    if let Err(error) = std::fs::create_dir_all(&dir) {
+        s.notice = format!("cannot create {}: {error}", dir.display());
+        return;
+    }
+    let slug: String = s
+        .tname
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let round = if kind == "pairings" {
+        format!("-r{}", s.active_round)
+    } else {
+        String::new()
+    };
+    let path = dir.join(format!("{slug}-{kind}{round}.pdf"));
+    match std::fs::write(&path, crate::pdf::text_pdf(&lines)) {
+        Ok(()) => s.notice = format!("Exported {}", path.display()),
+        Err(error) => s.notice = format!("cannot write {}: {error}", path.display()),
+    }
+}
+
+/// chess-results.com upload credentials live in a line-based sidecar
+/// (`tid tournament_number security_id` per line) next to the database, the
+/// same view-layer pattern as the venue table offsets.
+fn cr_path(s: &State) -> Option<std::path::PathBuf> {
+    if s.db_path.as_os_str().is_empty() {
+        return None;
+    }
+    let stem = s.db_path.file_stem()?.to_str()?.to_string();
+    Some(s.db_path.with_file_name(format!("{stem}.chessresults.txt")))
+}
+
+fn load_cr_config(s: &State, tid: i64) -> (String, String) {
+    let Some(path) = cr_path(s) else {
+        return (String::new(), String::new());
+    };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return (String::new(), String::new());
+    };
+    for line in text.lines() {
+        let mut parts = line.splitn(3, char::is_whitespace).peekable();
+        if parts.next().and_then(|v| v.parse::<i64>().ok()) == Some(tid) {
+            return (
+                parts.next().unwrap_or_default().to_string(),
+                parts.next().unwrap_or_default().to_string(),
+            );
+        }
+    }
+    (String::new(), String::new())
+}
+
+/// Persist the chess-results tournament number and security id for the
+/// active tournament, replacing any previous line for it.
+pub fn save_cr_config(s: &mut State) {
+    let Some(path) = cr_path(s) else { return };
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut lines: Vec<String> = existing
+        .lines()
+        .filter(|line| {
+            line.split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<i64>().ok())
+                != Some(s.tid)
+        })
+        .map(str::to_string)
+        .collect();
+    let number = s.cr_number.text.trim().to_string();
+    let security = s.cr_security.text.trim().to_string();
+    if !number.is_empty() || !security.is_empty() {
+        lines.push(format!("{} {} {}", s.tid, number, security));
+    }
+    match std::fs::write(&path, lines.join("\n") + "\n") {
+        Ok(()) => s.notice = String::from("chess-results.com settings saved."),
+        Err(error) => s.notice = format!("cannot write {}: {error}", path.display()),
+    }
+}
+
+/// POST one text body with curl, mirroring the CLI transport so both
+/// applications behave identically against chess-results.com.
+fn curl_post(url: &str, body: &str) -> Result<String, String> {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("curl")
+        .args(["-sS", "-f", "-X", "POST", "--data-binary", "@-", url])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("failed to start curl: {error}"))?;
+    child
+        .stdin
+        .as_mut()
+        .ok_or_else(|| String::from("failed to open curl stdin"))?
+        .write_all(body.as_bytes())
+        .map_err(|error| format!("failed to write to curl: {error}"))?;
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("failed to wait for curl: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "chess-results.com upload failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// Upload the active round's results to chess-results.com. The XML uses the
+/// server's transport encoding (`<`/`>` sent as `{`/`}`) exactly like the
+/// CLI — chess-results.com rejects plain XML in this endpoint.
+pub fn upload_round_to_chess_results(s: &mut State) {
+    let number = s.cr_number.text.trim().to_string();
+    let security = s.cr_security.text.trim().to_string();
+    if number.is_empty() || security.len() != 32 {
+        s.notice = String::from(
+            "Enter the chess-results tournament number and 32-character security id first.",
+        );
+        return;
+    }
+    if s.active_round == 0 {
+        s.notice = String::from("No round has been paired yet.");
+        return;
+    }
+    let Some(store) = &s.store else { return };
+    let players = store.tournament_players(s.tid).unwrap_or_default();
+    if !players.iter().any(|p| p.player.chess_results_uid.is_some()) {
+        s.notice = String::from(
+            "No player has a chess-results Uid — fill the CR-Uid column in the players list first.",
+        );
+        return;
+    }
+    let xml = swiss_core::report::chess_results_xml(&players, &number, &security, s.active_round);
+    let body = xml.replace('<', "{").replace('>', "}");
+    match curl_post("https://chess-results.com/xml.aspx?key1=UpdResult", &body) {
+        Ok(response) => {
+            save_cr_config(s);
+            s.notice = if response.is_empty() {
+                format!(
+                    "Round {} results uploaded to chess-results.com.",
+                    s.active_round
+                )
+            } else {
+                format!(
+                    "Round {} uploaded — server answered: {}",
+                    s.active_round,
+                    response.chars().take(200).collect::<String>()
+                )
+            };
+        }
+        Err(error) => s.notice = error,
+    }
+}
+
+/// Open the roster panel for one team participant.
+pub fn open_roster(s: &mut State, team_id: i64) {
+    s.roster_team = Some(team_id);
+    s.roster_name.text.clear();
+    s.roster_rating.text.clear();
+}
+
+pub fn close_roster(s: &mut State) {
+    s.roster_team = None;
+}
+
+/// Write a mutated roster back through the player record — the roster rides
+/// inside the player admin metadata, so the ordinary update path persists it.
+fn save_roster(s: &mut State, team_id: i64, roster: Vec<swiss_core::types::TeamPlayer>) {
+    let Some(index) = s.players.iter().position(|p| p.id == team_id) else {
+        return;
+    };
+    let mut player = s.players[index].clone();
+    player.admin.roster = roster;
+    let Some(store) = &s.store else { return };
+    match store.update_player_record(&player) {
+        Ok(()) => {
+            s.notice = String::new();
+            reload_players(s);
+        }
+        Err(error) => s.notice = format!("Could not save roster: {error}"),
+    }
+}
+
+/// Append a member to the team's lineup on the next free board. Stable ids
+/// are team-local and never reused within one save, so board games recorded
+/// against them stay valid even after later removals.
+pub fn add_roster_member(s: &mut State) {
+    let Some(team_id) = s.roster_team else { return };
+    let name = s.roster_name.text.trim().to_string();
+    if name.is_empty() {
+        s.notice = String::from("Roster member name is required");
+        return;
+    }
+    let Some(index) = s.players.iter().position(|p| p.id == team_id) else {
+        return;
+    };
+    let mut roster = s.players[index].admin.roster.clone();
+    let next_board = roster
+        .iter()
+        .filter_map(|m| m.board_number)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    // Ids must be unique within the roster; derive a compact unique one.
+    let mut serial = roster.len() as u64 + 1;
+    let mut candidate = format!("p{serial}");
+    while roster.iter().any(|m| m.id == candidate) {
+        serial += 1;
+        candidate = format!("p{serial}");
+    }
+    roster.push(swiss_core::types::TeamPlayer {
+        id: candidate,
+        name: name.clone(),
+        rating: s.roster_rating.text.trim().parse().ok(),
+        board_number: Some(next_board),
+        ..Default::default()
+    });
+    s.roster_name.text.clear();
+    s.roster_rating.text.clear();
+    save_roster(s, team_id, roster);
+}
+
+/// Remove one member from the lineup. Board numbers of later members shift
+/// up so the lineup stays a contiguous board order.
+pub fn remove_roster_member(s: &mut State, member_id: &str) {
+    let Some(team_id) = s.roster_team else { return };
+    let Some(index) = s.players.iter().position(|p| p.id == team_id) else {
+        return;
+    };
+    let member_id = member_id.to_string();
+    let mut roster: Vec<_> = s.players[index]
+        .admin
+        .roster
+        .iter()
+        .filter(|m| m.id != member_id)
+        .cloned()
+        .collect();
+    roster.sort_by_key(|m| m.board_number.unwrap_or(u32::MAX));
+    for (position, member) in roster.iter_mut().enumerate() {
+        member.board_number = Some(position as u32 + 1);
+    }
+    save_roster(s, team_id, roster);
+}
+
+/// Move one member up or down the board order by swapping board numbers
+/// with its neighbor — the lineup substitution/edit arbiters make when a
+/// team changes its board order before the round.
+pub fn move_roster_member(s: &mut State, member_id: &str, delta: i64) {
+    let Some(team_id) = s.roster_team else { return };
+    let Some(index) = s.players.iter().position(|p| p.id == team_id) else {
+        return;
+    };
+    let mut roster = s.players[index].admin.roster.clone();
+    roster.sort_by_key(|m| m.board_number.unwrap_or(u32::MAX));
+    let Some(position) = roster.iter().position(|m| m.id == member_id) else {
+        return;
+    };
+    let target = position as i64 + delta;
+    if target < 0 || target >= roster.len() as i64 {
+        return;
+    }
+    roster.swap(position, target as usize);
+    for (position, member) in roster.iter_mut().enumerate() {
+        member.board_number = Some(position as u32 + 1);
+    }
+    save_roster(s, team_id, roster);
+}
+
+/// Validation problems of the currently open roster, rendered in the panel
+/// so the arbiter sees lineup errors before the round is paired.
+pub fn roster_problems(s: &State, team_id: i64) -> Vec<String> {
+    let Some(player) = s.players.iter().find(|p| p.id == team_id) else {
+        return Vec::new();
+    };
+    let board_count = s
+        .store
+        .as_ref()
+        .and_then(|store| store.tournament_meta(s.tid).ok())
+        .and_then(|meta| meta.admin.board_count);
+    swiss_core::team::validate_roster(&player.name, &player.admin.roster, board_count, true)
+}
+
+/// Open the board-entry panel for one team match. Entered board results
+/// reset per match so a half-finished sheet never leaks into the next one.
+pub fn open_team_entry(s: &mut State, board: usize) {
+    if s.team_entry == Some(board) {
+        s.team_entry = None;
+        s.team_board_results.clear();
+    } else {
+        s.team_entry = Some(board);
+        s.team_board_results.clear();
+    }
+}
+
+/// Record one board's white-side points inside the open match sheet.
+pub fn enter_team_board(s: &mut State, board_number: u32, white_points: f64) {
+    s.team_board_results.insert(board_number, white_points);
+}
+
+/// The two teams of the open match with their board-ordered active rosters,
+/// or None when the panel is closed or a team lacks a structured roster.
+pub fn team_entry_lineup(
+    s: &State,
+) -> Option<(
+    usize,
+    Vec<swiss_core::types::TeamPlayer>,
+    Vec<swiss_core::types::TeamPlayer>,
+)> {
+    let index = s.team_entry?;
+    let board = s.boards.get(index)?;
+    let black = board.black.as_ref()?;
+    let first = s.players.iter().find(|p| p.name == board.white)?;
+    let second = s.players.iter().find(|p| &p.name == black)?;
+    let active = |p: &swiss_core::types::Player| -> Vec<swiss_core::types::TeamPlayer> {
+        let mut roster: Vec<_> = p
+            .admin
+            .roster
+            .iter()
+            .filter(|m| m.active)
+            .cloned()
+            .collect();
+        roster.sort_by_key(|m| m.board_number.unwrap_or(u32::MAX));
+        roster
+    };
+    Some((index, active(first), active(second)))
+}
+
+/// Submit the open match sheet: build color-accurate board games with the
+/// alternating-colors rule (the aggregate-white team has White on the odd
+/// boards), derive the match outcome and aggregate from the sheet, and let
+/// the core validation be the final gate.
+pub fn record_team_match(s: &mut State) {
+    let Some((index, first_roster, second_roster)) = team_entry_lineup(s) else {
+        return;
+    };
+    let board_count = first_roster.len().max(second_roster.len()) as u32;
+    if board_count == 0 {
+        s.notice = String::from("Both teams need a lineup before results can be entered.");
+        return;
+    }
+    let mut boards = Vec::new();
+    for number in 1..=board_count {
+        let Some(white_points) = s.team_board_results.get(&number).copied() else {
+            s.notice = format!("Board {number} has no result yet — finish the sheet first.");
+            return;
+        };
+        let black_points = match white_points {
+            x if (x - 1.0).abs() < f64::EPSILON => 0.0,
+            x if (x - 0.5).abs() < f64::EPSILON => 0.5,
+            _ => 1.0,
+        };
+        // Odd boards: the first team plays White; even boards it plays Black.
+        let odd = number % 2 == 1;
+        let (white_member, black_member) = if odd {
+            (
+                first_roster.get((number - 1) as usize),
+                second_roster.get((number - 1) as usize),
+            )
+        } else {
+            (
+                second_roster.get((number - 1) as usize),
+                first_roster.get((number - 1) as usize),
+            )
+        };
+        let (Some(white), Some(black)) = (white_member, black_member) else {
+            s.notice = format!("Board {number} has no lineup member on one side.");
+            return;
+        };
+        boards.push(swiss_core::types::TeamBoardGame {
+            board: number,
+            white_player_id: white.id.clone(),
+            black_player_id: black.id.clone(),
+            white_player_name: white.name.clone(),
+            black_player_name: black.name.clone(),
+            white_points,
+            black_points,
+            kind: swiss_core::types::GameResultKind::Played,
+            moves: None,
+        });
+    }
+    let totals = swiss_core::team::team_board_totals(&boards);
+    let score = if (totals.0 - totals.1).abs() < 0.001 {
+        0.5
+    } else if totals.0 > totals.1 {
+        1.0
+    } else {
+        0.0
+    };
+    let Some(board) = s.boards.get(index) else {
+        return;
+    };
+    let white = board.white.clone();
+    let Some(black) = board.black.clone() else {
+        return;
+    };
+    let round = s.active_round;
+    let Some(store) = &s.store else { return };
+    match store.record_result_with_kind_moves_points_and_boards(
+        s.tid,
+        round,
+        &white,
+        &black,
+        score,
+        swiss_core::types::GameResultKind::Played,
+        None,
+        Some(totals),
+        Some(&boards),
+    ) {
+        Ok(()) => {
+            s.notice = String::new();
+            s.team_entry = None;
+            s.team_board_results.clear();
+            reload_boards(s);
+            reload_standings(s);
+        }
+        Err(error) => s.notice = format!("Could not record the match: {error}"),
     }
 }

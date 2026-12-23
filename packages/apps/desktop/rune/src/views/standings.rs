@@ -10,7 +10,7 @@ use swiss_core::types::TiebreakKey;
 use super::{body_row, cell_num, cell_text, empty_hint, head_row, page, sheet, W};
 use crate::state::State;
 
-fn fmt_points(points: f64) -> String {
+pub(crate) fn fmt_points(points: f64) -> String {
     if (points.fract()).abs() < f64::EPSILON {
         format!("{}", points as i64)
     } else {
@@ -19,7 +19,7 @@ fn fmt_points(points: f64) -> String {
 }
 
 /// Short column labels in the style Swiss-Manager prints on cross-tables.
-fn label(key: TiebreakKey) -> &'static str {
+pub(crate) fn label(key: TiebreakKey) -> &'static str {
     match key {
         TiebreakKey::Points => "Pts.",
         TiebreakKey::Buchholz => "Buchh.",
@@ -53,7 +53,7 @@ fn label(key: TiebreakKey) -> &'static str {
 
 /// Format a tiebreak value: performance/rating tiebreaks are integral,
 /// score-like values keep one decimal.
-fn fmt_value(key: TiebreakKey, value: f64) -> String {
+pub(crate) fn fmt_value(key: TiebreakKey, value: f64) -> String {
     match key {
         TiebreakKey::Rating
         | TiebreakKey::NationalRating

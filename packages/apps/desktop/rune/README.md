@@ -32,6 +32,18 @@ Rust binary, built with [Rune](https://github.com/anomalyco/rune) +
 - **Requested byes** — players marked as requesting a half/full-point bye
   are excluded from the next pairing and scored the tournament's configured
   bye points automatically
+- **Team competitions** — Team Swiss and Team round-robin formats with a
+  configurable lineup size. Each team carries a board-ordered roster
+  (add/remove/reorder members in the players list); match results are
+  entered board by board on the match sheet with alternating colors, and
+  the core validates lineups, board order, and the aggregate before
+  anything is persisted
+- **Print sheets (PDF)** — pairing and standings sheets export as
+  fixed-width PDF printouts in the Swiss-Manager layout, written next to
+  the other exports
+- **chess-results.com upload** — per-tournament tournament number and
+  security id plus one-click live upload of the active round's results;
+  players carry their chess-results Uid through the CR-Uid column
 - **Venue table numbers** — a first-table offset per tournament for
   multi-section halls; the pairings grid shows physical table numbers
 - **Standings grid** — rank, P/W/D/L, points and the tournament's

@@ -1257,6 +1257,77 @@ impl Store {
         Ok(())
     }
 
+    /// Replace one player in an unfinished pairing with another player who
+    /// is not paired in the round — the manual substitution arbiters make
+    /// when the pairing engine's output needs a correction (for example a
+    /// player who should not have been paired). The substitution is refused
+    /// once the board has a result, when the replacement is already paired
+    /// in the round, or when the replacement is the same player.
+    pub fn substitute_player(
+        &self,
+        tid: i64,
+        round: u32,
+        paired: &str,
+        replacement: &str,
+    ) -> Result<()> {
+        let pid = self.player_id(tid, paired)?;
+        let rid = self.player_id(tid, replacement)?;
+        if pid == rid {
+            bail!("the replacement is the same player");
+        }
+        // The substituted board must exist and be unfinished.
+        let board: Option<(i64, Option<i64>, Option<String>)> = {
+            use rusqlite::OptionalExtension;
+            let mut st = self.conn.prepare(
+                "SELECT white_id, black_id, result FROM games WHERE tournament_id=?1 AND round=?2 AND (white_id=?3 OR black_id=?3) AND black_id IS NOT NULL",
+            )?;
+            st.query_row(params![tid, round as i64, pid], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .optional()?
+        };
+        let Some((wid, bid, result)) = board else {
+            bail!("{paired} has no pairing in round {round}");
+        };
+        if result.is_some() {
+            bail!("the board already has a result — substitutions belong before play");
+        }
+        // The replacement must be free in this round: no real pairing. A
+        // pairing-allocated bye is not busy — the classic substitution is the
+        // bye player stepping in while the replaced player leaves the round
+        // unpaired (whether they inherit a bye is a separate arbiter call).
+        let busy: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM games WHERE tournament_id=?1 AND round=?2 AND black_id IS NOT NULL AND (white_id=?3 OR black_id=?3)",
+            params![tid, round as i64, rid],
+            |r| r.get(0),
+        )?;
+        if busy > 0 {
+            bail!("{replacement} is already paired in round {round}");
+        }
+        let bid = bid.ok_or_else(|| anyhow::anyhow!("bye rows cannot be substituted"))?;
+        // The bye transfers to the substituted player: the pairing-allocated
+        // bye belongs to whoever ends the round unpaired, including its
+        // scored points. The two rows pass each other through a negative
+        // sentinel because (tournament, round, white_id) is unique and
+        // SQLite checks it per statement — player ids are always positive,
+        // so the sentinel can never collide with a real row.
+        let sentinel = -(rid.max(1) + 1_000_000);
+        self.conn.execute(
+            "UPDATE games SET white_id=?4 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id IS NULL",
+            params![tid, round as i64, rid, sentinel],
+        )?;
+        let (new_white, new_black) = if wid == pid { (rid, bid) } else { (wid, rid) };
+        self.conn.execute(
+            "UPDATE games SET white_id=?4, black_id=?5 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id=?6",
+            params![tid, round as i64, wid, new_white, new_black, bid],
+        )?;
+        self.conn.execute(
+            "UPDATE games SET white_id=?4 WHERE tournament_id=?1 AND round=?2 AND white_id=?3 AND black_id IS NULL",
+            params![tid, round as i64, sentinel, pid],
+        )?;
+        Ok(())
+    }
+
     /// Remove a previously assigned bye before the round is paired —
     /// correcting a misclick must not require unpairing anything. Only
     /// bye rows (no opponent) are removed; paired games are untouched.

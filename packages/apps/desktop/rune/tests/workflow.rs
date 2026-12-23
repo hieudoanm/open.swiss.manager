@@ -843,3 +843,145 @@ fn pdf_player_lists_and_cross_table_export() {
     let zulu = text.find("Zulu").expect("zulu present");
     assert!(alpha < zulu, "alphabetical ordering");
 }
+
+fn five_player_tournament() -> State {
+    let mut s = State::test();
+    s.new_name.text = String::from("Substitution Open");
+    data::create_tournament(&mut s);
+    for name in ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"] {
+        s.player_name.text = name.to_string();
+        data::add_player(&mut s);
+    }
+    data::pair_round(&mut s);
+    s
+}
+
+#[test]
+fn substitution_replaces_a_paired_player_with_the_free_one() {
+    let mut s = five_player_tournament();
+    // Five players: two boards plus one player free (bye or unpaired).
+    let pool = data::substitution_pool(&s);
+    assert_eq!(pool.len(), 1, "exactly one player is free");
+    let free = pool[0].clone();
+
+    // Arm substitution on board 0's white side and execute it.
+    let original_white = s.boards[0].white.clone();
+    data::arm_substitution(&mut s, 0, true);
+    assert_eq!(s.sub_armed, Some((0, true)));
+    data::substitute_player(&mut s, &free);
+    assert!(s.notice.is_empty(), "notice: {}", s.notice);
+    assert_eq!(s.boards[0].white, free, "the free player now plays White");
+    assert_eq!(s.sub_armed, None, "panel closes after substitution");
+
+    // The replaced player is now the free one.
+    let pool = data::substitution_pool(&s);
+    assert_eq!(pool, vec![original_white]);
+}
+
+#[test]
+fn substitution_is_refused_after_a_result() {
+    let mut s = five_player_tournament();
+    data::enter_result(&mut s, 0, 1.0);
+    let free = data::substitution_pool(&s)[0].clone();
+    // Finished boards cannot even arm substitution — the guard is in arm.
+    data::arm_substitution(&mut s, 0, true);
+    assert_eq!(s.sub_armed, None, "finished boards do not arm");
+    // And the core refuses even if the data layer is bypassed.
+    let white = s.boards[0].white.clone();
+    let err = s
+        .store
+        .as_ref()
+        .unwrap()
+        .substitute_player(s.tid, 1, &white, &free)
+        .unwrap_err();
+    assert!(err.to_string().contains("already has a result"), "{err}");
+}
+
+#[test]
+fn substitution_rejects_busy_or_unknown_replacements() {
+    let s = five_player_tournament();
+    let white = s.boards[0].white.clone();
+    let black = s.boards[0].black.clone().unwrap();
+    // The opponent is busy in the round.
+    let err = s
+        .store
+        .as_ref()
+        .unwrap()
+        .substitute_player(s.tid, 1, &white, &black)
+        .unwrap_err();
+    assert!(err.to_string().contains("already paired"), "{err}");
+    // Unknown names error cleanly.
+    assert!(s
+        .store
+        .as_ref()
+        .unwrap()
+        .substitute_player(s.tid, 1, &white, "Nobody")
+        .is_err());
+}
+
+#[test]
+fn movetext_saves_validated_san_into_the_game() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Notation Open");
+    data::create_tournament(&mut s);
+    for name in ["Alpha", "Beta", "Gamma", "Delta"] {
+        s.player_name.text = name.to_string();
+        data::add_player(&mut s);
+    }
+    data::pair_round(&mut s);
+    data::enter_result(&mut s, 0, 1.0);
+
+    // Invalid notation is rejected and nothing is stored.
+    data::open_moves_editor(&mut s, 0);
+    s.moves_text.text = String::from("1. zz9 nonsense");
+    data::save_moves(&mut s);
+    assert!(s.notice.contains("not valid SAN"), "notice: {}", s.notice);
+
+    // Valid SAN consistent with the 1-0 result saves.
+    s.moves_text.text = String::from("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6");
+    data::save_moves(&mut s);
+    assert!(s.notice.is_empty(), "notice: {}", s.notice);
+    assert_eq!(s.moves_board, None, "editor closes after saving");
+
+    let white = s.boards[0].white.clone();
+    let players = s
+        .store
+        .as_ref()
+        .unwrap()
+        .tournament_players(s.tid)
+        .expect("players");
+    let game = players
+        .iter()
+        .find(|p| p.player.name == white)
+        .and_then(|p| p.games.iter().find(|g| g.round == 1))
+        .expect("game");
+    let moves = game.moves.clone().expect("moves stored");
+    assert!(
+        moves.contains("Nf3"),
+        "canonical movetext persisted: {moves}"
+    );
+    // The result itself is untouched by the notation overwrite.
+    assert_eq!(game.points, 1.0);
+
+    // Re-opening the editor seeds the saved movetext for correction.
+    data::open_moves_editor(&mut s, 0);
+    assert!(
+        s.moves_text.text.contains("e4"),
+        "seeded: {}",
+        s.moves_text.text
+    );
+}
+
+#[test]
+fn movetext_editor_requires_a_finished_board() {
+    let mut s = State::test();
+    s.new_name.text = String::from("Open");
+    data::create_tournament(&mut s);
+    for name in ["Alpha", "Beta", "Gamma", "Delta"] {
+        s.player_name.text = name.to_string();
+        data::add_player(&mut s);
+    }
+    data::pair_round(&mut s);
+    data::open_moves_editor(&mut s, 0);
+    assert_eq!(s.moves_board, None, "unfinished boards do not open");
+}

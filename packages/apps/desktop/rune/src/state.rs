@@ -139,6 +139,12 @@ pub struct State {
     pub team_entry: Option<usize>,
     pub team_board_results:
         std::collections::HashMap<u32, (f64, swiss_core::types::GameResultKind)>,
+    /// Game-notation entry: the board whose movetext is being edited.
+    pub moves_board: Option<usize>,
+    pub moves_text: TextEdit,
+    /// Individual-pairing substitution being armed: (board index, replacing
+    /// the white side). The replacement panel lists players free in the round.
+    pub sub_armed: Option<(usize, bool)>,
     /// Per-round lineup substitution: board number → overriding roster member
     /// ids for (first team, second team). Absent entries use the roster's
     /// board-order default.
@@ -219,6 +225,9 @@ impl State {
             team_entry: None,
             team_board_results: std::collections::HashMap::new(),
             team_subs: std::collections::HashMap::new(),
+            sub_armed: None,
+            moves_board: None,
+            moves_text: TextEdit::default(),
             keyboard_board: None,
             next_byes: Vec::new(),
             bye_points: 0.5,

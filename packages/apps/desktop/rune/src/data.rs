@@ -1499,3 +1499,158 @@ pub fn cycle_substitute(s: &mut State, board: u32, first_team: bool) {
         s.team_subs.insert(board, entry);
     }
 }
+
+/// Arm substitution for one side of an unfinished board — clicking a player
+/// name in the pairings grid picks who gets replaced.
+pub fn arm_substitution(s: &mut State, board: usize, white_side: bool) {
+    if s.boards
+        .get(board)
+        .is_some_and(|b| b.result.is_none() && b.black.is_some())
+    {
+        s.sub_armed = Some((board, white_side));
+    }
+}
+
+pub fn cancel_substitution(s: &mut State) {
+    s.sub_armed = None;
+}
+
+/// Players free in the active round: not paired on any board and without a
+/// bye — the legal replacement pool for a substitution.
+pub fn substitution_pool(s: &State) -> Vec<String> {
+    // Only real pairings make a player busy — the bye player is the classic
+    // substitution candidate, and the core transfers their bye row away.
+    let busy: std::collections::HashSet<&str> = s
+        .boards
+        .iter()
+        .filter(|b| b.black.is_some())
+        .flat_map(|b| vec![b.white.as_str(), b.black.as_deref().unwrap_or_default()])
+        .collect();
+    s.players
+        .iter()
+        .filter(|p| p.active && !busy.contains(p.name.as_str()))
+        .map(|p| p.name.clone())
+        .collect()
+}
+
+/// Execute the armed substitution with the chosen replacement.
+pub fn substitute_player(s: &mut State, replacement: &str) {
+    let Some((board, white_side)) = s.sub_armed else {
+        return;
+    };
+    let Some(row) = s.boards.get(board) else {
+        return;
+    };
+    let paired = if white_side {
+        row.white.clone()
+    } else {
+        match &row.black {
+            Some(black) => black.clone(),
+            None => return,
+        }
+    };
+    let replacement = replacement.to_string();
+    let round = s.active_round;
+    let Some(store) = &s.store else { return };
+    match store.substitute_player(s.tid, round, &paired, &replacement) {
+        Ok(()) => {
+            s.notice = String::new();
+            s.sub_armed = None;
+            reload_boards(s);
+        }
+        Err(error) => s.notice = format!("Could not substitute: {error}"),
+    }
+}
+
+/// Open the game-notation editor for a finished board, seeded with any
+/// movetext already recorded — arbiters correct notation as often as they
+/// enter it fresh.
+pub fn open_moves_editor(s: &mut State, board: usize) {
+    if !s.boards.get(board).is_some_and(|b| b.finished()) {
+        return;
+    }
+    s.moves_board = Some(board);
+    s.moves_text.text = String::new();
+    if let (Some(store), Some(row)) = (&s.store, s.boards.get(board)) {
+        let white = row.white.clone();
+        if let Some(game) = store
+            .tournament_players(s.tid)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|p| p.player.name == white)
+            .and_then(|p| p.games.into_iter().find(|g| g.round == s.active_round))
+        {
+            s.moves_text.text = game.moves.unwrap_or_default();
+        }
+    }
+}
+
+pub fn close_moves_editor(s: &mut State) {
+    s.moves_board = None;
+    s.moves_text.text.clear();
+}
+
+/// Save the movetext: validate the SAN against the board's existing result
+/// and re-record through the overwrite path, which merges the moves into the
+/// stored game without touching anything else.
+pub fn save_moves(s: &mut State) {
+    let Some(board) = s.moves_board else { return };
+    let input = s.moves_text.text.trim().to_string();
+    let Some(row) = s.boards.get(board) else {
+        return;
+    };
+    if row.result.is_none() {
+        s.notice = String::from("Enter the result before the notation.");
+        return;
+    }
+    let white = row.white.clone();
+    let Some(black) = row.black.clone() else {
+        return;
+    };
+    let round = s.active_round;
+    let Some(store) = &s.store else { return };
+    // The stored game carries both the score and the exact result kind, so
+    // the overwrite replays them faithfully — including forfeit kinds.
+    let Some(game) = store
+        .tournament_players(s.tid)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|p| p.player.name == white)
+        .and_then(|p| p.games.into_iter().find(|g| g.round == round))
+    else {
+        s.notice = String::from("No recorded game found for this board.");
+        return;
+    };
+    let score = game.points;
+    let kind = game.kind;
+    if !input.is_empty() {
+        let expected = match (score, kind) {
+            (x, _) if (x - 1.0).abs() < f64::EPSILON => "1-0",
+            (x, _) if x.abs() < f64::EPSILON => "0-1",
+            _ => "1/2-1/2",
+        };
+        let validation = swiss_core::pgn::validate_movetext_for_result(&input, Some(expected));
+        if validation.is_none_or(|game| {
+            game.diagnostics
+                .iter()
+                .any(|d| d.severity == swiss_core::pgn::PgnSeverity::Error)
+        }) {
+            s.notice = String::from("The notation is not valid SAN for the board's result.");
+            return;
+        }
+    }
+    let moves = if input.is_empty() {
+        None
+    } else {
+        Some(input.as_str())
+    };
+    match store.record_result_with_kind_and_moves(s.tid, round, &white, &black, score, kind, moves)
+    {
+        Ok(()) => {
+            s.notice = String::new();
+            close_moves_editor(s);
+            reload_boards(s);
+        }
+        Err(error) => s.notice = format!("Could not save the notation: {error}"),
+    }
+}

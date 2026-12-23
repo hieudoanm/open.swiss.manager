@@ -29,6 +29,13 @@ Rust binary, built with [Rune](https://github.com/anomalyco/rune) +
 - **Color swap** — the `⇄` button on an unfinished board exchanges its
   colors, the standard manual pairing correction for wrong color
   allocations; locked once a result exists
+- **Player substitution** — pressing a player name on an unfinished board
+  arms the substitution panel; the replacement comes from the players free
+  in the round (the bye player included — their bye, points and all,
+  transfers to the substituted player)
+- **Game notation** — the `♪` button on a finished board opens the SAN
+  movetext editor, validated against the board's result before saving;
+  notation lands in the PGN export
 - **Requested byes** — players marked as requesting a half/full-point bye
   are excluded from the next pairing and scored the tournament's configured
   bye points automatically

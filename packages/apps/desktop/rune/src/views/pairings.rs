@@ -150,6 +150,113 @@ fn round_strip(s: &State, k: &Kit) -> El {
         )
 }
 
+/// The game-notation editor: SAN movetext for one finished board, validated
+/// against its result before anything is stored.
+fn moves_panel(s: &State, k: &Kit) -> Option<El> {
+    let board_index = s.moves_board?;
+    let board = s.boards.get(board_index)?;
+    let input = TextInput::new(&s.moves_text)
+        .label("Movetext (SAN)")
+        .placeholder("1. e4 e5 2. Nf3 Nc6 …")
+        .width(None)
+        .on_edit(|s: &mut State| &mut s.moves_text)
+        .on_submit(|s: &mut State, _| data::save_moves(s))
+        .build(k);
+    Some(
+        col()
+            .w_full()
+            .gap(6.0)
+            .child(
+                text(format!(
+                    "Game notation — {} vs {}",
+                    board.white,
+                    board.black.clone().unwrap_or_default()
+                ))
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted),
+            )
+            .child(
+                row().w_full().gap(6.0).items_end().children([
+                    col().grow(1.0).flex_basis(0.0).min_w(0.0).child(input),
+                    Button::new("Save notation")
+                        .variant(ButtonVariant::Submit)
+                        .control_size(ControlSize::Small)
+                        .on_press(|s: &mut State, _: &mut rune::Tx| data::save_moves(s))
+                        .build(k),
+                    Button::new("Close")
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Small)
+                        .on_press(|s: &mut State, _: &mut rune::Tx| data::close_moves_editor(s))
+                        .build(k),
+                ]),
+            )
+            .child(
+                text("SAN without the final result token — validated against the board's result and exported into the PGN report.")
+                    .font(k.ty.caption())
+                    .color(k.c.text_faint),
+            ),
+    )
+}
+
+/// The substitution panel: the armed side plus the clickable pool of
+/// players free in the round — one press performs the substitution.
+fn substitution_panel(s: &State, k: &Kit) -> Option<El> {
+    let (board_index, white_side) = s.sub_armed?;
+    let board = s.boards.get(board_index)?;
+    let paired = if white_side {
+        board.white.clone()
+    } else {
+        board.black.clone().unwrap_or_default()
+    };
+    let pool = data::substitution_pool(s);
+    let mut pool_row = row().gap(4.0);
+    if pool.is_empty() {
+        pool_row = pool_row.child(
+            text("No free player in this round — everyone is paired or has a bye.")
+                .font(k.ty.caption())
+                .color(k.c.text_faint),
+        );
+    }
+    for name in pool {
+        pool_row = pool_row.child(
+            Button::new(name.clone())
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                    data::substitute_player(s, &name.clone());
+                })
+                .build(k),
+        );
+    }
+    Some(
+        col()
+            .w_full()
+            .gap(6.0)
+            .child(
+                row().w_full().items_center().gap(8.0).child(
+                    text(format!(
+                        "Substitute {paired} on board {} — pick the replacement:",
+                        s.first_table as usize + board_index
+                    ))
+                    .font(k.ty.small_medium)
+                    .color(k.c.text_muted),
+                ),
+            )
+            .child(pool_row)
+            .child(
+                row().child(
+                    Button::new("Cancel substitution")
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Small)
+                        .on_press(|s: &mut State, _: &mut rune::Tx| {
+                            data::cancel_substitution(s);
+                        })
+                        .build(k),
+                ),
+            ),
+    )
+}
+
 /// The board-level match sheet: one row per board with the alternating
 /// colors of team chess — the aggregate-white team has White on odd boards.
 fn team_entry_panel(s: &State, k: &Kit) -> Option<El> {
@@ -359,18 +466,27 @@ pub fn view(s: &State, k: &Kit) -> El {
             // A finished result stays correctable until the reports go out:
             // pressing it re-opens the board's entry buttons.
             let label = result_label(result);
-            cell_el(
-                W::Fixed(226.0),
-                row().center().child(
-                    Button::new(label)
+            let mut result_row = row().center().gap(4.0).child(
+                Button::new(label)
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                        data::correct_result(s, index);
+                    })
+                    .build(k),
+            );
+            if !s.tformat.is_team() {
+                result_row = result_row.child(
+                    Button::new("♪")
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::Small)
                         .on_press(move |s: &mut State, _: &mut rune::Tx| {
-                            data::correct_result(s, index);
+                            data::open_moves_editor(s, index);
                         })
                         .build(k),
-                ),
-            )
+                );
+            }
+            cell_el(W::Fixed(226.0), result_row)
         } else {
             cell_el(
                 W::Fixed(226.0),
@@ -380,6 +496,41 @@ pub fn view(s: &State, k: &Kit) -> El {
             )
         };
         let black_name = board.black.clone().unwrap_or_else(|| String::from("—"));
+        // On unfinished boards the names are buttons: pressing one arms the
+        // substitution panel with that side as the player being replaced.
+        let substitutable = !s.tformat.is_team() && board.result.is_none() && board.black.is_some();
+        let white_cell = if substitutable {
+            cell_el(
+                W::Flex(3.0),
+                row().child(
+                    Button::new(board.white.clone())
+                        .variant(ButtonVariant::Ghost)
+                        .control_size(ControlSize::Small)
+                        .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                            data::arm_substitution(s, index, true);
+                        })
+                        .build(k),
+                ),
+            )
+        } else {
+            cell_text(&*board.white, W::Flex(3.0), Align::Start, k)
+        };
+        let black_cell = if substitutable {
+            cell_el(
+                W::Flex(3.0),
+                row().child(
+                    Button::new(black_name.clone())
+                        .variant(ButtonVariant::Ghost)
+                        .control_size(ControlSize::Small)
+                        .on_press(move |s: &mut State, _: &mut rune::Tx| {
+                            data::arm_substitution(s, index, false);
+                        })
+                        .build(k),
+                ),
+            )
+        } else {
+            cell_text(black_name, W::Flex(3.0), Align::Start, k)
+        };
         rows.push(body_row(
             vec![
                 cell_num(
@@ -387,9 +538,9 @@ pub fn view(s: &State, k: &Kit) -> El {
                     W::Fixed(36.0),
                     k,
                 ),
-                cell_text(&*board.white, W::Flex(3.0), Align::Start, k),
+                white_cell,
                 result_cell,
-                cell_text(black_name, W::Flex(3.0), Align::Start, k),
+                black_cell,
             ],
             index,
             active,
@@ -408,6 +559,12 @@ pub fn view(s: &State, k: &Kit) -> El {
     }
 
     children.push(sheet(head, rows, k));
+    if let Some(panel) = substitution_panel(s, k) {
+        children.push(panel);
+    }
+    if let Some(panel) = moves_panel(s, k) {
+        children.push(panel);
+    }
     if s.tformat.is_team() {
         if let Some(panel) = team_entry_panel(s, k) {
             children.push(panel);

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Package the native macOS .app bundle: release build, icon, ad-hoc
-# signature, zip + checksum in target/dist/.
+# signature, DMG + checksum in target/dist/.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -10,7 +10,9 @@ APP="$DIST/OpenSwissManager.app"
 cd "$ROOT"
 cargo build --release
 
-rm -rf "$APP" "$DIST/OpenSwissManager-macos.zip" "$DIST/OpenSwissManager-macos.zip.sha256"
+rm -rf "$APP" "$DIST/OpenSwissManager-macos.zip" "$DIST/OpenSwissManager-macos.zip.sha256" \
+  "$DIST/OpenSwissManager-macos.dmg" "$DIST/OpenSwissManager-macos.dmg.sha256" \
+  "$DIST/dmg-staging"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$ROOT/target/release/swiss-manager-rune" "$APP/Contents/MacOS/OpenSwissManager"
 cp "$ROOT/packaging/OpenSwissManager.icns" "$APP/Contents/Resources/OpenSwissManager.icns"
@@ -41,9 +43,18 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 codesign --force --sign - "$APP"
 
-cd "$DIST"
-zip -qry OpenSwissManager-macos.zip OpenSwissManager.app
-shasum -a 256 OpenSwissManager-macos.zip > OpenSwissManager-macos.zip.sha256
+# DMG: the app plus an /Applications symlink for drag-install, compressed UDZO.
+STAGING="$DIST/dmg-staging"
+mkdir -p "$STAGING"
+cp -R "$APP" "$STAGING/OpenSwissManager.app"
+ln -sf /Applications "$STAGING/Applications"
+hdiutil create \
+  -volname "OpenSwissManager" \
+  -srcfolder "$STAGING" \
+  -ov -format UDZO \
+  "$DIST/OpenSwissManager-macos.dmg"
+rm -rf "$STAGING"
+shasum -a 256 "$DIST/OpenSwissManager-macos.dmg" | sed "s|$DIST/||" > "$DIST/OpenSwissManager-macos.dmg.sha256"
 
 echo "Wrote $APP"
-echo "Wrote $DIST/OpenSwissManager-macos.zip"
+echo "Wrote $DIST/OpenSwissManager-macos.dmg"

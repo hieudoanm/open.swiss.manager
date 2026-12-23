@@ -13,7 +13,7 @@ cargo run                              # the app (debug)
 cargo test                             # workflow + view-tree tests
 cargo clippy --all-targets -- -D warnings
 cargo fmt -- --check
-./package-app.sh                       # release .app + zip in target/dist/
+./package-app.sh                       # release .app + DMG in target/dist/
 ```
 
 The crate is standalone — intentionally excluded from the root Cargo

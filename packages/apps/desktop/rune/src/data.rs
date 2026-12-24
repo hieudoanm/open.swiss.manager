@@ -8,6 +8,10 @@ use swiss_core::types::Format;
 use crate::state::{Board, State, Tab, TournamentRow};
 
 fn db_dir() -> Option<std::path::PathBuf> {
+    // `SWISS_MANAGER_DB_DIR` overrides the data dir (e2e fixture databases).
+    if let Some(dir) = std::env::var_os("SWISS_MANAGER_DB_DIR") {
+        return Some(std::path::PathBuf::from(dir));
+    }
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from)?;
     #[cfg(target_os = "macos")]
     {

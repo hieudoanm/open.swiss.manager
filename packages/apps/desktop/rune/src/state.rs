@@ -172,6 +172,50 @@ pub struct State {
     /// Path of the opened database — the venue sidecar lives next to it so
     /// tests stay isolated in the temp dir.
     pub db_path: std::path::PathBuf,
+    /// Light/dark override; `System` follows the OS appearance.
+    pub theme: ThemeMode,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeMode {
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemeMode {
+    /// `RUNE_THEME=light|dark|system` overrides the OS appearance (used by e2e).
+    pub fn from_env() -> Self {
+        match std::env::var("RUNE_THEME").as_deref() {
+            Ok("light") => Self::Light,
+            Ok("dark") => Self::Dark,
+            _ => Self::System,
+        }
+    }
+
+    pub fn effective(self, system_dark: bool) -> bool {
+        match self {
+            Self::System => system_dark,
+            Self::Light => false,
+            Self::Dark => true,
+        }
+    }
+
+    pub fn cycle(self) -> Self {
+        match self {
+            Self::System => Self::Light,
+            Self::Light => Self::Dark,
+            Self::Dark => Self::System,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "Auto",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+        }
+    }
 }
 
 impl Default for State {
@@ -188,6 +232,28 @@ impl State {
         };
         let mut state = Self::with(store, fatal);
         state.db_path = crate::data::db_file().unwrap_or_default();
+        // E2e deep-links: `SWISS_MANAGER_OPEN=<id|name-substring>` opens a
+        // tournament straight into the workspace; `SWISS_MANAGER_TAB` picks
+        // the section (players|pairings|standings|reports).
+        if let Ok(want) = std::env::var("SWISS_MANAGER_OPEN") {
+            let want = want.to_lowercase();
+            let id = state
+                .tournaments
+                .iter()
+                .find(|t| t.id.to_string() == want || t.name.to_lowercase().contains(&want))
+                .map(|t| t.id);
+            if let Some(id) = id {
+                crate::data::open_tournament(&mut state, id);
+                if let Ok(tab) = std::env::var("SWISS_MANAGER_TAB") {
+                    state.tab = match tab.as_str() {
+                        "pairings" => Tab::Pairings,
+                        "standings" => Tab::Standings,
+                        "reports" => Tab::Reports,
+                        _ => Tab::Players,
+                    };
+                }
+            }
+        }
         state
     }
 
@@ -253,6 +319,7 @@ impl State {
             first_table: 1,
             first_table_edit: TextEdit::default(),
             db_path: std::path::PathBuf::new(),
+            theme: ThemeMode::from_env(),
         };
         crate::data::reload_tournaments(&mut state);
         state

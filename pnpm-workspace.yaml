@@ -14,3 +14,7 @@ overrides:
   # Dependabot: cheerio/web-ext toolchain caps parse5 at ^7; force the
   # security-patched 8.x line.
   'parse5': '8.1.1'
+  glob@>=13.0.5 <=14.0.5: ^14.0.6
+  glob@>=9.0.0 <13.0.7: ^14.0.0
+  minimatch@>=7.0.0 <11.0.1: ^11.0.1
+  minimatch@>=7.4.0 <=11.0.7: ^11.0.8

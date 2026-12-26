@@ -76,7 +76,7 @@
     "prettier-plugin-tailwindcss": "0.8.1",
     "rimraf": "6.1.6",
     "tailwindcss": "4.3.5",
-    "ts-jest": "29.4.15",
+    "ts-jest": "29.4.16",
     "typescript": "6.0.3",
     "typescript-eslint": "8.77.0"
   }

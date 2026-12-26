@@ -64,6 +64,26 @@ jobs:
             --jq '.artifacts[].name' | while read -r name; do
               case "$name" in swiss-manager-desktop-*) gh run download "${run_id}" --name "$name" --dir dist ;; esac
             done
+      - name: Download Rune desktop artifacts (ci-rune)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sha="${{ github.sha }}"
+          run_id=""
+          for i in $(seq 1 60); do
+            run_id=$(gh api "repos/${{ github.repository }}/actions/workflows/ci-rune.yaml/runs?head_sha=${sha}&per_page=20" \
+              --jq '[.workflow_runs[] | select(.status == "completed" and .conclusion == "success")][0].id // empty' || true)
+            [ -n "$run_id" ] && break
+            sleep 30
+          done
+          if [ -z "$run_id" ]; then
+            echo "No successful ci-rune run for ${sha}" >&2
+            exit 1
+          fi
+          gh api "repos/${{ github.repository }}/actions/runs/${run_id}/artifacts?per_page=100" \
+            --jq '.artifacts[].name' | while read -r name; do
+              case "$name" in swiss-manager-rune-*) gh run download "${run_id}" --name "$name" --dir dist ;; esac
+            done
       - name: Flatten desktop bundles
         run: |
           find dist -type f -name 'desktop-swiss-manager-*' -exec mv {} dist/ \;

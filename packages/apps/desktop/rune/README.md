@@ -5,6 +5,37 @@ Native desktop Swiss-system tournament manager — the classic
 Rust binary, built with [Rune](https://github.com/anomalyco/rune) +
 `rune-kit` on top of `swiss-core`. No webview, no JavaScript.
 
+## In use
+
+![OpenSwissManager workflow: open a tournament, pair a round, enter results, and review standings, projector mode, and reports](e2e/screenshots/workflow.gif)
+
+The animation is a deterministic headless capture against the mock fixture in
+`e2e/fixtures/db/`; regenerate it and the stills below with
+`python3 e2e/capture.py` after `cargo build` (GIF encoding requires `ffmpeg`).
+
+## Screenshots
+
+| Tournaments                                                               | Players                                                            | Pairings                                                             |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| ![Tournament list, light theme](e2e/screenshots/light/01-tournaments.png) | ![Players grid, light theme](e2e/screenshots/light/02-players.png) | ![Pairings grid, light theme](e2e/screenshots/light/03-pairings.png) |
+
+| Standings                                                              | Reports                                                                   | Projector                                                                 |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| ![Standings grid, light theme](e2e/screenshots/light/04-standings.png) | ![Reports and exports, light theme](e2e/screenshots/light/05-reports.png) | ![Projector display, light theme](e2e/screenshots/light/06-projector.png) |
+
+<details>
+<summary>Dark theme captures</summary>
+
+| Tournaments                                                             | Players                                                          | Pairings                                                           |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------ |
+| ![Tournament list, dark theme](e2e/screenshots/dark/01-tournaments.png) | ![Players grid, dark theme](e2e/screenshots/dark/02-players.png) | ![Pairings grid, dark theme](e2e/screenshots/dark/03-pairings.png) |
+
+| Standings                                                            | Reports                                                                 | Projector                                                               |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| ![Standings grid, dark theme](e2e/screenshots/dark/04-standings.png) | ![Reports and exports, dark theme](e2e/screenshots/dark/05-reports.png) | ![Projector display, dark theme](e2e/screenshots/dark/06-projector.png) |
+
+</details>
+
 ## Features
 
 - **Tournament list** — dense table of all tournaments with format, round
@@ -91,3 +122,5 @@ visible in the other when pointed at the same database file.
 - `src/theme.rs` — classic swiss-manager.at palette through rune-kit
 - `src/views/` — tournament list, workspace shell (menu strip), players,
   pairings, standings grids
+- `e2e/` — deterministic mock fixture and headless screenshot/GIF capture
+  pipeline

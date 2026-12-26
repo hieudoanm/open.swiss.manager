@@ -13,6 +13,7 @@ pub fn view(s: &State, k: &Kit) -> El {
     let tabs = ["Players", "Pairings", "Standings", "Reports"];
     let strip = SegmentedControl::new(&tabs, Some(s.tab.index()))
         .label("Tournament sections")
+        .fit()
         .on_pick(|s: &mut State, index, _tx| {
             s.tab = Tab::from_index(index);
         })

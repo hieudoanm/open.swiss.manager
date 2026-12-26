@@ -60,6 +60,7 @@ fn on_key(s: &mut State, ev: &KeyEvent, _: &mut rune::Tx) -> bool {
 }
 
 fn view_fn(s: &State, cx: &mut Cx<State>) -> El {
+    cx.no_focus_rescue();
     let kit = theme::classic_kit(s.theme.effective(cx.system_dark()));
     views::view(s, &kit)
 }

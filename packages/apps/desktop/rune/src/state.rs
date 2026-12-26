@@ -252,6 +252,7 @@ impl State {
                         _ => Tab::Players,
                     };
                 }
+                state.projector = std::env::var_os("SWISS_MANAGER_PROJECTOR").is_some();
             }
         }
         state

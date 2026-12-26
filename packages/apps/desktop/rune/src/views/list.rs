@@ -48,6 +48,7 @@ fn create_panel(s: &State, k: &Kit) -> El {
     ];
     let format = SegmentedControl::new(&formats, Some(s.new_format))
         .label("Tournament format")
+        .fit()
         .on_pick(|s: &mut State, index, _tx| s.new_format = index)
         .build(k);
 

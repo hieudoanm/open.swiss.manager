@@ -13,6 +13,7 @@ OpenSwissManager is an open-source alternative to [swiss-manager.at](https://swi
 ## Table of Contents
 
 - [Features](#features)
+- [Screenshots](#screenshots)
 - [Repository layout](#repository-layout)
 - [Installation](#installation)
 - [CLI quick start](#cli-quick-start)
@@ -40,6 +41,18 @@ OpenSwissManager is an open-source alternative to [swiss-manager.at](https://swi
 - **CLI (`swiss-manager`)** — Fast static Rust binary for tournament administration, rating lists, offline state, PGN workflows, pairing/results/standings, reports, and JSON/TRF/XML/PGN export.
 - **Desktop app** — Cross-platform Tauri 2 + Next.js 16 application backed by SQLite via `tauri-plugin-sql`, with manual pairing/bye controls, walkovers/double forfeits, withdrawal/re-entry, participant chess/federation metadata editing, validated KNSB/ICU/USCF federation-export controls, local rating-library search/import, configurable tournament templates, persistent print-template management with preview/import/export and per-report assignments, report downloads/printing/batch printing, offline-state synchronization, PGN import/adjustment, chess-results round-HTML synchronization, cross-window data refresh, tournament cloning/splitting, and a 40-language machine-assisted UI catalogue with English fallback for untranslated specialist chess-administration strings.
 - **Seed data & landing site** — CSV seed data with a Python (`uv`) SQLite port, plus a Next.js static-export landing page deployed to GitHub Pages.
+
+## Screenshots
+
+| Dashboard                                                                                 | Create tournament                                                                           |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| ![Tournament dashboard](packages/apps/desktop/tauri/screenshots/01-dashboard.png)         | ![Create tournament wizard](packages/apps/desktop/tauri/screenshots/02-create.png)          |
+| **Swiss tournament**                                                                      | **Participants**                                                                            |
+| ![Swiss tournament view](packages/apps/desktop/tauri/screenshots/05-tournament-swiss.png) | ![Participant list management](packages/apps/desktop/tauri/screenshots/07-participants.png) |
+| **Matches**                                                                               | **Standings**                                                                               |
+| ![Round pairings and match entry](packages/apps/desktop/tauri/screenshots/08-matches.png) | ![Standings with tiebreaks](packages/apps/desktop/tauri/screenshots/09-standings.png)       |
+| **Knockout bracket**                                                                      | **Projector**                                                                               |
+| ![Elimination bracket view](packages/apps/desktop/tauri/screenshots/10-bracket.png)       | ![Projector display for venues](packages/apps/desktop/tauri/screenshots/12-projector.png)   |
 
 ## Repository layout
 

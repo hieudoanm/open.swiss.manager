@@ -4,15 +4,19 @@
   "rangeStrategy": "pin",
   "packageRules": [
     {
-      "description": "requires-python must stay a range — pinning it to an exact patch (==3.15.3) breaks uv sync when the interpreter resolves a different patch",
+      "description": "requires-python must stay a range \u2014 pinning it to an exact patch (==3.15.3) breaks uv sync when the interpreter resolves a different patch",
       "matchManagers": ["pep621"],
       "matchDepNames": ["python"],
       "enabled": false
     },
     {
-      "description": "rusqlite must stay on libsqlite3-sys 0.40 — 0.44+ pulls 0.41 which conflicts with tauri-plugin-sql's sqlx (<0.41) inside src-tauri",
+      "description": "rusqlite must stay on libsqlite3-sys 0.40 \u2014 0.44+ pulls 0.41 which conflicts with tauri-plugin-sql's sqlx (<0.41) inside src-tauri",
       "matchDepNames": ["rusqlite"],
       "allowedVersions": "<0.44"
+    },
+    {
+      "groupName": "rune",
+      "matchPackageNames": ["rune", "rune-kit"]
     }
   ]
 }

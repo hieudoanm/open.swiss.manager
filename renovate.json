@@ -24,7 +24,7 @@
     },
     {
       "groupName": "rune",
-      "matchSourceUrls": [
+      "matchPackageNames": [
         "https://github.com/anomalyco/rune"
       ]
     }

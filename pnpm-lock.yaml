@@ -186,7 +186,7 @@ overrides:
   postcss-selector-parser: 7.2.1
   parse5: 8.1.1
   glob@>=13.0.5 <=14.0.5: 15.0.16
-  glob@>=9.0.0 <13.0.7: 15.0.16
+  glob@>=9.0.0 <13.0.7: 15.0.17
   minimatch@>=7.0.0 <11.0.1: 11.0.28
   minimatch@>=7.4.0 <=11.0.7: 11.0.27
 
@@ -2744,6 +2744,10 @@ packages:
 
   glob@15.0.16:
     resolution: {integrity: sha512-+3WQYWXYbqfr0veqoOS5ll0bdV6FFGNG+b6uIyhQJvgt4h2z0bhuvwtO3G5TwlmTdNN2whINgJEr2cgqFkSSYw==}
+    engines: {node: 20 || >=22}
+
+  glob@15.0.17:
+    resolution: {integrity: sha512-ZClFXPgIQl/n2mIs2fLmWdbzqW73zXTxz3woo0+UkRHC+eN3HqP/y52rWgDtjjXdTJr/lG8gbExvZBAQKWvLHw==}
     engines: {node: 20 || >=22}
 
   glob@15.0.9:
@@ -6946,6 +6950,11 @@ snapshots:
       minimatch: 11.0.28
       path-scurry: 4.1.6
 
+  glob@15.0.17:
+    dependencies:
+      minimatch: 11.0.28
+      path-scurry: 4.1.6
+
   glob@15.0.9:
     dependencies:
       minimatch: 11.0.20
@@ -8454,7 +8463,7 @@ snapshots:
   test-exclude@7.0.2:
     dependencies:
       '@istanbuljs/schema': 0.1.6
-      glob: 15.0.16
+      glob: 15.0.17
       minimatch: 11.0.28
 
   tinybench@6.2.5: {}

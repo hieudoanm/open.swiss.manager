@@ -51,7 +51,7 @@ jobs:
           sha="${{ github.sha }}"
           run_id=""
           for i in $(seq 1 60); do
-            run_id=$(gh api "repos/${{ github.repository }}/actions/workflows/ci-desktop.yaml/runs?head_sha=${sha}&per_page=20" \
+            run_id=$(gh api "repos/${{ github.repository }}/actions/workflows/ci-desktop-tauri.yaml/runs?head_sha=${sha}&per_page=20" \
               --jq '[.workflow_runs[] | select(.status == "completed" and .conclusion == "success")][0].id // empty' || true)
             [ -n "$run_id" ] && break
             sleep 30
@@ -71,7 +71,7 @@ jobs:
           sha="${{ github.sha }}"
           run_id=""
           for i in $(seq 1 60); do
-            run_id=$(gh api "repos/${{ github.repository }}/actions/workflows/ci-rune.yaml/runs?head_sha=${sha}&per_page=20" \
+            run_id=$(gh api "repos/${{ github.repository }}/actions/workflows/ci-desktop-rune.yaml/runs?head_sha=${sha}&per_page=20" \
               --jq '[.workflow_runs[] | select(.status == "completed" and .conclusion == "success")][0].id // empty' || true)
             [ -n "$run_id" ] && break
             sleep 30

@@ -1,4 +1,4 @@
-name: CI / Desktop
+name: CI / Desktop Tauri
 
 permissions:
   contents: read
@@ -13,7 +13,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-desktop-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group:
+    ci-desktop-${{ github.workflow }}-${{ github.event.pull_request.number ||
+    github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -26,13 +26,16 @@ concurrency:
 jobs:
   rune-quality:
     name: Rune - Quality
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: packages/apps/desktop/rune
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
+
+      - name: Install Linux system dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev wayland-protocols
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable

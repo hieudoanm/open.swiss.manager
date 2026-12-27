@@ -27,6 +27,8 @@ vi.mock('node:fs', async () => {
     '/mock/md/docs/guide/sub': ['page.md'],
   };
   return {
+    existsSync: (p: string) =>
+      p in dirs || p in files || p === '/mock/docs' || p === '/mock/md/docs',
     readdirSync: (dir: string) => dirs[dir] ?? [],
     readFileSync: (p: string) => {
       if (!(p in files)) throw new Error(`ENOENT ${p}`);

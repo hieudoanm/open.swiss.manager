@@ -2,9 +2,17 @@ name: CI / Data
 
 on:
   push:
+    paths:
+      - '.github/workflows/ci-data.yaml'
+      - '.ovm.toml'
+      - packages/data/**
     branches:
       - master
   pull_request:
+    paths:
+      - '.github/workflows/ci-data.yaml'
+      - '.ovm.toml'
+      - packages/data/**
     branches:
       - master
   workflow_dispatch:

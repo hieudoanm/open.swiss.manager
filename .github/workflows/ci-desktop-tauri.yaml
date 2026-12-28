@@ -5,9 +5,23 @@ permissions:
 
 on:
   push:
+    paths:
+      - '.github/workflows/ci-desktop-tauri.yaml'
+      - '.ovm.toml'
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - turbo.json
+      - packages/apps/desktop/**
     branches:
       - master
   pull_request:
+    paths:
+      - '.github/workflows/ci-desktop-tauri.yaml'
+      - '.ovm.toml'
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - turbo.json
+      - packages/apps/desktop/**
     branches:
       - master
   workflow_dispatch:

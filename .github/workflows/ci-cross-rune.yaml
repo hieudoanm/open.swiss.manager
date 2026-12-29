@@ -7,13 +7,13 @@ on:
   push:
     branches: ['master']
     paths:
-      - 'packages/apps/desktop/rune/**'
-      - '.github/workflows/ci-desktop-rune.yaml'
+      - 'packages/apps/cross/rune/**'
+      - '.github/workflows/ci-cross-rune.yaml'
       - 'assets/**'
   pull_request:
     paths:
-      - 'packages/apps/desktop/rune/**'
-      - '.github/workflows/ci-desktop-rune.yaml'
+      - 'packages/apps/cross/rune/**'
+      - '.github/workflows/ci-cross-rune.yaml'
       - 'assets/**'
   workflow_dispatch:
 
@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: packages/apps/desktop/rune
+        working-directory: packages/apps/cross/rune
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -83,13 +83,13 @@ jobs:
         run: ovm component add --target "${{ matrix.target }}"
       - name: Package .app + DMG (macOS)
         if: runner.os == 'macOS'
-        working-directory: packages/apps/desktop/rune
+        working-directory: packages/apps/cross/rune
         shell: bash
         run: ./scripts/package-app.sh ${{ matrix.target }}
 
       - name: Build release executable (Windows)
         if: runner.os == 'Windows'
-        working-directory: packages/apps/desktop/rune
+        working-directory: packages/apps/cross/rune
         shell: bash
         run: |
           cargo build --release --locked --target ${{ matrix.target }}
@@ -99,7 +99,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist-rune
-          target_dir="$(cd packages/apps/desktop/rune && cargo metadata --format-version 1 --no-deps | tr ',' '\n' | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p' | head -1)"
+          target_dir="$(cd packages/apps/cross/rune && cargo metadata --format-version 1 --no-deps | tr ',' '\n' | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p' | head -1)"
           cp "$target_dir/${{ matrix.target }}/release/swiss-manager-rune.exe" "dist-rune/swiss-manager-rune-${{ matrix.target }}.exe"
           cd dist-rune && sha256sum "swiss-manager-rune-${{ matrix.target }}.exe" > "swiss-manager-rune-${{ matrix.target }}.exe.sha256"
 
@@ -109,8 +109,8 @@ jobs:
         with:
           name: swiss-manager-rune-${{ matrix.target }}
           path: |
-            packages/apps/desktop/rune/target/dist/swiss-manager-rune-${{ matrix.target }}.dmg
-            packages/apps/desktop/rune/target/dist/swiss-manager-rune-${{ matrix.target }}.dmg.sha256
+            packages/apps/cross/rune/target/dist/swiss-manager-rune-${{ matrix.target }}.dmg
+            packages/apps/cross/rune/target/dist/swiss-manager-rune-${{ matrix.target }}.dmg.sha256
           if-no-files-found: error
           retention-days: 7
 

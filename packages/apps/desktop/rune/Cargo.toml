@@ -16,5 +16,5 @@ path = "src/lib.rs"
 [dependencies]
 swiss-core = { path = "../../../../crates/swiss-core" }
 serde_json = "=1.0.157"
-rune = { git = "https://github.com/anomalyco/rune", rev = "947f29f1830b3cbe9ac3ce450c071ee974880bd3" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "947f29f1830b3cbe9ac3ce450c071ee974880bd3", default-features = false, features = ["shell-layout", "table"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "ebe28972772eafbd91cb8844a2891d15bca257eb" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "ebe28972772eafbd91cb8844a2891d15bca257eb", default-features = false, features = ["shell-layout", "table"] }

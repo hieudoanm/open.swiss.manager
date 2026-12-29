@@ -1,4 +1,4 @@
-# swiss-manager-desktop
+# swiss-manager-landing/tauri
 
 Desktop tournament manager for OpenSwissManager — create and manage chess
 tournaments across all formats (single/double elimination, round robin, groups,

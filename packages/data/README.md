@@ -4,11 +4,11 @@ The CSV files in [`csv/`](csv) are the **source of truth** for the sample
 tournaments, participants, matches, groups, and federation reference list.
 
 The desktop app consumes them through
-`packages/apps/desktop/tauri/scripts/gen-sample-data.mjs`, which regenerates
-`packages/apps/desktop/tauri/src/lib/sample-data.ts`:
+`packages/apps/cross/tauri/scripts/gen-sample-data.mjs`, which regenerates
+`packages/apps/cross/tauri/src/lib/sample-data.ts`:
 
 ```bash
-cd packages/apps/desktop/tauri
+cd packages/apps/cross/tauri
 pnpm gen:sample          # CSV -> src/lib/sample-data.ts
 ```
 
@@ -75,9 +75,9 @@ normalized tables are:
 - `players` — unique person; `name` is a display label, `family_name` /
   `given_name` are sortable parts, `fide_id` is optional
 - `tournaments` — competition/series, e.g. `FIDE World Cup`
-- `tournament_editions` — a running of a series, e.g. `FIDE World Cup 2025`,
-  FK to `tournaments`; carries format, year, venue, status, and
-  `sequence` (leg when a series runs more than once per year)
+- `tournament_editions` — a running of a series, e.g. `FIDE World Cup 2025`, FK
+  to `tournaments`; carries format, year, venue, status, and `sequence` (leg
+  when a series runs more than once per year)
 - `tournament_tiebreakers` — FK to `tournament_editions`
 - `groups` — FK to `tournament_editions`
 - `participants` — edition entry, FK to `players`, `tournament_editions`,
@@ -99,18 +99,18 @@ same competition share one `tournaments` row.
 - `CHECK` constraints reject self-pairings, reversed date ranges, and a `year`
   that disagrees with `start_date`.
 - `max_entries` is the entry limit: players for individual events, teams for
-  team events such as the Chess Olympiad. Some editions are catalogue-only
-  (no entries/matches); they stay in the database but are not emitted into the
+  team events such as the Chess Olympiad. Some editions are catalogue-only (no
+  entries/matches); they stay in the database but are not emitted into the
   desktop app's sample data.
-- `best_of`, `scoring_rule`, and `games` are optional and only used when a
-  match is scored as a series of games rather than a single result.
+- `best_of`, `scoring_rule`, and `games` are optional and only used when a match
+  is scored as a series of games rather than a single result.
 - The DB/CSV call a board result a `game`; the desktop model still names a
   match's series of games `Match.sets` (the UI labels them “Games”). The
   generator maps `games.game_index` rows onto that field.
 
 There is also [`schema.dbml`](schema.dbml) and a relationship diagram in
-[`docs/relationships.md`](docs/relationships.md). A test in
-`tests/test_port.py` fails if either drifts from `schema.sql`.
+[`docs/relationships.md`](docs/relationships.md). A test in `tests/test_port.py`
+fails if either drifts from `schema.sql`.
 
 ## Tests
 
@@ -121,6 +121,6 @@ uv run ruff format --check .
 ```
 
 The tests port the CSVs into a temporary database and assert referential
-integrity, same-edition references, schema-version handling, normalization,
-and that a second run is idempotent. They derive expected row counts from the
-CSVs, so adding data does not break them.
+integrity, same-edition references, schema-version handling, normalization, and
+that a second run is idempotent. They derive expected row counts from the CSVs,
+so adding data does not break them.

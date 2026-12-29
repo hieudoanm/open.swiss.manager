@@ -1,5 +1,5 @@
 {
-  "name": "swiss-manager-desktop",
+  "name": "swiss-manager-landing/tauri",
   "version": "0.0.1",
   "private": true,
   "description": "OpenSwissManager - Swiss-system tournament manager",

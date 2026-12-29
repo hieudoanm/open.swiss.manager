@@ -6,7 +6,7 @@ permissions:
 on:
   push:
     paths:
-      - '.github/workflows/ci-desktop-tauri.yaml'
+      - '.github/workflows/ci-cross-tauri.yaml'
       - '.ovm.toml'
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
@@ -16,7 +16,7 @@ on:
       - master
   pull_request:
     paths:
-      - '.github/workflows/ci-desktop-tauri.yaml'
+      - '.github/workflows/ci-cross-tauri.yaml'
       - '.ovm.toml'
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
@@ -49,34 +49,34 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Typecheck desktop
-        working-directory: packages/apps/desktop/tauri
+        working-directory: packages/apps/cross/tauri
         run: pnpm run typecheck
 
       - name: Lint desktop
-        working-directory: packages/apps/desktop/tauri
+        working-directory: packages/apps/cross/tauri
         run: pnpm run lint
 
       - name: Build desktop (Next.js static export)
-        working-directory: packages/apps/desktop/tauri
+        working-directory: packages/apps/cross/tauri
         run: pnpm run build
 
       - name: Test desktop
-        working-directory: packages/apps/desktop/tauri
+        working-directory: packages/apps/cross/tauri
         run: pnpm run test
 
       - name: Check sample data is reproducible
-        working-directory: packages/apps/desktop/tauri
+        working-directory: packages/apps/cross/tauri
         run: |
           pnpm gen:sample
           pnpm exec prettier --write src/lib/sample-data.ts
           git diff --exit-code -- src/lib/sample-data.ts
 
       - name: Install Playwright browsers
-        working-directory: packages/apps/desktop/tauri
+        working-directory: packages/apps/cross/tauri
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Run desktop e2e
-        working-directory: packages/apps/desktop/tauri
+        working-directory: packages/apps/cross/tauri
         run: pnpm run test:e2e
 
       - name: Upload e2e artifacts
@@ -84,7 +84,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: test-e2e-desktop
-          path: packages/apps/desktop/tauri/playwright-report/
+          path: packages/apps/cross/tauri/playwright-report/
           if-no-files-found: ignore
   desktop-tauri-build:
     name: Desktop Tauri - Build (${{ matrix.os }})
@@ -126,14 +126,14 @@ jobs:
 
       - name: Build macOS bundles
         if: runner.os == 'macOS'
-        working-directory: packages/apps/desktop/tauri
+        working-directory: packages/apps/cross/tauri
         run: pnpm exec tauri build --bundles dmg
 
       # Both Mac legs produce identically named bundles; rename per-arch
       # before the artifacts merge in the release job.
       - name: Rename macOS bundles for release
         if: runner.os == 'macOS'
-        working-directory: packages/apps/desktop/tauri/src-tauri/target/release/bundle
+        working-directory: packages/apps/cross/tauri/src-tauri/target/release/bundle
         shell: bash
         run: |
           set -euo pipefail
@@ -147,12 +147,12 @@ jobs:
 
       - name: Build Linux bundles
         if: runner.os == 'Linux'
-        working-directory: packages/apps/desktop/tauri
+        working-directory: packages/apps/cross/tauri
         run: pnpm exec tauri build --bundles deb,rpm,appimage
 
       - name: Rename Linux bundles for release
         if: runner.os == 'Linux'
-        working-directory: packages/apps/desktop/tauri/src-tauri/target/release/bundle
+        working-directory: packages/apps/cross/tauri/src-tauri/target/release/bundle
         shell: bash
         run: |
           set -euo pipefail
@@ -167,12 +167,12 @@ jobs:
 
       - name: Build Windows bundles
         if: runner.os == 'Windows'
-        working-directory: packages/apps/desktop/tauri
+        working-directory: packages/apps/cross/tauri
         run: pnpm exec tauri build --bundles msi,nsis
 
       - name: Rename Windows bundles for release
         if: runner.os == 'Windows'
-        working-directory: packages/apps/desktop/tauri/src-tauri/target/release/bundle
+        working-directory: packages/apps/cross/tauri/src-tauri/target/release/bundle
         shell: bash
         run: |
           set -euo pipefail
@@ -188,30 +188,30 @@ jobs:
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: swiss-manager-desktop-${{ matrix.os }}
+          name: swiss-manager-landing/tauri-${{ matrix.os }}
           path: |
-            packages/apps/desktop/tauri/src-tauri/target/release/bundle/dmg/*.dmg
-            packages/apps/desktop/tauri/src-tauri/target/release/bundle/macos/*.app.zip
+            packages/apps/cross/tauri/src-tauri/target/release/bundle/dmg/*.dmg
+            packages/apps/cross/tauri/src-tauri/target/release/bundle/macos/*.app.zip
           if-no-files-found: error
 
       - name: Upload Linux artifacts
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: swiss-manager-desktop-${{ matrix.os }}
+          name: swiss-manager-landing/tauri-${{ matrix.os }}
           path: |
-            packages/apps/desktop/tauri/src-tauri/target/release/bundle/deb/*.deb
-            packages/apps/desktop/tauri/src-tauri/target/release/bundle/rpm/*.rpm
-            packages/apps/desktop/tauri/src-tauri/target/release/bundle/appimage/*.AppImage
+            packages/apps/cross/tauri/src-tauri/target/release/bundle/deb/*.deb
+            packages/apps/cross/tauri/src-tauri/target/release/bundle/rpm/*.rpm
+            packages/apps/cross/tauri/src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
 
       - name: Upload Windows artifacts
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: swiss-manager-desktop-${{ matrix.os }}
+          name: swiss-manager-landing/tauri-${{ matrix.os }}
           path: |
-            packages/apps/desktop/tauri/src-tauri/target/release/bundle/msi/*.msi
-            packages/apps/desktop/tauri/src-tauri/target/release/bundle/nsis/*.exe
+            packages/apps/cross/tauri/src-tauri/target/release/bundle/msi/*.msi
+            packages/apps/cross/tauri/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 7

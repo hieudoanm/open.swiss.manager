@@ -48,19 +48,19 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           sha="${{ github.sha }}"
-          run_id=$(gh api "repos/${{ github.repository }}/actions/workflows/ci-desktop-tauri.yaml/runs?head_sha=${sha}&status=success&per_page=1" \
+          run_id=$(gh api "repos/${{ github.repository }}/actions/workflows/ci-cross-tauri.yaml/runs?head_sha=${sha}&status=success&per_page=1" \
             --jq '.workflow_runs[0].id // empty' || true)
           if [ -z "$run_id" ]; then
-            run_id=$(gh api "repos/${{ github.repository }}/actions/workflows/ci-desktop-tauri.yaml/runs?branch=master&status=success&per_page=1" \
+            run_id=$(gh api "repos/${{ github.repository }}/actions/workflows/ci-cross-tauri.yaml/runs?branch=master&status=success&per_page=1" \
               --jq '.workflow_runs[0].id // empty' || true)
           fi
           if [ -z "$run_id" ]; then
-            echo "::warning::No successful ci-desktop-tauri run found; skipping these artifacts"
+            echo "::warning::No successful ci-cross-tauri run found; skipping these artifacts"
             exit 0
           fi
           gh api "repos/${{ github.repository }}/actions/runs/${run_id}/artifacts?per_page=100" \
             --jq '.artifacts[].name' | while read -r name; do
-              case "$name" in swiss-manager-desktop-*) gh run download "${run_id}" --name "$name" --dir dist || echo "::warning::Failed to download artifact ${name} (expired?)" ;; esac
+              case "$name" in swiss-manager-landing/tauri-*) gh run download "${run_id}" --name "$name" --dir dist || echo "::warning::Failed to download artifact ${name} (expired?)" ;; esac
             done
       - name: Download Rune desktop artifacts (ci-rune)
         env:

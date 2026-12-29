@@ -1,8 +1,8 @@
 # swiss-wasm
 
 wasm-bindgen bindings over `swiss-core` — the pairing/schedule engine compiled
-to `wasm32-unknown-unknown` for the desktop app (`packages/apps/desktop/tauri` consumes
-it as the `@swiss-manager/wasm` pnpm package).
+to `wasm32-unknown-unknown` for the desktop app (`packages/apps/cross/tauri`
+consumes it as the `@swiss-manager/wasm` pnpm package).
 
 ## Exports
 
@@ -17,8 +17,8 @@ All functions take/return JSON strings:
 | `resolve_slot_json` | Resolve one slot to a player index once feeders complete     |
 
 `initSync` is exported for synchronous init; `init()` (default) fetches the
-`.wasm` — in tests, `packages/apps/desktop/tauri/jest.setup.ts` polyfills `fetch` for
-`file://` URLs.
+`.wasm` — in tests, `packages/apps/cross/tauri/jest.setup.ts` polyfills `fetch`
+for `file://` URLs.
 
 ## Build
 
@@ -34,13 +34,13 @@ changes.
 
 - `swiss-core`'s `rusqlite` dep is `cfg(not(wasm32))`-gated, so only the pure
   engine (types/pairing/schedule/tiebreak) is reachable here — no `Store`.
-- Slot JSON shape: `{kind:"player"|"winner"|"loser"|"group_top", ...}`;
-  indices are 0-based positions in the `players` array.
+- Slot JSON shape: `{kind:"player"|"winner"|"loser"|"group_top", ...}`; indices
+  are 0-based positions in the `players` array.
 
 ## Validation
 
 ```bash
 cargo build -p swiss-wasm --target wasm32-unknown-unknown
 cargo clippy --workspace --all-targets -- -D warnings
-cd packages/apps/desktop/tauri && pnpm jest   # exercises the real wasm via jest.setup.ts
+cd packages/apps/cross/tauri && pnpm jest   # exercises the real wasm via jest.setup.ts
 ```

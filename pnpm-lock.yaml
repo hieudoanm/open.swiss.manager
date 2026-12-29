@@ -187,7 +187,7 @@ overrides:
   parse5: 8.1.1
   glob@>=13.0.5 <=14.0.5: 15.0.17
   glob@>=9.0.0 <13.0.7: 15.0.19
-  minimatch@>=7.0.0 <11.0.1: 11.0.28
+  minimatch@>=7.0.0 <11.0.1: 11.0.30
   minimatch@>=7.4.0 <=11.0.7: 11.0.30
 
 importers:
@@ -8444,7 +8444,7 @@ snapshots:
     dependencies:
       '@istanbuljs/schema': 0.1.6
       glob: 15.0.19
-      minimatch: 11.0.28
+      minimatch: 11.0.30
 
   tinybench@6.2.5: {}
 

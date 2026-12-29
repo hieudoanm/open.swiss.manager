@@ -1,3 +1,5 @@
+mod figlet;
+
 use anyhow::Result;
 use clap::Parser;
 use crossterm::{
@@ -32,6 +34,7 @@ struct App {
 }
 
 fn main() -> Result<()> {
+    eprintln!("{}", figlet::self_banner());
     let cli = Cli::parse();
     let store = Store::open(&cli.db)?;
     let tournaments = store.tournaments()?;

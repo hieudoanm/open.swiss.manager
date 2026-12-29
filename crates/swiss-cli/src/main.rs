@@ -1,3 +1,5 @@
+mod figlet;
+
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use std::io::Write;
@@ -1152,6 +1154,7 @@ fn find_player_id(store: &Store, tournament: i64, name: &str) -> Result<i64> {
 }
 
 fn main() -> Result<()> {
+    eprintln!("{}", figlet::self_banner());
     let cli = Cli::parse();
     let store = Store::open(&cli.db)?;
 

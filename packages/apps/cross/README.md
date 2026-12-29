@@ -1,4 +1,4 @@
-# packages/apps/desktop — OpenSwissManager desktop apps
+# packages/apps/cross — OpenSwissManager desktop apps
 
 Two desktop implementations of the Swiss-system tournament manager
 ([swiss-manager.at](https://swiss-manager.at) workflow — dense data grids,

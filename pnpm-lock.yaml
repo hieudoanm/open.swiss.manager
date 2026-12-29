@@ -188,7 +188,7 @@ overrides:
   glob@>=13.0.5 <=14.0.5: 15.0.17
   glob@>=9.0.0 <13.0.7: 15.0.17
   minimatch@>=7.0.0 <11.0.1: 11.0.28
-  minimatch@>=7.4.0 <=11.0.7: 11.0.28
+  minimatch@>=7.4.0 <=11.0.7: 11.0.30
 
 importers:
 
@@ -4875,7 +4875,7 @@ snapshots:
     dependencies:
       '@eslint/object-schema': 3.0.5
       debug: 4.4.3(supports-color@8.1.1)
-      minimatch: 11.0.28
+      minimatch: 11.0.30
     transitivePeerDependencies:
       - supports-color
 
@@ -5859,7 +5859,7 @@ snapshots:
       '@typescript-eslint/types': 8.78.0
       '@typescript-eslint/visitor-keys': 8.78.0
       debug: 4.4.3(supports-color@8.1.1)
-      minimatch: 11.0.28
+      minimatch: 11.0.30
       semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@6.0.3)
@@ -6747,7 +6747,7 @@ snapshots:
       imurmurhash: 0.1.4
       is-glob: 4.0.3
       json-stable-stringify-without-jsonify: 1.0.1
-      minimatch: 11.0.28
+      minimatch: 11.0.30
       natural-compare: 1.4.0
       optionator: 0.9.4
     optionalDependencies:

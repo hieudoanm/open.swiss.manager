@@ -16,19 +16,6 @@ the terminal or a cross-platform desktop application.
 
 **Live site:** <https://hieudoanm.github.io/open.swiss.manager/>
 
-## Table of Contents
-
-- [Features](#features)
-- [Screenshots](#screenshots)
-- [Repository layout](#repository-layout)
-- [Installation](#installation)
-- [CLI quick start](#cli-quick-start)
-- [CLI reference](#cli-reference)
-- [Packages](#packages)
-- [Development](#development)
-- [Contributing](#contributing)
-- [License](#license)
-
 ## Features
 
 - **Tournament formats** — individual and team Swiss, individual and team
@@ -140,18 +127,6 @@ the terminal or a cross-platform desktop application.
 | ![Round pairings and match entry](packages/apps/cross/tauri/screenshots/08-matches.png) | ![Standings with tiebreaks](packages/apps/cross/tauri/screenshots/09-standings.png)       |
 | **Knockout bracket**                                                                    | **Projector**                                                                             |
 | ![Elimination bracket view](packages/apps/cross/tauri/screenshots/10-bracket.png)       | ![Projector display for venues](packages/apps/cross/tauri/screenshots/12-projector.png)   |
-
-## Repository layout
-
-| Path                        | Component                                                                                   | Stack                                   |
-| --------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `crates/swiss-core`         | Pairing engine, tiebreaks, schedule resolution, SQLite store                                | Rust                                    |
-| `crates/swiss-cli`          | `swiss-manager` CLI binary                                                                  | Rust, Clap                              |
-| `packages/data`             | CSV seed data (source of truth), DBML schema, `uv`/SQLite port                              | Python, `uv`, SQLite                    |
-| `packages/apps/cross/tauri` | Cross-platform desktop application                                                          | Tauri 2, Next.js 16, `tauri-plugin-sql` |
-| `packages/landing`          | Static-export landing site → GitHub Pages                                                   | Next.js, TypeScript                     |
-| `assets/`                   | Branding, piece SVGs, demo assets, and sync scripts                                         | SVG, PNG, Shell                         |
-| `scripts/`                  | CLI/pairing-engine installers (`install.sh`, `install-local.sh`, `install-bbp-pairings.sh`) | Shell                                   |
 
 ## Installation
 
@@ -771,55 +746,9 @@ not yet a feature-for-feature clone of the proprietary Windows program:
   templates, and offline work, but it is still not a pixel- or
   workflow-identical clone of the proprietary Windows multi-window interface.
 
-## Packages
-
-- **`packages/apps/cross/tauri`** — Tauri 2 + Next.js 16 desktop app using
-  `tauri-plugin-sql` for local SQLite persistence, with Jest unit tests and
-  Playwright E2E tests.
-- **`packages/landing`** — Next.js static-export site deployed to GitHub Pages.
-- **`packages/data`** — Canonical CSV seed data, DBML schema (`schema.dbml`),
-  and a Python/`uv` SQLite port.
-
-## Development
-
-### Prerequisites
-
-- Rust toolchain (`cargo`, `rustfmt`, `clippy`)
-- Node.js (`26.14.0`, see `.nvmrc` / `.node-version`) and `pnpm` (`12.26.0`)
-
-### Rust workspace
-
-```bash
-cargo build                     # build crates/swiss-core and crates/swiss-cli
-cargo test                      # run Rust tests
-cargo run -p swiss-cli -- --help
-```
-
-The `Makefile` also provides shortcuts: `make build`, `make test`, `make fmt`,
-`make clippy`, `make check`, `make release`, and `make ci`.
-
-### JavaScript / TypeScript workspace
-
-```bash
-pnpm install
-pnpm build                      # turbo run build
-pnpm dev                        # turbo run dev
-pnpm --filter swiss-manager-landing build
-```
-
-### Pre-PR checks
-
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-pnpm typecheck && pnpm lint
-```
-
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions and pull request
-checks.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

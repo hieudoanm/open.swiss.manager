@@ -37,6 +37,7 @@ pnpm run format   # prettier incl. prettier-plugin-tailwindcss
 pnpm gen:sample   # regenerate src/lib/sample-data.ts from ../data/csv/*.csv
 pnpm tauri:dev    # run the Tauri shell
 pnpm tauri:build  # build desktop bundles
+pnpm e2e:screenshots  # capture production screenshots into screenshots/ (run `pnpm build` first)
 ```
 
 Seed/sample data lives in `packages/data/csv/*.csv` (source of truth, one file

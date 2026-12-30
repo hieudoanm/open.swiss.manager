@@ -41,7 +41,8 @@
     "prestart": "kill-port 3000",
     "start": "next start",
     "tauri": "tauri",
-    "gen:sample": "node scripts/gen-sample-data.mjs"
+    "gen:sample": "node scripts/gen-sample-data.mjs",
+    "e2e:screenshots": "node e2e/screenshots.mjs"
   },
   "dependencies": {
     "@swiss-manager/wasm": "workspace:*",
@@ -72,6 +73,7 @@
     "jest": "30.5.2",
     "jest-environment-jsdom": "30.5.2",
     "kill-port": "2.0.1",
+    "playwright": "1.66.1",
     "prettier": "3.10.3",
     "prettier-plugin-tailwindcss": "0.8.1",
     "rimraf": "6.1.7",

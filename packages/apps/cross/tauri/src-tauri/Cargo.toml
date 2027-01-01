@@ -1,5 +1,5 @@
 [package]
-name = "swiss-manager-landing/tauri"
+name = "swiss-manager-tauri"
 version = "0.0.1"
 description = "Tournament Management"
 authors = ["hieudoanm"]

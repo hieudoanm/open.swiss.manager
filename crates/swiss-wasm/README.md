@@ -23,7 +23,7 @@ for `file://` URLs.
 ## Build
 
 ```bash
-make -C crates/swiss-wasm build-wasm   # or: pnpm --filter @swiss-manager/wasm run build:wasm
+make -C crates/swiss-wasm build-wasm   # or: pnpm --filter @open.swiss.manager/wasm run build:wasm
 ```
 
 Output goes to `pkg/` which is **committed** — desktop builds and CI need no

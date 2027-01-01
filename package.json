@@ -1,5 +1,5 @@
 {
-  "name": "@swiss-manager/workspace",
+  "name": "@open.swiss.manager/workspace",
   "version": "0.0.1",
   "private": true,
   "description": "OpenSwissManager — Swiss-system tournament manager",

@@ -220,7 +220,7 @@ importers:
 
   packages/apps/cross/tauri:
     dependencies:
-      '@swiss-manager/wasm':
+      '@open.swiss.manager/wasm':
         specifier: workspace:*
         version: link:../../../../crates/swiss-wasm
       '@tauri-apps/api':
